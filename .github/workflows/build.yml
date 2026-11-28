@@ -1052,6 +1052,20 @@ jobs:
           "__CHANGES_EOF__" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Заметок релиза строк: $($out.Count)"
 
+          # Живые доказательства C7 (что служба действительно записала в систему) уходят на страницу
+          # выпуска: журналы прогона живут три дня, а доказательство должно остаться у пользователя.
+          $proofPath = Join-Path (Get-Location) 'test-results/live-proof.md'
+          $proof = 'Живые доказательства в этом прогоне не собраны: проверки не дошли до записи.'
+          if (Test-Path $proofPath) {
+            $proofLines = @(Get-Content $proofPath -Encoding utf8 | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            if ($proofLines.Count -gt 0) { $proof = ($proofLines -join "`n").Trim() }
+            else { $proof = 'Живые доказательства в этом прогоне не собраны: файл пуст.' }
+            Write-Host "Доказательств релиза строк: $($proofLines.Count)"
+          }
+          "proof<<__PROOF_EOF__" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $proof | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "__PROOF_EOF__" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Релиз (только на тег)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
@@ -1094,6 +1108,13 @@ jobs:
 
             Установщик не подписан сертификатом EV, поэтому SmartScreen может показать предупреждение —
             «Подробнее» → «Выполнить в любом случае». Подпись появится, когда будет сертификат.
+
+            ## Живые доказательства этого прогона
+
+            Это стенограмма последней живой проверки на Windows-раннере: что служба записала и что
+            система показала на самом деле — своим чтением, а не ответом службы. Опыт всегда откатывается.
+
+            ${{ steps.notes.outputs.proof }}
 
             ## Как это выглядит
 

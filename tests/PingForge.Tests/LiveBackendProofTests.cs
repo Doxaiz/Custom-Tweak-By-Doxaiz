@@ -66,6 +66,20 @@ public sealed class LiveBackendProofTests
         Assert.Contains("служба сказала «применено», а свойство NIC осталось", script, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Живые_доказательства_C7_попадают_на_страницу_выпуска()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+        string workflow = Read("checked-build.yml");
+
+        // Аннотаций в прогоне ограниченное число, и последние строки (про свойство NIC в том числе)
+        // в них не влезают. Поэтому доказательства обязаны лечь в файл, а сборка — забрать его
+        // на страницу выпуска: журналы прогона живут три дня, доказательство — дольше.
+        Assert.Contains("live-proof.md", script, StringComparison.Ordinal);
+        Assert.Contains("live-proof.md", workflow, StringComparison.Ordinal);
+        Assert.Contains("## Живые доказательства этого прогона", workflow, StringComparison.Ordinal);
+    }
+
     private static string Read(string fileName)
     {
         string path = Path.Combine(AppContext.BaseDirectory, fileName);
