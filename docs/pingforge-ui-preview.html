@@ -99,6 +99,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px;font-weight:600}
 tr:hover>td{background:#121a29}
+tbody tr:nth-child(even)>td{background:#0d1523}
+tbody tr:nth-child(even):hover>td{background:#121a29}
 td.num,th.num{text-align:right;font-family:"Cascadia Mono",Consolas,monospace}
 .scroll{overflow-x:auto}
 
@@ -4002,6 +4004,16 @@ a.toc-tile .toc-inside{display:block;color:var(--dim);font-size:12px;margin-top:
 <section class="tab" id="routing">
   <div class="eyebrow">Раздел 3 из 6: Сеть и маршрут · часть 1 — маршрут</div>
   <h1>Как выбирается путь до игры</h1>
+  <div class="grid g4">
+    <div class="metric"><div class="label">Игр в справочнике</div><div class="value">22</div>
+      <div class="small dim">регионы и порты — на карточке игры</div></div>
+    <div class="metric"><div class="label">Публичных DNS</div><div class="value">5</div>
+      <div class="small dim">один список резолверов на программу</div></div>
+    <div class="metric"><div class="label">Способов сократить путь</div><div class="value">8</div>
+      <div class="small dim">роутер программа не настраивает</div></div>
+    <div class="metric"><div class="label">Из них бесплатных</div><div class="value">4</div>
+      <div class="small dim">остальные — отдельный сервер и оплата</div></div>
+  </div>
   <p class="muted">Приложение не «ускоряет интернет» магией: оно выбирает путь и объясняет выбор числами.</p>
 
   <div class="simple">
