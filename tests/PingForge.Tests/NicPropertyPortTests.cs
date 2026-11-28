@@ -1,0 +1,46 @@
+using Xunit;
+
+namespace PingForge.Tests;
+
+/// <summary>
+/// Порт свойств NIC: когда свойства нет, ответ обязан сказать, что служба видела на самом деле.
+///
+/// Живой прогон показал, зачем это нужно: администраторское чтение видело у адаптера
+/// «Interrupt Moderation» с допустимым «Disabled», а служба ответила «драйвер не сообщает свойство».
+/// По прежнему тексту нельзя было понять, чей ответ верный, — и цифра готовности зависла между
+/// «доказано» и «не доказано».
+///
+/// Исходник проекта `PingForge.Tweaks.Windows` сюда не подключён как ссылка на сборку, поэтому
+/// сторож читает его как текст — так же, как сторож живых проверок читает скрипты.
+/// </summary>
+public sealed class NicPropertyPortTests
+{
+    [Fact]
+    public void Отказ_перечисляет_свойства_которые_служба_увидела()
+    {
+        string source = Read("checked-PowerShellNicPropertyPort.cs");
+
+        Assert.Contains("DescribeAvailableProperties", source, StringComparison.Ordinal);
+        Assert.Contains("Свойства, которые служба увидела", source, StringComparison.Ordinal);
+        Assert.Contains("Свойств у адаптера служба не увидела вовсе", source, StringComparison.Ordinal);
+
+        // Отказ не должен оставаться одной фразой «драйвер не сообщает»: именно она скрывала
+        // расхождение между чтением администратора и ответом службы.
+        Assert.Contains("DescribeAvailableProperties(result.StandardOutput)", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Неразобранный_ответ_тоже_назван_своими_словами()
+    {
+        string source = Read("checked-PowerShellNicPropertyPort.cs");
+
+        Assert.Contains("не разобрался как JSON", source, StringComparison.Ordinal);
+    }
+
+    private static string Read(string fileName)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, fileName);
+        Assert.True(File.Exists(path), $"нет файла {fileName} рядом с тестами (см. PingForge.Tests.csproj)");
+        return File.ReadAllText(path);
+    }
+}
