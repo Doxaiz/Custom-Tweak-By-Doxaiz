@@ -281,10 +281,27 @@ def build(data: dict) -> str:
         f'<input class="state" type="radio" name="nav" id="nav-{anchor}"'
         f'{" checked" if index == 0 else ""}>'
         for index, (anchor, _) in enumerate(nav_items))
-    nav_html = "".join(f'<label for="nav-{anchor}">{esc(title)}</label>' for anchor, title in nav_items)
+    # Иконки меню — простые штрихи 16×16: они задают ритм списку и не тянут внешних файлов.
+    nav_icons = {
+        "optimize": '<path d="M2 11l4-6 3 3 3-6 4 5"/>',
+        "tweaks": '<path d="M3 5h10M3 11h10"/><circle cx="6" cy="5" r="1.6"/><circle cx="11" cy="11" r="1.6"/>',
+        "routes": '<circle cx="4" cy="12" r="1.7"/><circle cx="12" cy="4" r="1.7"/><path d="M4 10.3V7a3 3 0 013-3h1.4"/>',
+        "journal": '<circle cx="8" cy="8" r="5.4"/><path d="M8 5v3.4l2.3 1.3"/>',
+        "tray": '<rect x="2.4" y="3.4" width="11.2" height="7.4" rx="1.4"/><path d="M5.6 13.4h4.8"/>',
+        "settings": '<circle cx="8" cy="8" r="2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6'
+                    'M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/>',
+        "support": '<path d="M8 13.2S2.6 10 2.6 6.4A2.8 2.8 0 018 4.9a2.8 2.8 0 015.4 1.5c0 3.6-5.4 6.8-5.4 6.8z"/>',
+    }
+    nav_html = "".join(
+        f'<label for="nav-{anchor}"><svg class="ni" viewBox="0 0 16 16" width="16" height="16" '
+        f'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" '
+        f'stroke-linejoin="round">{nav_icons[anchor]}</svg>{esc(title)}</label>'
+        for anchor, title in nav_items)
     nav_css = "\n".join([
         *[f'#nav-{anchor}:checked ~ .body #page-{anchor}{{display:block}}' for anchor, _ in nav_items],
-        *[f'#nav-{anchor}:checked ~ .body nav label[for="nav-{anchor}"]{{background:#182338;color:#e8eefc}}'
+        *[f'#nav-{anchor}:checked ~ .body nav label[for="nav-{anchor}"]'
+          f'{{background:linear-gradient(90deg,#1a2a44,#182338 60%);color:#e8eefc;'
+          f'box-shadow:inset 3px 0 0 var(--accent)}}'
           for anchor, _ in nav_items],
         *[f'#nav-{anchor}:focus-visible ~ .body nav label[for="nav-{anchor}"]'
           f'{{outline:2px solid var(--accent);outline-offset:1px}}' for anchor, _ in nav_items],
@@ -407,30 +424,33 @@ def build(data: dict) -> str:
         </div>
 
         <h2 class="grp">Игры <span class="count">{len(routes["games"])}</span></h2>
-        <table class="tbl">
+        <div class="tbl-wrap"><table class="tbl">
           <thead><tr><th>Игра</th><th>Процесс</th><th>Регионы</th><th>Порты</th></tr></thead>
           <tbody>{games_rows}</tbody>
-        </table>
+        </table></div>
 
         <h2 class="grp">Бесплатные публичные DNS <span class="count">{len(routes["dns"])}</span></h2>
         <div class="cards">{dns_chips}</div>
 
         <h2 class="grp">Способы сократить путь <span class="count">{len(routes["pathKinds"])}</span></h2>
-        <table class="tbl">
+        <div class="tbl-wrap"><table class="tbl">
           <thead><tr><th>Способ</th><th>Цена</th><th>Безопасность</th></tr></thead>
           <tbody>{path_rows}</tbody>
-        </table>
+        </table></div>
         <p class="dim small">Бесплатных и безопасных способов — четыре. Настройки роутера программа не меняет: показывает, что сделать руками.</p>
       </section>
 
       <section class="page" id="page-journal">
-        <h1>Журнал и откат</h1>
+        <div class="page-head">
+          <h1>Журнал и откат</h1>
+          <span class="chip">снапшот и точка восстановления</span>
+        </div>
         <div class="row">
           <button class="btn primary">Вернуть всё как было (6)</button>
           <span class="chip ok">снапшот есть</span>
           <span class="chip">точка восстановления создана</span>
         </div>
-        <table class="tbl">
+        <div class="tbl-wrap"><table class="tbl">
           <thead><tr><th>Время</th><th>Что изменено</th><th>Действие</th></tr></thead>
           <tbody>
             <tr><td class="dim">14:02:11</td><td>Маршрут для 3.4.5.6 · QoS DSCP 46</td><td><button class="btn tiny ghost">отменить</button></td></tr>
@@ -438,12 +458,15 @@ def build(data: dict) -> str:
             <tr><td class="dim">14:02:20</td><td>Карта: энергосбережение, Green Ethernet, буферы приёма</td><td><button class="btn tiny ghost">отменить</button></td></tr>
             <tr><td class="dim">14:02:26</td><td>План питания «Высокая производительность»</td><td><button class="btn tiny ghost">отменить</button></td></tr>
           </tbody>
-        </table>
+        </table></div>
         <p class="dim small">История хранится локально. Значения возвращаются ровно те, что были до применения.</p>
       </section>
 
       <section class="page" id="page-tray">
-        <h1>Трей и ресурсы</h1>
+        <div class="page-head">
+          <h1>Трей и ресурсы</h1>
+          <span class="chip">работает в фоне</span>
+        </div>
         <div class="tray-wrap">
           <div class="tray">
             <b>{esc(product["shortName"])}</b>
@@ -455,7 +478,10 @@ def build(data: dict) -> str:
       </section>
 
       <section class="page" id="page-settings">
-        <h1>Настройки</h1>
+        <div class="page-head">
+          <h1>Настройки</h1>
+          <span class="chip">профиль в файл</span>
+        </div>
         <div class="card">
           <label class="pick"><input type="checkbox" checked><span>Пауза на батарее</span></label>
           <label class="pick"><input type="checkbox" checked><span>Пауза, когда игра свёрнута</span></label>
@@ -470,7 +496,10 @@ def build(data: dict) -> str:
       </section>
 
       <section class="page" id="page-support">
-        <h1>Поддержать автора</h1>
+        <div class="page-head">
+          <h1>Поддержать автора</h1>
+          <span class="chip ok">без подписок</span>
+        </div>
         <div class="card support">
           <p>Программа бесплатная, без телеметрии и подписок.</p>
           <a class="btn primary big" href="{esc(product["supportUrl"])}" target="_blank" rel="noopener">{esc(product["supportTitleRu"])} ↗</a>
@@ -502,14 +531,21 @@ CSS = """
 body{margin:0;background:radial-gradient(1200px 600px at 15% -10%,#132038,#0a0e17 60%);color:var(--text);
   font:14px/1.5 "Segoe UI",Roboto,system-ui,-apple-system,sans-serif;padding:24px}
 a{color:var(--accent);text-decoration:none}
+::selection{background:color-mix(in srgb,var(--accent) 34%,transparent);color:#eaf4ff}
+*{scrollbar-width:thin;scrollbar-color:#26344d transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-thumb{background:#26344d;border-radius:9px;border:2px solid transparent;
+  background-clip:padding-box}
+*::-webkit-scrollbar-thumb:hover{background:#33456a;background-clip:padding-box}
 code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;color:#cfe0f5}
 .dim{color:var(--dim)}
 .small{font-size:12.5px}
 .mono{font-family:"Cascadia Mono",Consolas,monospace}
 .grow{flex:1}
 
-.win{max-width:1180px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;
-  overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.win{max-width:1180px;margin:0 auto;background:linear-gradient(180deg,#101827,#0d1320);
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;
+  box-shadow:0 30px 80px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.05)}
 .bar{display:flex;align-items:center;gap:12px;padding:11px 16px;background:linear-gradient(180deg,#0e1626,#0b111d);border-bottom:1px solid var(--line)}
 .dots{display:flex;gap:6px}.dots i{width:10px;height:10px;border-radius:50%;background:#22304a;display:block}
 .dots i:first-child{background:#3b4a68}
@@ -522,6 +558,13 @@ code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;color:#cfe0f5
 .chip.tiny{padding:1px 7px;font-size:11px}
 .chip.ok{color:var(--accent2);border-color:#1f4034}
 .chip.live{color:var(--accent2);border-color:#1f4034}
+@keyframes pf-pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent2) 60%,transparent)}
+  70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.chip.live .dot{animation:pf-pulse 2.6s ease-out infinite}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .pb:hover,.tw:hover,.card:not(.chip):hover,.stat:hover{transform:none}
+}
 .chip .dot{width:7px;height:7px;border-radius:50%;background:var(--accent2);display:block}
 .chip.free{color:var(--accent2)}
 .chip.warn{color:var(--warn);border-color:#4a3a14}
@@ -530,9 +573,15 @@ code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;color:#cfe0f5
 .row.verdicts{gap:8px;margin:2px 0 12px}
 
 .body{display:grid;grid-template-columns:186px 1fr;min-height:560px}
-nav.side{display:flex;flex-direction:column;gap:2px;padding:14px 10px;background:#0c1220;border-right:1px solid var(--line)}
-nav.side label{padding:9px 11px;border-radius:10px;color:var(--muted);font-size:13.5px;cursor:pointer;display:block}
+nav.side{display:flex;flex-direction:column;gap:2px;padding:14px 10px;background:#0c1220;
+  border-right:1px solid var(--line);position:sticky;top:0;align-self:start;max-height:100vh}
+nav.side label{display:flex;align-items:center;gap:9px;padding:9px 11px;border-radius:10px;
+  color:var(--muted);font-size:13.5px;cursor:pointer;transition:background .15s ease,color .15s ease}
+nav.side label .ni{flex:0 0 16px;opacity:.72;transition:opacity .15s ease,color .15s ease}
 nav.side label:hover{background:#121a2b;color:var(--text)}
+nav.side label:hover .ni{opacity:1}
+nav.side label[for]{border:1px solid transparent}
+nav.side label[for]:hover{border-color:var(--line)}
 .side-foot{margin-top:auto;padding:12px 10px 4px;font-size:12px;border-top:1px solid var(--line)}
 
 .content{padding:20px 22px 26px;max-width:100%}
@@ -547,9 +596,13 @@ h2.grp.f-fps{border-color:#3b2f5e}h2.grp.f-input{border-color:#5a4a1c}
 .state{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .state:focus-visible ~ .body{outline:none}
 
-.page-head{display:flex;align-items:center;gap:12px;margin:0 0 14px}
-.page-head h1{margin:0}
+.page-head{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding-bottom:11px;
+  border-bottom:1px solid var(--line)}
+.page-head h1{margin:0;position:relative;padding-left:13px}
+.page-head h1::before{content:"";position:absolute;left:0;top:.2em;bottom:.2em;width:3px;border-radius:3px;
+  background:linear-gradient(180deg,var(--accent),var(--accent2))}
 .page-head .chip{margin-left:auto}
+@media (max-width:640px){.page-head{flex-wrap:wrap}.page-head .chip{margin-left:0}}
 
 /* Главный экран: крупное «сейчас», кнопка действия и полоса пути до сервера. */
 .hero{position:relative;display:grid;grid-template-columns:minmax(280px,1.05fr) minmax(300px,1fr);gap:20px;
@@ -583,7 +636,7 @@ h2.grp.f-fps{border-color:#3b2f5e}h2.grp.f-input{border-color:#5a4a1c}
 .stat{background:#0f1725;border:1px solid var(--line);border-radius:12px;padding:9px 11px;
   transition:border-color .15s ease,transform .15s ease}
 .stat:hover{border-color:var(--line2);transform:translateY(-1px)}
-.stat b{display:block;font-size:16.5px;line-height:1.25;font-variant-numeric:tabular-nums}
+.stat b{display:block;font-size:16.5px;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .stat span{font-size:11.5px;color:var(--dim)}
 .stat.good{border-color:#1f4034}
 .stat.good b{color:var(--accent2)}
@@ -635,6 +688,11 @@ h2.grp.f-fps{border-color:#3b2f5e}h2.grp.f-input{border-color:#5a4a1c}
 .btn{background:#182338;border:1px solid var(--line2);color:var(--text);border-radius:11px;padding:9px 14px;
   font:600 13.5px/1.2 inherit;cursor:pointer}
 .btn:hover{border-color:#3b527d}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible,.pb:focus-visible,.pick:focus-within{
+  outline:2px solid var(--accent);outline-offset:2px}
+.sw input:focus-visible + .sl{outline:2px solid var(--accent);outline-offset:2px}
+.tw-more summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
 .btn.ghost{background:transparent}
 .btn.primary{background:linear-gradient(135deg,var(--accent),#2ea8e6);border-color:transparent;color:#04101f}
 .btn.small{padding:7px 11px;font-size:12.5px;font-weight:500}
@@ -658,12 +716,19 @@ label.seg .count{background:#0d1524;border-radius:7px;padding:1px 6px;font-size:
 .tw-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .tw-title{font-weight:640;font-size:14.5px}
 .tw-sub{margin:3px 0 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
-.v{font-size:12px;font-weight:650;margin-left:auto;white-space:nowrap}
+.v{font-size:11.5px;font-weight:700;margin-left:auto;white-space:nowrap;padding:3px 9px;
+  border-radius:999px;border:1px solid currentColor;background:color-mix(in srgb,currentColor 12%,transparent)}
 .v.v-yes{color:var(--accent2)}.v.v-maybe{color:var(--accent)}.v.v-care{color:var(--warn)}.v.v-no{color:var(--bad)}
-.tw:hover{border-color:var(--line2)}
+.tw{transition:border-color .15s ease,transform .15s ease,box-shadow .15s ease}
+.tw:hover{border-color:var(--line2);transform:translateY(-1px);box-shadow:0 12px 26px rgba(0,0,0,.22)}
 .v-yes{color:var(--accent2)}.v-maybe{color:var(--accent)}.v-care{color:var(--warn)}.v-no{color:var(--bad)}
 .tw-more{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
-.tw-more summary{cursor:pointer;color:var(--dim);font-size:12.5px}
+.tw-more summary{cursor:pointer;color:var(--dim);font-size:12.5px;list-style:none;
+  display:inline-flex;align-items:center;gap:6px}
+.tw-more summary::-webkit-details-marker{display:none}
+.tw-more summary::before{content:"";width:0;height:0;border-left:4.5px solid currentColor;
+  border-top:3.6px solid transparent;border-bottom:3.6px solid transparent;transition:transform .15s ease}
+.tw-more details[open] > summary::before,.tw-more[open] > summary::before{transform:rotate(90deg)}
 .tw-more p{font-size:13px;color:var(--muted);margin:7px 0 0;overflow-wrap:anywhere}
 .meta{font-size:12px}
 .ok{color:var(--accent2)}
@@ -676,31 +741,42 @@ label.seg .count{background:#0d1524;border-radius:7px;padding:1px 6px;font-size:
 .sw input:checked + .sl::before{transform:translateX(19px);background:#04101f}
 
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:12px 14px;font-size:13px}
+.card{background:linear-gradient(180deg,#141d2e,#111827);border:1px solid var(--line);border-radius:13px;
+  padding:12px 14px;font-size:13px;transition:border-color .15s ease,transform .15s ease,box-shadow .15s ease}
+.card:not(.chip):hover{border-color:var(--line2);transform:translateY(-1px);
+  box-shadow:0 12px 26px rgba(0,0,0,.24)}
 .chip.card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;border-radius:12px;padding:10px 12px}
 .card.prof b{display:block;margin-bottom:3px}
 .card.prof span{display:block;font-size:12px}
-.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl-wrap{border:1px solid var(--line);border-radius:13px;overflow:hidden;background:#0e1624;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.03)}
+.tbl{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .tbl th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);
-  padding:6px 8px;border-bottom:1px solid var(--line2)}
-.tbl td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  padding:9px 11px;border-bottom:1px solid var(--line2);background:#111b2b;position:sticky;top:0}
+.tbl td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top}
 .tbl tbody tr:nth-child(even){background:#0c1420}
 .tbl tbody tr:hover{background:#101a2a}
+.tbl tbody tr:last-child td{border-bottom:0}
 .pick{display:inline-flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);
-  border-radius:10px;padding:8px 12px;font-size:13.5px}
+  border-radius:10px;padding:8px 12px;font-size:13.5px;transition:border-color .15s ease}
+.pick:hover{border-color:var(--line2)}
+.pick input[type="radio"],.pick input[type="checkbox"]{accent-color:var(--accent);width:15px;height:15px;margin:0}
 #settings .pick{display:flex;margin:6px 0;background:transparent;border:0;padding:2px 0}
 .tray-wrap{display:grid;grid-template-columns:minmax(220px,260px) 1fr;gap:16px;align-items:start}
 .tray{background:#0d1524;border:1px solid var(--line2);border-radius:13px;padding:11px 13px;font-size:13px}
 .tray b{font-size:12.5px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
 .tray ul{list-style:none;margin:8px 0 0;padding:0}
-.tray li{padding:6px 2px;border-top:1px solid var(--line)}
+.tray li{padding:6px 4px;border-top:1px solid var(--line);border-radius:6px;transition:background .12s ease}
+.tray li:hover{background:#12203a}
 .support{text-align:center;padding:22px}
 .support p{margin:0 0 12px;color:var(--muted)}
 .foot{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center;
-  padding:11px 16px;border-top:1px solid var(--line);background:#0c1220;font-size:12.5px}
+  padding:11px 16px;border-top:1px solid var(--line);font-size:12.5px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 8%,transparent),transparent 70%),#0c1220}
 #settings .row{margin-top:14px}
-@media(max-width:900px){.body{grid-template-columns:1fr}nav.side{flex-direction:row;flex-wrap:wrap;border-right:0;
-  border-bottom:1px solid var(--line)}.side-foot{display:none}.tray-wrap{grid-template-columns:1fr}}
+@media(max-width:900px){.body{grid-template-columns:1fr}
+  nav.side{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);
+    position:static;max-height:none}.side-foot{display:none}.tray-wrap{grid-template-columns:1fr}}
 @media(max-width:640px){body{padding:10px}h1{font-size:19px}.tw{flex-direction:row;gap:10px}
   .bar{flex-wrap:wrap;gap:8px;padding:10px 12px}.grow{display:none}
   .name{font-size:14px;white-space:nowrap}.chip.dim{margin-left:auto;order:4}.chip.live{order:5}
