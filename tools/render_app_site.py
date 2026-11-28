@@ -395,7 +395,10 @@ def build(data: dict) -> str:
       </section>
 
       <section class="page" id="page-routes">
-        <h1>Маршрут до игры</h1>
+        <div class="page-head">
+          <h1>Маршрут до игры</h1>
+          <span class="chip">{len(routes["games"])} игры · {len(routes["dns"])} DNS · {len(routes["pathKinds"])} способов</span>
+        </div>
         <div class="row">
           <label class="pick"><input type="radio" name="mode" checked><span>Автоматически по замерам</span></label>
           <label class="pick"><input type="radio" name="mode"><span>Вручную</span></label>
@@ -681,6 +684,8 @@ label.seg .count{background:#0d1524;border-radius:7px;padding:1px 6px;font-size:
 .tbl th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);
   padding:6px 8px;border-bottom:1px solid var(--line2)}
 .tbl td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl tbody tr:nth-child(even){background:#0c1420}
+.tbl tbody tr:hover{background:#101a2a}
 .pick{display:inline-flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);
   border-radius:10px;padding:8px 12px;font-size:13.5px}
 #settings .pick{display:flex;margin:6px 0;background:transparent;border:0;padding:2px 0}

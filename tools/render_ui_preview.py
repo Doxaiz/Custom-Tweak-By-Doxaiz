@@ -117,6 +117,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px;font-weight:600}
 tr:hover>td{background:#121a29}
+tbody tr:nth-child(even)>td{background:#0d1523}
+tbody tr:nth-child(even):hover>td{background:#121a29}
 td.num,th.num{text-align:right;font-family:"Cascadia Mono",Consolas,monospace}
 .scroll{overflow-x:auto}
 
@@ -1404,6 +1406,15 @@ def route_numbers(data: dict) -> tuple[int, int, int]:
     return games, dns, ways
 
 
+def free_path_count(data: dict) -> int:
+    """Сколько способов сократить путь бесплатны: считается по справочнику, а не вписывается."""
+    kinds = (data.get("routes") or {}).get("pathKinds") or []
+    free = sum(1 for kind in kinds if kind.get("isFree"))
+    if free == 0:
+        free = int((data.get("routes") or {}).get("freePathCount") or 0)
+    return free
+
+
 def preset_triplet_text(data: dict) -> str:
     """Числа трёх рабочих пресетов через « / »: считаются по каталогу, а не вписываются руками."""
     wanted = ("LowLatencyGaming", "MaxThroughput", "FpsAndResponsiveness")
@@ -1590,6 +1601,7 @@ def build(data: dict, progress: dict) -> str:
     # Числа в текстах берутся из каталога, а не из памяти: иначе они тихо расходятся с программой.
     # Ровно так на этой странице висело число из старого каталога — при том, что в программе их 47.
     game_count, dns_count, ways_count = route_numbers(data)
+    free_paths = free_path_count(data)
     preset_triplet = preset_triplet_text(data)
 
     mini_toc_for_tweaks = mini_toc(f"Что внутри раздела твиков: {len(tweaks)} карточек по подкатегориям",
@@ -2084,6 +2096,16 @@ def build(data: dict, progress: dict) -> str:
 
 <section class="tab" id="routing">
   {section_head(3, "Как выбирается путь до игры", "часть 1 — маршрут")}
+  <div class="grid g4">
+    <div class="metric"><div class="label">Игр в справочнике</div><div class="value">{game_count}</div>
+      <div class="small dim">регионы и порты — на карточке игры</div></div>
+    <div class="metric"><div class="label">Публичных DNS</div><div class="value">{dns_count}</div>
+      <div class="small dim">один список резолверов на программу</div></div>
+    <div class="metric"><div class="label">Способов сократить путь</div><div class="value">{ways_count}</div>
+      <div class="small dim">роутер программа не настраивает</div></div>
+    <div class="metric"><div class="label">Из них бесплатных</div><div class="value">{free_paths}</div>
+      <div class="small dim">остальные — отдельный сервер и оплата</div></div>
+  </div>
   <p class="muted">Приложение не «ускоряет интернет» магией: оно выбирает путь и объясняет выбор числами.</p>
 
   <div class="simple">
