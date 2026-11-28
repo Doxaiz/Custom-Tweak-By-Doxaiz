@@ -205,6 +205,15 @@ def build(data: dict) -> str:
         stat("360", "проб"),
     ])
 
+    verdict_counts = {name: sum(1 for t in tweaks if t.get("badge") == name)
+                      for name in ("Recommended", "Optional", "Caution", "NotRecommended")}
+    verdict_chips = "".join([
+        f'<span class="chip ok"><b>{verdict_counts["Recommended"]}</b> включать: да</span>',
+        f'<span class="chip"><b>{verdict_counts["Optional"]}</b> по желанию</span>',
+        f'<span class="chip warn"><b>{verdict_counts["Caution"]}</b> осторожно</span>',
+        f'<span class="chip bad"><b>{verdict_counts["NotRecommended"]}</b> не советуем</span>',
+    ])
+
     actions = "".join(
         f'<li><span class="act-n">{i}</span><span class="act-body"><b>{esc(a["titleRu"])}</b>'
         f'<span class="dim">{esc(trim(a["detailRu"], 96))}</span></span></li>'
@@ -367,7 +376,11 @@ def build(data: dict) -> str:
       </section>
 
       <section class="page" id="page-tweaks">
-        <h1>Твики</h1>
+        <div class="page-head">
+          <h1>Твики</h1>
+          <span class="chip">по умолчанию включено {enabled_by_default} из {len(tweaks)}</span>
+        </div>
+        <div class="row verdicts">{verdict_chips}</div>
         <div class="row toolbar">
           <span class="seg-title">Пресет</span>
           <div class="seg-group">{preset_labels}</div>
@@ -376,7 +389,6 @@ def build(data: dict) -> str:
         <div class="row toolbar">
           <span class="seg-title">Выбор</span>
           <div class="seg-group">{select_labels}</div>
-          <span class="chip">по умолчанию включено {enabled_by_default} из {len(tweaks)}</span>
         </div>
         {groups_html}
         <p class="dim small">Перед применением — снапшот и точка восстановления. Твик никогда не пишется молча.</p>
@@ -509,6 +521,10 @@ code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;color:#cfe0f5
 .chip.live{color:var(--accent2);border-color:#1f4034}
 .chip .dot{width:7px;height:7px;border-radius:50%;background:var(--accent2);display:block}
 .chip.free{color:var(--accent2)}
+.chip.warn{color:var(--warn);border-color:#4a3a14}
+.chip.bad{color:var(--bad);border-color:#4a1f24}
+.chip b{font-weight:700}
+.row.verdicts{gap:8px;margin:2px 0 12px}
 
 .body{display:grid;grid-template-columns:186px 1fr;min-height:560px}
 nav.side{display:flex;flex-direction:column;gap:2px;padding:14px 10px;background:#0c1220;border-right:1px solid var(--line)}
@@ -639,7 +655,9 @@ label.seg .count{background:#0d1524;border-radius:7px;padding:1px 6px;font-size:
 .tw-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .tw-title{font-weight:640;font-size:14.5px}
 .tw-sub{margin:3px 0 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
-.v{font-size:12px;font-weight:650}
+.v{font-size:12px;font-weight:650;margin-left:auto;white-space:nowrap}
+.v.v-yes{color:var(--accent2)}.v.v-maybe{color:var(--accent)}.v.v-care{color:var(--warn)}.v.v-no{color:var(--bad)}
+.tw:hover{border-color:var(--line2)}
 .v-yes{color:var(--accent2)}.v-maybe{color:var(--accent)}.v-care{color:var(--warn)}.v-no{color:var(--bad)}
 .tw-more{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
 .tw-more summary{cursor:pointer;color:var(--dim);font-size:12.5px}

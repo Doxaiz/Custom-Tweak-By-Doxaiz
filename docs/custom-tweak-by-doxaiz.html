@@ -37,6 +37,10 @@ code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;color:#cfe0f5
 .chip.live{color:var(--accent2);border-color:#1f4034}
 .chip .dot{width:7px;height:7px;border-radius:50%;background:var(--accent2);display:block}
 .chip.free{color:var(--accent2)}
+.chip.warn{color:var(--warn);border-color:#4a3a14}
+.chip.bad{color:var(--bad);border-color:#4a1f24}
+.chip b{font-weight:700}
+.row.verdicts{gap:8px;margin:2px 0 12px}
 
 .body{display:grid;grid-template-columns:186px 1fr;min-height:560px}
 nav.side{display:flex;flex-direction:column;gap:2px;padding:14px 10px;background:#0c1220;border-right:1px solid var(--line)}
@@ -167,7 +171,9 @@ label.seg .count{background:#0d1524;border-radius:7px;padding:1px 6px;font-size:
 .tw-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .tw-title{font-weight:640;font-size:14.5px}
 .tw-sub{margin:3px 0 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
-.v{font-size:12px;font-weight:650}
+.v{font-size:12px;font-weight:650;margin-left:auto;white-space:nowrap}
+.v.v-yes{color:var(--accent2)}.v.v-maybe{color:var(--accent)}.v.v-care{color:var(--warn)}.v.v-no{color:var(--bad)}
+.tw:hover{border-color:var(--line2)}
 .v-yes{color:var(--accent2)}.v-maybe{color:var(--accent)}.v-care{color:var(--warn)}.v-no{color:var(--bad)}
 .tw-more{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
 .tw-more summary{cursor:pointer;color:var(--dim);font-size:12.5px}
@@ -349,7 +355,11 @@ label.seg .count{background:#0d1524;border-radius:7px;padding:1px 6px;font-size:
       </section>
 
       <section class="page" id="page-tweaks">
-        <h1>Твики</h1>
+        <div class="page-head">
+          <h1>Твики</h1>
+          <span class="chip">по умолчанию включено 23 из 47</span>
+        </div>
+        <div class="row verdicts"><span class="chip ok"><b>23</b> включать: да</span><span class="chip"><b>18</b> по желанию</span><span class="chip warn"><b>3</b> осторожно</span><span class="chip bad"><b>3</b> не советуем</span></div>
         <div class="row toolbar">
           <span class="seg-title">Пресет</span>
           <div class="seg-group"><label class="seg" for="ps-all">Всё<span class="count">47</span></label><label class="seg" for="ps-low">Низкий пинг<span class="count">18</span></label><label class="seg" for="ps-speed">Скорость<span class="count">5</span></label><label class="seg" for="ps-fps">Кадры<span class="count">24</span></label></div>
@@ -358,7 +368,6 @@ label.seg .count{background:#0d1524;border-radius:7px;padding:1px 6px;font-size:
         <div class="row toolbar">
           <span class="seg-title">Выбор</span>
           <div class="seg-group"><label class="seg" for="sel-rec">только рекомендуемое</label><label class="seg" for="sel-all">включить все</label><label class="seg" for="sel-none">отключить все</label></div>
-          <span class="chip">по умолчанию включено 23 из 47</span>
         </div>
         <h2 class="grp f-ping">Пинг и сеть <span class="count">11</span></h2>
 <article class="tw f-ping in-low">
