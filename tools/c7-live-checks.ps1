@@ -55,6 +55,21 @@ function Run-Smoke([string[]]$arguments, [string]$title) {
     return $code
 }
 
+# То же, что Run-Smoke, но ответ службы возвращается целиком: когда служба отказывает,
+# причина отказа — это и есть самое ценное, что можно узнать из опыта.
+function Run-SmokeCapture([string[]]$arguments, [string]$title) {
+    Write-Host "-- $title"
+    $tmp = [System.IO.Path]::GetTempFileName()
+    & $SmokePath @arguments > $tmp 2>&1
+    $code = $LASTEXITCODE
+    $out = Get-Content $tmp -Raw
+    Remove-Item $tmp -ErrorAction SilentlyContinue
+    Write-Host $out
+    Ann $(if ($code -eq 0) { 'notice' } else { 'error' }) "$title exit=$code : $out"
+    Write-Host "   exit: $code"
+    return @{ Code = $code; Output = "$out" }
+}
+
 function Run-AsUser([string]$exe, [string[]]$arguments, [string]$user, [string]$password) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $exe
@@ -321,8 +336,11 @@ try {
             $before = "$($entry.DisplayValue)"
             Write-Host "-- свойство NIC: $($entry.DisplayName) на «$($activeAdapter.Name)», было «$before»"
             Ann 'notice' "NIC до опыта: $($entry.DisplayName) = «$before» (ключ $($entry.RegistryKeyword), адаптер «$($activeAdapter.Name)»)"
+            $validList = (@($entry.ValidDisplayValues) | Where-Object { $_ }) -join ', '
+            Add-Proof "Свойство NIC «$($entry.DisplayName)» на «$($activeAdapter.Name)»: было «$before», переключение в «Disabled» драйвер разрешает (допустимые значения: $validList)."
 
-            $applyCode = Run-Smoke @('--apply-hold', "--tweaks=$($chosen.Code)") "Admin --apply-hold $($chosen.Code)"
+            $apply = Run-SmokeCapture @('--apply-hold', "--tweaks=$($chosen.Code)") "Admin --apply-hold $($chosen.Code)"
+            $applyCode = $apply.Code
 
             $after = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction SilentlyContinue |
                 Where-Object { $_.DisplayName -eq $entry.DisplayName })
@@ -333,6 +351,8 @@ try {
                 # записи такой прогон не считается, и в отчёте сказано именно это.
                 Ann 'warning' "запись свойства NIC не подтверждена: служба ответила отказом на $($chosen.Code), в системе «$afterValue» — доказательством не считаем"
                 Add-Proof "Свойство NIC «$($entry.DisplayName)»: запись не подтверждена — служба ответила отказом (в системе «$afterValue»). Доказательством не считаем."
+                $reason = ((($apply.Output -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 3) -join ' / ')
+                if ($reason) { Add-Proof "Ответ службы на $($chosen.Code): $reason" }
             }
             else {
                 Ann 'notice' "NIC после применения: $($entry.DisplayName) = «$afterValue» (ожидалось Disabled)"
