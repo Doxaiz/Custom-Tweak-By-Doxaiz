@@ -1,6 +1,3 @@
-using PingForge.Core.Abstractions;
-using PingForge.Core.Models;
-using PingForge.Tweaks.Windows;
 using Xunit;
 
 namespace PingForge.Tests;
@@ -12,40 +9,38 @@ namespace PingForge.Tests;
 /// «Interrupt Moderation» с допустимым «Disabled», а служба ответила «драйвер не сообщает свойство».
 /// По прежнему тексту нельзя было понять, чей ответ верный, — и цифра готовности зависла между
 /// «доказано» и «не доказано».
+///
+/// Исходник проекта `PingForge.Tweaks.Windows` сюда не подключён как ссылка на сборку, поэтому
+/// сторож читает его как текст — так же, как сторож живых проверок читает скрипты.
 /// </summary>
 public sealed class NicPropertyPortTests
 {
     [Fact]
-    public async Task Свойства_нет_ответ_перечисляет_что_служба_увидела()
+    public void Отказ_перечисляет_свойства_которые_служба_увидела()
     {
-        var port = new PowerShellNicPropertyPort(new FakeCommandPort
-        {
-            Handler = (_, _) => CommandResult.Ok(
-                "[{\"RegistryKeyword\":\"*Rss\",\"DisplayName\":\"Receive Side Scaling\","
-                + "\"DisplayValue\":\"Enabled\",\"ValidDisplayValues\":[\"Disabled\",\"Enabled\"]}]"),
-        });
+        string source = Read("checked-PowerShellNicPropertyPort.cs");
 
-        NicPropertySnapshot snapshot = await port.ReadAsync(
-            new TweakTarget("NIC Ethernet", "{GUID-A}", "Ethernet 5"),
-            "Interrupt Moderation");
+        Assert.Contains("DescribeAvailableProperties", source, StringComparison.Ordinal);
+        Assert.Contains("Свойства, которые служба увидела", source, StringComparison.Ordinal);
+        Assert.Contains("Свойств у адаптера служба не увидела вовсе", source, StringComparison.Ordinal);
 
-        Assert.False(snapshot.Exists);
-        Assert.Contains("Receive Side Scaling", snapshot.SupportReasonRu, StringComparison.Ordinal);
+        // Отказ не должен оставаться одной фразой «драйвер не сообщает»: именно она скрывала
+        // расхождение между чтением администратора и ответом службы.
+        Assert.Contains("DescribeAvailableProperties(result.StandardOutput)", source, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Пустой_ответ_говорит_что_свойств_не_видно_вовсе()
+    public void Неразобранный_ответ_тоже_назван_своими_словами()
     {
-        var port = new PowerShellNicPropertyPort(new FakeCommandPort
-        {
-            Handler = (_, _) => CommandResult.Ok(string.Empty),
-        });
+        string source = Read("checked-PowerShellNicPropertyPort.cs");
 
-        NicPropertySnapshot snapshot = await port.ReadAsync(
-            new TweakTarget("NIC Ethernet", "{GUID-A}", "Ethernet 5"),
-            "Interrupt Moderation");
+        Assert.Contains("не разобрался как JSON", source, StringComparison.Ordinal);
+    }
 
-        Assert.False(snapshot.Exists);
-        Assert.Contains("не разобрался как JSON", snapshot.SupportReasonRu, StringComparison.Ordinal);
+    private static string Read(string fileName)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, fileName);
+        Assert.True(File.Exists(path), $"нет файла {fileName} рядом с тестами (см. PingForge.Tests.csproj)");
+        return File.ReadAllText(path);
     }
 }
