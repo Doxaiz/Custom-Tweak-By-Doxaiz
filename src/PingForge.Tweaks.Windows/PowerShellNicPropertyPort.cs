@@ -104,8 +104,11 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
             $"Get-NetAdapterAdvancedProperty -Name {Quote(adapter)} | Select-Object {SelectFields} | ConvertTo-Json -Compress",
             ct).ConfigureAwait(false);
 
-        if (!result.Succeeded)
+        if (!result.Succeeded || (string.IsNullOrWhiteSpace(result.StandardOutput) && !string.IsNullOrWhiteSpace(result.StandardError)))
         {
+            // PowerShell 5.1 на ошибке командлета не меняет код выхода: пустой вывод и текст ошибки —
+            // это «не прочитали», а не «драйвер не сообщает свойство». Путать их дорого: именно так
+            // живой прогон и спрятал расхождение между чтением администратора и ответом службы.
             return NicPropertySnapshot.Unsupported(
                 "Не удалось прочитать дополнительные свойства адаптера: " + FirstLine(result.StandardError, result.StandardOutput));
         }
@@ -116,7 +119,7 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
             // «Драйвер не сообщает свойство» и «мы прочитали не тот адаптер» звучат одинаково, а лечатся
             // по-разному. Поэтому в ответе перечислено, что служба всё-таки увидела.
             return NicPropertySnapshot.Unsupported(
-                $"Драйвер адаптера не сообщает свойство «{propertyKeyword}» — менять нечего. "
+                $"Драйвер адаптера «{adapter}» не сообщает свойство «{propertyKeyword}» — менять нечего. "
                 + DescribeAvailableProperties(result.StandardOutput));
         }
 
@@ -155,7 +158,7 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
             $"Get-NetAdapterAdvancedProperty -Name {Quote(adapter)} | Select-Object {SelectFields} | ConvertTo-Json -Compress",
             ct).ConfigureAwait(false);
 
-        if (!readResult.Succeeded)
+        if (!readResult.Succeeded || (string.IsNullOrWhiteSpace(readResult.StandardOutput) && !string.IsNullOrWhiteSpace(readResult.StandardError)))
         {
             throw new InvalidOperationException(
                 "Не удалось прочитать дополнительные свойства адаптера: " + FirstLine(readResult.StandardError, readResult.StandardOutput));
@@ -164,7 +167,9 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
         AdvancedPropertyEntry? entry = FindProperty(readResult.StandardOutput, propertyKeyword);
         if (entry is null)
         {
-            throw new InvalidOperationException($"Драйвер адаптера не сообщает свойство «{propertyKeyword}».");
+            throw new InvalidOperationException(
+                $"Драйвер адаптера «{adapter}» не сообщает свойство «{propertyKeyword}». "
+                + DescribeAvailableProperties(readResult.StandardOutput));
         }
 
         if (entry.ValidDisplayValues.Count > 0 &&

@@ -37,6 +37,21 @@ public sealed class NicPropertyPortTests
         Assert.Contains("не разобрался как JSON", source, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Пустой_вывод_с_ошибкой_в_stderr_это_не_прочитали_а_не_драйвер()
+    {
+        string source = Read("checked-PowerShellNicPropertyPort.cs");
+
+        // PowerShell 5.1 на ошибке командлета оставляет код выхода нулевым. Если считать такой ответ
+        // успехом, пустой вывод превращается в «драйвер не сообщает свойство» — и живое расхождение
+        // снова спрячется. Поэтому оба места чтения обязаны смотреть на stderr.
+        Assert.Contains("string.IsNullOrWhiteSpace(result.StandardError)", source, StringComparison.Ordinal);
+        Assert.Contains("string.IsNullOrWhiteSpace(readResult.StandardError)", source, StringComparison.Ordinal);
+
+        // В отказе назван адаптер: без него непонятно, что именно читали.
+        Assert.Contains("Драйвер адаптера «{adapter}» не сообщает свойство", source, StringComparison.Ordinal);
+    }
+
     private static string Read(string fileName)
     {
         string path = Path.Combine(AppContext.BaseDirectory, fileName);
