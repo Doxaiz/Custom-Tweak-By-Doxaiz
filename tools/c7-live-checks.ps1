@@ -338,6 +338,8 @@ try {
             Ann 'notice' "NIC до опыта: $($entry.DisplayName) = «$before» (ключ $($entry.RegistryKeyword), адаптер «$($activeAdapter.Name)»)"
             $validList = (@($entry.ValidDisplayValues) | Where-Object { $_ }) -join ', '
             Add-Proof "Свойство NIC «$($entry.DisplayName)» на «$($activeAdapter.Name)»: было «$before», переключение в «Disabled» драйвер разрешает (допустимые значения: $validList)."
+            $mineNames = (@($nicProps | ForEach-Object { if ($_.DisplayName) { $_.DisplayName } else { $_.RegistryKeyword } }) | Select-Object -First 6) -join ', '
+            Add-Proof "Моё чтение того же адаптера: свойств $($nicProps.Count) (например: $mineNames) — с этим списком сравнивается ответ службы."
 
             $apply = Run-SmokeCapture @('--apply-hold', "--tweaks=$($chosen.Code)") "Admin --apply-hold $($chosen.Code)"
             $applyCode = $apply.Code

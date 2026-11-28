@@ -113,8 +113,11 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
         AdvancedPropertyEntry? entry = FindProperty(result.StandardOutput, propertyKeyword);
         if (entry is null)
         {
+            // «Драйвер не сообщает свойство» и «мы прочитали не тот адаптер» звучат одинаково, а лечатся
+            // по-разному. Поэтому в ответе перечислено, что служба всё-таки увидела.
             return NicPropertySnapshot.Unsupported(
-                $"Драйвер адаптера не сообщает свойство «{propertyKeyword}» — менять нечего.");
+                $"Драйвер адаптера не сообщает свойство «{propertyKeyword}» — менять нечего. "
+                + DescribeAvailableProperties(result.StandardOutput));
         }
 
         var snapshot = new NicPropertySnapshot(
@@ -199,6 +202,44 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
             string.Equals(a.InterfaceGuid, target.AdapterInterfaceGuid, StringComparison.OrdinalIgnoreCase));
 
         return byGuid?.DisplayName ?? string.Empty;
+    }
+
+    private static string DescribeAvailableProperties(string json)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return "Ответ на чтение свойств не разобрался как JSON — свойств служба не увидела.";
+        }
+
+        using (document)
+        {
+            var names = new List<string>();
+            foreach (JsonElement element in EnumerateObjects(document.RootElement))
+            {
+                string displayName = ReadString(element, "DisplayName");
+                string registryKeyword = ReadString(element, "RegistryKeyword");
+                string name = displayName.Length > 0 ? displayName : registryKeyword;
+                if (name.Length > 0)
+                {
+                    names.Add(name);
+                }
+            }
+
+            if (names.Count == 0)
+            {
+                return "Свойств у адаптера служба не увидела вовсе.";
+            }
+
+            string list = string.Join(", ", names.Take(6));
+            return names.Count > 6
+                ? $"Свойства, которые служба увидела: {list} и ещё {names.Count - 6}."
+                : $"Свойства, которые служба увидела: {list}.";
+        }
     }
 
     private static AdvancedPropertyEntry? FindProperty(string json, string propertyKeyword)
