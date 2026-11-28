@@ -22,6 +22,15 @@ $pfUser = 'pfcheck'
 $pfCreated = $false
 $pfPassword = $null
 
+# Живые доказательства собираются в файл и уходят в артефакты и на страницу релиза: аннотаций
+# в прогоне ограниченное число, и последние строки (например, про свойство NIC) в них не влезают.
+$script:proof = @()
+
+function Add-Proof([string]$text) {
+    $script:proof += $text
+    Write-Host "PROOF: $text"
+}
+
 function Note-Failure([string]$text) {
     $script:failures += $text
     Write-Host "FAIL: $text"
@@ -258,6 +267,95 @@ try {
             Note-Failure "не удалось вернуть исходный autotuninglevel=«$tuningBefore» (сейчас «$tuningRestored»)"
         }
     }
+
+    # 7) Бэкенд свойств сетевого адаптера: служба обязана уметь не только прочитать свойство NIC,
+    #    но и записать его. Смотрим своим глазом (Get-NetAdapterAdvancedProperty), а не ответом службы.
+    #    Набор свойств зависит от драйвера: если подходящего нет — это не провал, но и «доказано»
+    #    мы не пишем. А вот «служба сказала успех, а в системе не изменилось» — провал.
+    $nicCandidates = @(
+        @{ Code = 'NIC_ENERGY_EFFICIENT_ETHERNET'; Names = @('Energy-Efficient Ethernet', 'Energy Efficient Ethernet', 'EEE') },
+        @{ Code = 'NIC_GREEN_ETHERNET_OFF'; Names = @('Green Ethernet') },
+        @{ Code = 'NIC_POWER_SAVING_MODE_OFF'; Names = @('Power Saving Mode') },
+        @{ Code = 'NIC_INTERRUPT_MODERATION'; Names = @('Interrupt Moderation') },
+        @{ Code = 'NIC_FLOW_CONTROL'; Names = @('Flow Control') }
+    )
+
+    $activeAdapter = $null
+    try {
+        $activeAdapter = Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
+    }
+    catch {
+        Ann 'notice' "адаптеры прочитать не удалось: $($_.Exception.Message)"
+    }
+
+    if (-not $activeAdapter) {
+        Ann 'notice' 'активного физического адаптера нет — запись в свойство NIC проверить нечем (это не провал)'
+    }
+    else {
+        $nicProps = @()
+        try { $nicProps = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction Stop) }
+        catch { Ann 'notice' "дополнительные свойства «$($activeAdapter.Name)» прочитать не удалось: $($_.Exception.Message)" }
+
+        $chosen = $null
+        $entry = $null
+        foreach ($candidate in $nicCandidates) {
+            foreach ($prop in $nicProps) {
+                $display = "$($prop.DisplayName)"
+                $matchesName = @($candidate.Names | Where-Object { $display -eq $_ -or $display -like "*$_*" }).Count -gt 0
+                $canDisable = @($prop.ValidDisplayValues | Where-Object { "$_" -eq 'Disabled' }).Count -gt 0
+                if ($matchesName -and $canDisable -and "$($prop.DisplayValue)" -ne 'Disabled') {
+                    $chosen = $candidate
+                    $entry = $prop
+                    break
+                }
+            }
+            if ($chosen) { break }
+        }
+
+        if (-not $chosen) {
+            $names = ($nicProps | ForEach-Object { $_.DisplayName } | Select-Object -Unique) -join ', '
+            Ann 'notice' "подходящего свойства NIC нет (нужно «Disabled» в допустимых значениях): у «$($activeAdapter.Name)» есть: $names — запись не проверялась, это не провал"
+            Add-Proof "Свойства NIC с «Disabled» у «$($activeAdapter.Name)» нет — запись не проверялась (драйвер не даёт такого свойства). Это не провал."
+        }
+        else {
+            $before = "$($entry.DisplayValue)"
+            Write-Host "-- свойство NIC: $($entry.DisplayName) на «$($activeAdapter.Name)», было «$before»"
+            Ann 'notice' "NIC до опыта: $($entry.DisplayName) = «$before» (ключ $($entry.RegistryKeyword), адаптер «$($activeAdapter.Name)»)"
+
+            $applyCode = Run-Smoke @('--apply-hold', "--tweaks=$($chosen.Code)") "Admin --apply-hold $($chosen.Code)"
+
+            $after = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction SilentlyContinue |
+                Where-Object { $_.DisplayName -eq $entry.DisplayName })
+            $afterValue = if ($after.Count -gt 0) { "$($after[0].DisplayValue)" } else { '<свойства нет>' }
+
+            if ($applyCode -ne 0) {
+                # Отказ службы — это не провал проверки: свойство мог не принять драйвер. Но доказательством
+                # записи такой прогон не считается, и в отчёте сказано именно это.
+                Ann 'warning' "запись свойства NIC не подтверждена: служба ответила отказом на $($chosen.Code), в системе «$afterValue» — доказательством не считаем"
+                Add-Proof "Свойство NIC «$($entry.DisplayName)»: запись не подтверждена — служба ответила отказом (в системе «$afterValue»). Доказательством не считаем."
+            }
+            else {
+                Ann 'notice' "NIC после применения: $($entry.DisplayName) = «$afterValue» (ожидалось Disabled)"
+                Add-Proof "Свойство NIC «$($entry.DisplayName)» на «$($activeAdapter.Name)»: было «$before», служба применила $($chosen.Code), своим Get-NetAdapterAdvancedProperty видно «$afterValue»."
+                if ($afterValue -ne 'Disabled') {
+                    Note-Failure "служба сказала «применено», а свойство NIC осталось «$afterValue» (ожидалось Disabled)"
+                }
+
+                if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после свойства NIC)') -ne 0) {
+                    Note-Failure 'admin --rollback-only (после свойства NIC)'
+                }
+
+                $restored = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction SilentlyContinue |
+                    Where-Object { $_.DisplayName -eq $entry.DisplayName })
+                $restoredValue = if ($restored.Count -gt 0) { "$($restored[0].DisplayValue)" } else { '<свойства нет>' }
+                Ann 'notice' "NIC после отката: $($entry.DisplayName) = «$restoredValue» (было «$before»)"
+                Add-Proof "Откат свойства NIC: «$($entry.DisplayName)» вернулось к «$restoredValue» (до опыта «$before»)."
+                if ($restoredValue -ne $before) {
+                    Note-Failure "откат не вернул свойство NIC: «$restoredValue», а было «$before»"
+                }
+            }
+        }
+    }
 }
 catch {
     Ann 'error' "catch at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.GetType().Name): $($_.Exception.Message)"
@@ -286,6 +384,22 @@ finally {
             Write-Host "uninstall exit: $($remove.ExitCode)"
         }
     } catch { Write-Host "uninstall note: $($_.Exception.Message)" }
+}
+
+# Файл доказательств: его читает шаг релиза и кладёт на страницу выпуска — так живые проверки
+# видит не только тот, у кого есть доступ к журналам прогона.
+try {
+    $proofPath = Join-Path $transcriptDir 'live-proof.md'
+    if ($script:proof.Count -gt 0) {
+        $script:proof | Set-Content -Path $proofPath -Encoding utf8
+        Write-Host "Живых доказательств записано: $($script:proof.Count) → $proofPath"
+    }
+    else {
+        'Живые доказательства в этом прогоне не собраны: проверки не дошли до записи.' | Set-Content -Path $proofPath -Encoding utf8
+    }
+}
+catch {
+    Write-Host "proof file note: $($_.Exception.Message)"
 }
 
 if ($failures.Count -gt 0) {
