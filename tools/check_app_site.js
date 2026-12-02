@@ -61,6 +61,43 @@ const paletteMismatch = palettePairs.filter(([variable, key]) => cssVar(variable
 check('цвета витрины совпадают с темой программы (App.xaml)', paletteMismatch.length === 0,
   paletteMismatch.join('; '));
 
+// ── цвета по месту ───────────────────────────────────────────────────────────────────────────
+// В теме программы есть правило: цвет живёт в одном месте, иначе в окне оказывается пять почти
+// одинаковых тёмных. Здесь то же самое: после блока :root в стилях не остаётся ни одного #RRGGBB.
+const rootEnd = css.indexOf('}', css.indexOf(':root'));
+const strayColors = [...new Set((css.slice(rootEnd + 1).match(/#[0-9a-fA-F]{6}\b/g) || []))];
+check('в стилях нет цветов по месту — только токены темы', strayColors.length === 0, strayColors.join(', '));
+
+// ── контраст ─────────────────────────────────────────────────────────────────────────────────
+// «Читаемо» — это число, а не впечатление. Считаем по WCAG 2.1 ровно для тех пар, которые
+// человек видит постоянно: основной текст, подписи и тёмные буквы на цветных кнопках.
+const channel = (v) => {
+  const c = v / 255;
+  return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+};
+const luminance = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+};
+const contrast = (a, b) => {
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+};
+// Буквы на цветных кнопках берутся из токена --ink: искать их в разметке кнопки больше не нужно.
+const ink = cssVar('ink');
+const contrastPairs = [
+  ['основной текст на фоне', cssVar('text'), cssVar('bg')],
+  ['текст на панели', cssVar('text'), cssVar('panel')],
+  ['подписи на панели', cssVar('muted'), cssVar('panel')],
+  ['приглушённый текст на панели', cssVar('dim'), cssVar('panel')],
+  ['тёмные буквы на зелёной кнопке', ink, cssVar('accent')],
+  ['тёмные буквы на голубой кнопке', ink, cssVar('accent2')],
+];
+const weakPairs = contrastPairs
+  .filter(([, fg, bg]) => !fg || !bg || contrast(fg, bg) < 4.5)
+  .map(([name, fg, bg]) => `${name}: ${fg && bg ? contrast(fg, bg).toFixed(2) : '?'}:1`);
+check('контраст текста и подписей не ниже 4,5:1 (WCAG 2.1)', weakPairs.length === 0, weakPairs.join('; '));
+
 // ── шапка окна ────────────────────────────────────────────────────────────────────────────────
 check('заголовок страницы — название программы', /Custom Tweak By Doxaiz/.test(d.title), d.title);
 check('в шапке стоит название программы', text(d.querySelector('.name')) === 'Custom Tweak By Doxaiz',
