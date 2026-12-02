@@ -88,7 +88,7 @@ public sealed class LiveBackendProofTests
         // Один прогон уже показал цену расхождения: служба читала синтетический Hyper-V,
         // проверка — настоящую карту, и обе были «правы» по-своему. Теперь правило одно.
         Assert.Contains("$virtualMarkers", script, StringComparison.Ordinal);
-        Assert.Contains("Get-NetRoute -DestinationPrefix '0.0.0.0/0'", script, StringComparison.Ordinal);
+        Assert.Contains("Find-NetRoute -RemoteIPAddress '1.1.1.1'", script, StringComparison.Ordinal);
         Assert.Contains("PhysicalMediaType", script, StringComparison.Ordinal);
         // Физических может не быть вовсе — тогда берём то, что есть, а не падаем.
         Assert.Contains("if ($solidAdapters.Count -eq 0) { $solidAdapters = $upAdapters }", script,

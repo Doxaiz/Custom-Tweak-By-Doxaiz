@@ -69,6 +69,18 @@ public sealed class NicPropertyPortTests
         Assert.Contains("physical.Count > 0 ? physical : candidates", source, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Активный_адаптер_определяется_по_исходящему_адресу()
+    {
+        string source = Read("checked-PowerShellNicPropertyPort.cs");
+
+        // Индекс и тип адаптера — догадки: на живой машине они указывали на «Ethernet 4», по которому
+        // трафик не шёл. Настоящий признак — адрес, с которого система отправила бы пакет наружу.
+        Assert.Contains("ResolveOutboundAddress", source, StringComparison.Ordinal);
+        Assert.Contains("SocketType.Dgram", source, StringComparison.Ordinal);
+        Assert.Contains("HasAddress", source, StringComparison.Ordinal);
+    }
+
     private static string Read(string fileName)
     {
         string path = Path.Combine(AppContext.BaseDirectory, fileName);
