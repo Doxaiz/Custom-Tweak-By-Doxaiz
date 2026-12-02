@@ -40,6 +40,21 @@ const d = w.document;
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 const css = html.slice(html.indexOf('<style>') + 7, html.indexOf('</style>'));
 
+// ── единый вид экранов ───────────────────────────────────────────────────────────────────────
+// Заголовок — не украшение, по нему экран узнаётся. Однажды четыре экрана из семи остались
+// с голым <h1> без линии и плашки — и окно выглядело собранным из двух разных программ.
+const pageHeads = [...d.querySelectorAll('section.page')].map((page) => ({
+  id: page.id,
+  head: page.querySelector('.page-head'),
+  h1: page.querySelector('.page-head > h1'),
+}));
+check('у всех семи экранов одинаковый заголовок .page-head с h1 внутри',
+  pageHeads.length === 7 && pageHeads.every((p) => p.head && p.h1),
+  pageHeads.filter((p) => !p.head || !p.h1).map((p) => p.id).join(', '));
+check('у каждого заголовка есть плашка справа',
+  pageHeads.every((p) => p.head && p.head.querySelector('.chip')),
+  pageHeads.filter((p) => !(p.head && p.head.querySelector('.chip'))).map((p) => p.id).join(', '));
+
 // ── палитра ──────────────────────────────────────────────────────────────────────────────────
 // Страница — макет программы, поэтому цвета берутся из темы (App.xaml), а не выбираются по вкусу.
 // Раньше витрина жила в своей палитре: акцент был циановым, тогда как в программе он зелёный, —
