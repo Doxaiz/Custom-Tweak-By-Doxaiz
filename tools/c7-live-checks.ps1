@@ -301,14 +301,19 @@ try {
     # служба читала синтетический Hyper-V, а проверка настоящую карту, и обе были «правы».
     $virtualMarkers = @('hyper-v', 'vethernet', 'virtual', 'tap-windows', 'tap adapter', 'vmware',
         'virtualbox', 'loopback', 'pseudo-interface', 'wan miniport', 'bluetooth')
-    $defaultRouteOrder = @()
+    # Главный признак — не порядок маршрутов, а ответ системы на вопрос «через какой интерфейс
+    # пойдёт трафик к внешнему адресу». Это ровно то, что делает служба (пробное UDP-подключение),
+    # поэтому проверка и служба смотрят один и тот же адаптер.
+    $trafficIndex = 0
     try {
-        $defaultRouteOrder = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop |
-            Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | ForEach-Object { $_.InterfaceIndex })
+        $trafficRoute = Find-NetRoute -RemoteIPAddress '1.1.1.1' -ErrorAction Stop |
+            Where-Object { $_.InterfaceIndex } | Select-Object -First 1
+        if ($trafficRoute) { $trafficIndex = [int]$trafficRoute.InterfaceIndex }
     }
     catch {
-        Ann 'notice' "маршрут по умолчанию прочитать не удалось: $($_.Exception.Message)"
+        Ann 'notice' "интерфейс до внешнего адреса не определился: $($_.Exception.Message)"
     }
+    Ann 'notice' "трафик наружу идёт через интерфейс: $trafficIndex"
 
     $activeAdapter = $null
     try {
@@ -319,8 +324,8 @@ try {
         })
         if ($solidAdapters.Count -eq 0) { $solidAdapters = $upAdapters }
         $activeAdapter = $solidAdapters |
-            Sort-Object @{ Expression = { if ("$($_.PhysicalMediaType)".Contains('802.3')) { 0 } else { 1 } } },
-                        @{ Expression = { $at = [array]::IndexOf($defaultRouteOrder, $_.ifIndex); if ($at -lt 0) { 999 } else { $at } } },
+            Sort-Object @{ Expression = { if ($trafficIndex -gt 0 -and $_.ifIndex -ne $trafficIndex) { 1 } else { 0 } } },
+                        @{ Expression = { if ("$($_.PhysicalMediaType)".Contains('802.3')) { 0 } else { 1 } } },
                         ifIndex |
             Select-Object -First 1
     }

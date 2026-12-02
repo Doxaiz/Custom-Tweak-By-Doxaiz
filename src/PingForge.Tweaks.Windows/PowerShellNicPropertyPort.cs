@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -399,10 +400,20 @@ public sealed class WindowsActiveAdapterResolver : IActiveAdapterResolver
 
         IEnumerable<NetworkInterface> pool = physical.Count > 0 ? physical : candidates;
 
-        NetworkInterface selected = pool
-            .OrderByDescending(IsWired)
-            .ThenBy(n => n.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue)
-            .First();
+        // Главный признак «активного» адаптера — не индекс и не тип, а адрес, с которого уходит
+        // трафик: пробное UDP-подключение ничего не отправляет, но операционная система сразу
+        // выбирает исходящий адрес. На живой машине это и была разница между «Ethernet 4»
+        // (25 свойств, без объединения прерываний) и «Ethernet 5», по которому шёл трафик.
+        IPAddress? outbound = ResolveOutboundAddress();
+        NetworkInterface? byTraffic = outbound is null
+            ? null
+            : pool.FirstOrDefault(nic => HasAddress(nic, outbound));
+
+        NetworkInterface selected = byTraffic
+            ?? pool
+                .OrderByDescending(IsWired)
+                .ThenBy(n => n.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue)
+                .First();
 
         string guid = selected.Id;
 
@@ -423,6 +434,31 @@ public sealed class WindowsActiveAdapterResolver : IActiveAdapterResolver
         string haystack = $"{description} {name}".ToLowerInvariant();
         return VirtualMarkers.Any(marker => haystack.Contains(marker, StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// Адрес, с которого операционная система отправила бы пакет наружу. UDP-подключение
+    /// пакетов не шлёт — оно только заставляет систему выбрать маршрут и исходящий адрес.
+    /// </summary>
+    private static IPAddress? ResolveOutboundAddress()
+    {
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            socket.Connect(new IPEndPoint(IPAddress.Parse("1.1.1.1"), 53));
+            return (socket.LocalEndPoint as IPEndPoint)?.Address;
+        }
+        catch (SocketException)
+        {
+            return null;
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
+    private static bool HasAddress(NetworkInterface nic, IPAddress address) =>
+        nic.GetIPProperties().UnicastAddresses.Any(u => u.Address.Equals(address));
 
     private static bool IsWired(NetworkInterface nic) =>
         nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet
