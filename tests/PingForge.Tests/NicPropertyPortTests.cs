@@ -52,6 +52,23 @@ public sealed class NicPropertyPortTests
         Assert.Contains("Драйвер адаптера «{adapter}» не сообщает свойство", source, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Активный_адаптер_не_может_оказаться_виртуальным()
+    {
+        string source = Read("checked-PowerShellNicPropertyPort.cs");
+
+        // Живой прогон: на машине два «Ethernet» с шлюзом, служба взяла синтетический Hyper-V —
+        // и твик не применился, потому что в нём нет объединения прерываний.
+        Assert.Contains("VirtualMarkers", source, StringComparison.Ordinal);
+        Assert.Contains("hyper-v", source, StringComparison.Ordinal);
+        Assert.Contains("vethernet", source, StringComparison.Ordinal);
+        Assert.Contains("public static bool IsVirtualAdapter", source, StringComparison.Ordinal);
+
+        // Физических может не быть вовсе (только VPN) — тогда выбор не должен падать:
+        // список остаётся прежним, а не превращается в исключение.
+        Assert.Contains("physical.Count > 0 ? physical : candidates", source, StringComparison.Ordinal);
+    }
+
     private static string Read(string fileName)
     {
         string path = Path.Combine(AppContext.BaseDirectory, fileName);

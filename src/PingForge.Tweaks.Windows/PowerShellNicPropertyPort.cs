@@ -354,6 +354,16 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
 /// </summary>
 public sealed class WindowsActiveAdapterResolver : IActiveAdapterResolver
 {
+    // Признаки виртуального адаптера. Живой прогон показал, зачем они нужны: на машине было два
+    // «Ethernet» с шлюзом по умолчанию, и служба выбрала синтетический адаптер Hyper-V — в нём
+    // 25 свойств драйвера и нет объединения прерываний, а настоящий физический адаптер рядом
+    // остался нетронутым. Оптимизировать надо канал, по которому реально идёт трафик.
+    private static readonly string[] VirtualMarkers =
+    {
+        "hyper-v", "vethernet", "virtual", "tap-windows", "tap adapter", "vmware", "virtualbox",
+        "loopback", "pseudo-interface", "wan miniport", "bluetooth",
+    };
+
     // Определение активного адаптера не требует PowerShell: имя подключения и GUID берём
     // из самого .NET (NetworkInterface), а описание — уже для показа пользователю.
     private TweakTarget? _cached;
@@ -381,7 +391,15 @@ public sealed class WindowsActiveAdapterResolver : IActiveAdapterResolver
             throw new InvalidOperationException("Не найден активный сетевой адаптер с шлюзом по умолчанию: оптимизировать нечего.");
         }
 
-        NetworkInterface selected = candidates
+        // Виртуальные адаптеры (Hyper-V, VPN, TAP) отбрасываем: их «шлюз» — это внутренняя сеть
+        // машины, а не путь до игрового сервера. Если физических нет вовсе — честно берём то, что есть.
+        List<NetworkInterface> physical = candidates
+            .Where(n => !IsVirtualAdapter(n.Description, n.Name))
+            .ToList();
+
+        IEnumerable<NetworkInterface> pool = physical.Count > 0 ? physical : candidates;
+
+        NetworkInterface selected = pool
             .OrderByDescending(IsWired)
             .ThenBy(n => n.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue)
             .First();
@@ -394,6 +412,16 @@ public sealed class WindowsActiveAdapterResolver : IActiveAdapterResolver
             AdapterDisplayName: selected.Name);
 
         return Task.FromResult(_cached);
+    }
+
+    /// <summary>
+    /// Виртуальный ли адаптер — по описанию и имени подключения. Метод открыт, чтобы правило
+    /// проверялось тестом: живой прогон однажды показал, что «Ethernet» бывает и виртуальным.
+    /// </summary>
+    public static bool IsVirtualAdapter(string? description, string? name)
+    {
+        string haystack = $"{description} {name}".ToLowerInvariant();
+        return VirtualMarkers.Any(marker => haystack.Contains(marker, StringComparison.Ordinal));
     }
 
     private static bool IsWired(NetworkInterface nic) =>
