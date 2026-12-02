@@ -33,13 +33,13 @@ internal sealed class WindowsPointerSession : IPointerSessionRefresher
         }
 
         var triple = new int[3];
-        if (!GetMouseTriple(SpiGetMouse, triple))
+        if (!GetMouseTriple(SpiGetMouse, 0, triple, 0))
         {
             return null;
         }
 
         int speed = 0;
-        if (!GetMouseSpeed(SpiGetMouseSpeed, ref speed))
+        if (!GetMouseSpeed(SpiGetMouseSpeed, 0, ref speed, 0))
         {
             return null;
         }
@@ -59,8 +59,8 @@ internal sealed class WindowsPointerSession : IPointerSessionRefresher
         }
 
         int[] triple = [Math.Max(0, threshold1), Math.Max(0, threshold2), Math.Clamp(acceleration, 0, 2)];
-        bool tripleOk = SetMouseTriple(SpiSetMouse, triple, SpifBoth);
-        bool speedOk = SetMouseSpeed(SpiSetMouseSpeed, Math.Clamp(sensitivity, 1, 20), SpifBoth);
+        bool tripleOk = SetMouseTriple(SpiSetMouse, 0, triple, SpifBoth);
+        bool speedOk = SetMouseSpeed(SpiSetMouseSpeed, 0, Math.Clamp(sensitivity, 1, 20), SpifBoth);
         return tripleOk && speedOk;
     }
 
