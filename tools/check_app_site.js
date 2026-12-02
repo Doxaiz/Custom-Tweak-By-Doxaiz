@@ -40,6 +40,27 @@ const d = w.document;
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 const css = html.slice(html.indexOf('<style>') + 7, html.indexOf('</style>'));
 
+// ── палитра ──────────────────────────────────────────────────────────────────────────────────
+// Страница — макет программы, поэтому цвета берутся из темы (App.xaml), а не выбираются по вкусу.
+// Раньше витрина жила в своей палитре: акцент был циановым, тогда как в программе он зелёный, —
+// и рядом с настоящим окном страница выглядела «похожей», а не той же самой.
+const appXaml = fs.readFileSync(path.join(path.dirname(FILE), '..', 'src', 'PingForge.App', 'App.xaml'), 'utf8');
+const themeColor = (key) => {
+  const m = appXaml.match(new RegExp(`<Color x:Key="${key}">(#[0-9A-Fa-f]{6})</Color>`));
+  return m ? m[1].toLowerCase() : null;
+};
+const cssVar = (name) => {
+  const m = css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`));
+  return m ? m[1].toLowerCase() : null;
+};
+const palettePairs = [['bg', 'BgColor'], ['panel', 'PanelColor'], ['card', 'PanelColor'], ['line', 'LineColor'],
+  ['text', 'TextColor'], ['muted', 'MutedColor'], ['dim', 'DimColor'], ['accent', 'AccentColor'],
+  ['accent2', 'Accent2Color'], ['warn', 'WarnColor'], ['bad', 'DangerColor']];
+const paletteMismatch = palettePairs.filter(([variable, key]) => cssVar(variable) !== themeColor(key))
+  .map(([variable, key]) => `--${variable}=${cssVar(variable)} ≠ ${key}=${themeColor(key)}`);
+check('цвета витрины совпадают с темой программы (App.xaml)', paletteMismatch.length === 0,
+  paletteMismatch.join('; '));
+
 // ── шапка окна ────────────────────────────────────────────────────────────────────────────────
 check('заголовок страницы — название программы', /Custom Tweak By Doxaiz/.test(d.title), d.title);
 check('в шапке стоит название программы', text(d.querySelector('.name')) === 'Custom Tweak By Doxaiz',
