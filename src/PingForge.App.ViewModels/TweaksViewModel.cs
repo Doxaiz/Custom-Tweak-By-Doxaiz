@@ -18,6 +18,13 @@ public sealed class TweaksViewModel : ObservableObject
     private readonly EngineClient _engine;
     private readonly IUserDialogs _dialogs;
     private readonly List<TweakRowViewModel> _rows;
+
+    /// <summary>
+    /// Окно указателя: запись в ветку пользователя сама по себе не меняет поведение мыши до входа
+    /// в сеанс заново, поэтому после мышиных и клавиатурных твиков программа догоняет сеанс
+    /// и говорит, что сеанс реально отдаёт. null — проверок на этой платформе нет.
+    /// </summary>
+    private readonly IPointerSessionRefresher? _pointerSession;
     private string _statusRu = "Выберите пресет или отметьте твики вручную. Ничего не применяется до нажатия кнопки.";
     private PresetViewModel? _selectedPreset;
     private bool _isApplying;
@@ -31,11 +38,13 @@ public sealed class TweaksViewModel : ObservableObject
         EngineClient engine,
         IUserDialogs dialogs,
         IReadOnlyList<TweakRowViewModel> rows,
-        IReadOnlyList<PresetViewModel> presets)
+        IReadOnlyList<PresetViewModel> presets,
+        IPointerSessionRefresher? pointerSession = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _rows = [.. rows ?? throw new ArgumentNullException(nameof(rows))];
+        _pointerSession = pointerSession;
         Presets = presets ?? throw new ArgumentNullException(nameof(presets));
 
         ApplyPresetCommand = new AsyncRelayCommand(ApplySelectedPresetAsync, () => SelectedPreset is not null);
@@ -639,6 +648,7 @@ public sealed class TweaksViewModel : ObservableObject
 
             StatusRu = response.MessageRu;
             TryUpdateChangesFromResponse(response);
+            StatusRu += PointerPickupNoteRu(checkedRows.Select(row => row.Code));
         }
         catch (EngineUnavailableException ex)
         {
@@ -676,6 +686,39 @@ public sealed class TweaksViewModel : ObservableObject
             StatusRu = ex.Message;
         }
     }
+
+    /// <summary>
+    /// После мышиного или клавиатурного твика — подтянуть значения в текущий сеанс и назвать то,
+    /// что сеанс отдаёт. Это не украшение: без такого вызова Windows держит старые настройки
+    /// до следующего входа, и человек справедливо решит, что программа ничего не сделала.
+    /// Если подтянуть не удалось, так и говорится — когда настройка заработает.
+    /// </summary>
+    private string PointerPickupNoteRu(IEnumerable<string> codes)
+    {
+        if (_pointerSession is null || !codes.Any(IsPointerCode))
+        {
+            return string.Empty;
+        }
+
+        PointerSessionState? state;
+        try
+        {
+            state = _pointerSession.RefreshFromRegistry();
+        }
+        catch (Exception ex) when (ex is SystemException or UnauthorizedAccessException)
+        {
+            state = null;
+        }
+
+        return state is null
+            ? " Сеанс настройки указателя не подхватил: они заработают после выхода из сеанса и входа заново."
+            : $" Указатель в этом сеансе уже с новыми значениями: {state.DescribeRu()}.";
+    }
+
+    /// <summary>Мышь и клавиатура — те настройки, которые Windows читает при входе в сеанс.</summary>
+    private static bool IsPointerCode(string code) =>
+        code.StartsWith("MOUSE_", StringComparison.Ordinal) ||
+        code.StartsWith("KEYBOARD_", StringComparison.Ordinal);
 
     private void TryUpdateChangesFromResponse(EngineResponse response)
     {

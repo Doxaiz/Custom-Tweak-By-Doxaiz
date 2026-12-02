@@ -1,0 +1,115 @@
+using PingForge.App.ViewModels;
+using PingForge.Core.Models;
+using PingForge.Tweaks;
+using Xunit;
+
+namespace PingForge.Tests;
+
+/// <summary>
+/// Настройки указателя: запись в ветку пользователя ещё не значит «мышь уже без ускорения».
+///
+/// Windows читает MouseSpeed, MouseThreshold1/2 и MouseSensitivity при входе в сеанс. Панель
+/// управления на этом месте вызывает SystemParametersInfo с SPIF_SENDCHANGE, и настройка
+/// начинает действовать сразу. Программа делает то же самое после мышиного или клавиатурного
+/// твика — и называет то, что сеанс реально отдаёт, вместо «готово».
+/// </summary>
+public sealed class PointerSessionTests
+{
+    private sealed class FakePointerSession : IPointerSessionRefresher
+    {
+        public PointerSessionState? Answer { get; set; } = new(0, 0, 0, 10);
+
+        public int Calls { get; private set; }
+
+        public PointerSessionState? RefreshFromRegistry()
+        {
+            Calls++;
+            return Answer;
+        }
+    }
+
+    private static TweakRowViewModel Row(string code) =>
+        new(
+            code,
+            $"Твик {code}",
+            "Что делает твик.",
+            TweakVerdict.ShortRu(GameRecommendationBadge.Recommended),
+            "почему так",
+            isRecommended: true,
+            enabledByDefault: true,
+            isInLowPingPreset: false,
+            isInMaxSpeedPreset: false,
+            isInFpsPreset: false,
+            focusRu: "Ввод",
+            isDangerous: false);
+
+    private static async Task<(TweaksViewModel Tweaks, FakePointerSession Pointer)> ApplyAsync(
+        string code, PointerSessionState? answer)
+    {
+        var pointer = new FakePointerSession { Answer = answer };
+        var tweaks = new TweaksViewModel(
+            new EngineClient(new FakeEngineChannel()),
+            new FakeDialogs(),
+            [Row(code)],
+            [],
+            pointerSession: pointer);
+
+        tweaks.SelectAll();
+        await tweaks.ApplyCheckedAsync();
+        return (tweaks, pointer);
+    }
+
+    [Fact]
+    public async Task Мышиный_твик_сразу_подтягивается_в_сеанс_и_это_видно_в_строке_состояния()
+    {
+        (TweaksViewModel tweaks, FakePointerSession pointer) = await ApplyAsync("MOUSE_ACCEL_SPEED", new(0, 0, 0, 10));
+
+        Assert.Equal(1, pointer.Calls);
+        Assert.Contains("Указатель в этом сеансе уже с новыми значениями", tweaks.StatusRu);
+        Assert.Contains("ускорения нет", tweaks.StatusRu);
+        // Отчёт службы не подменяется: он остаётся началом строки состояния.
+        Assert.StartsWith("свой набор", tweaks.StatusRu);
+    }
+
+    [Fact]
+    public async Task Если_сеанс_не_подхватил_строка_говорит_когда_настройка_заработает()
+    {
+        (TweaksViewModel tweaks, FakePointerSession pointer) = await ApplyAsync("MOUSE_ACCEL_SPEED", null);
+
+        Assert.Equal(1, pointer.Calls);
+        Assert.Contains("заработают после выхода из сеанса", tweaks.StatusRu);
+        Assert.DoesNotContain("уже с новыми значениями", tweaks.StatusRu);
+    }
+
+    [Fact]
+    public async Task Твик_без_указателя_сеанс_не_трогает()
+    {
+        (TweaksViewModel tweaks, FakePointerSession pointer) = await ApplyAsync("TCP_NO_DELAY", new(0, 0, 0, 10));
+
+        Assert.Equal(0, pointer.Calls);
+        Assert.DoesNotContain("Указатель", tweaks.StatusRu);
+    }
+
+    [Fact]
+    public void Без_окна_указателя_строка_состояния_не_обещает_ничего_лишнего()
+    {
+        var tweaks = new TweaksViewModel(
+            new EngineClient(new FakeEngineChannel()),
+            new FakeDialogs(),
+            [Row("MOUSE_ACCEL_SPEED")],
+            []);
+
+        Assert.DoesNotContain("Указатель", tweaks.StatusRu);
+    }
+
+    [Fact]
+    public void Состояние_сеанса_описывается_словами_а_не_голыми_числами()
+    {
+        Assert.Equal(
+            "ускорения нет, пороги 0/0, скорость 10 из 20",
+            new PointerSessionState(0, 0, 0, 10).DescribeRu());
+        Assert.Equal(
+            "ускорение включено (1), пороги 6/10, скорость 10 из 20",
+            new PointerSessionState(6, 10, 1, 10).DescribeRu());
+    }
+}
