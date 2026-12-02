@@ -183,7 +183,8 @@ public partial class App : Application
             Engine,
             dialogs,
             tweakRows,
-            TweakRowFactory.BuildPresets(Catalog));
+            TweakRowFactory.BuildPresets(Catalog),
+            pointerSession: new WindowsPointerSession());
 
         // Карточка «Задержка ввода» (задача F): советник из PingForge.Analysis, подключённый к окну.
         Tweaks.AttachInputLatency(new InputLatencyViewModel(

@@ -560,6 +560,53 @@ internal static class SelfCheck
                 }
             }
 
+            // ── Живой опыт: сеанс подхватывает настройки указателя ─────────────────────────
+            // Реестр и сеанс — разные вещи: запись MouseSpeed=0 меняет поведение мыши только
+            // после SystemParametersInfo с SPIF_SENDCHANGE (так делает панель управления).
+            // Здесь это проверяется по-настоящему: читаем, применяем, читаем, возвращаем и снова читаем.
+            if (OperatingSystem.IsWindows())
+            {
+                var pointer = new WindowsPointerSession();
+                PointerSessionState? pointerBefore = pointer.Read();
+                if (pointerBefore is null)
+                {
+                    problems.Add("указатель: SystemParametersInfo(SPI_GETMOUSE) не назвал текущие значения");
+                    StartupLog.Note("УКАЗАТЕЛЬ: НЕ работает — сеанс не отдал текущие настройки");
+                }
+                else
+                {
+                    bool applied = pointer.Apply(0, 0, 0, pointerBefore.Sensitivity);
+                    PointerSessionState? pointerChanged = applied ? pointer.Read() : null;
+                    bool returned = pointer.Apply(
+                        pointerBefore.Threshold1, pointerBefore.Threshold2,
+                        pointerBefore.Acceleration, pointerBefore.Sensitivity);
+                    PointerSessionState? pointerAfter = returned ? pointer.Read() : null;
+
+                    if (pointerChanged is null || pointerChanged.Acceleration != 0)
+                    {
+                        problems.Add("указатель: сеанс не принял ускорение 0 — настройка ждёт входа в сеанс");
+                        StartupLog.Note("УКАЗАТЕЛЬ: НЕ работает — сеанс не подхватил настройку сразу");
+                    }
+                    else if (pointerAfter is null
+                        || pointerAfter.Acceleration != pointerBefore.Acceleration
+                        || pointerAfter.Threshold1 != pointerBefore.Threshold1
+                        || pointerAfter.Threshold2 != pointerBefore.Threshold2
+                        || pointerAfter.Sensitivity != pointerBefore.Sensitivity)
+                    {
+                        problems.Add("указатель: прежние настройки не вернулись — сеанс остался изменённым");
+                        StartupLog.Note("УКАЗАТЕЛЬ: НЕ работает — откат настроек сеанса не удался");
+                    }
+                    else
+                    {
+                        StartupLog.Note(
+                            $"УКАЗАТЕЛЬ: сеанс подхватывает настройку сразу — ускорение " +
+                            $"{pointerBefore.Acceleration} → 0 → {pointerAfter.Acceleration}, " +
+                            $"пороги {pointerBefore.Threshold1}/{pointerBefore.Threshold2} вернулись, " +
+                            $"скорость {pointerAfter.Sensitivity} из 20");
+                    }
+                }
+            }
+
             // ── Проверка настроек: модель ──────────────────────────────────────────────────
             if (app.Settings.Check is null)
             {
