@@ -80,6 +80,21 @@ public sealed class LiveBackendProofTests
         Assert.Contains("## Живые доказательства этого прогона", workflow, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void C7_выбирает_тот_же_адаптер_что_и_программа()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Один прогон уже показал цену расхождения: служба читала синтетический Hyper-V,
+        // проверка — настоящую карту, и обе были «правы» по-своему. Теперь правило одно.
+        Assert.Contains("$virtualMarkers", script, StringComparison.Ordinal);
+        Assert.Contains("Get-NetRoute -DestinationPrefix '0.0.0.0/0'", script, StringComparison.Ordinal);
+        Assert.Contains("PhysicalMediaType", script, StringComparison.Ordinal);
+        // Физических может не быть вовсе — тогда берём то, что есть, а не падаем.
+        Assert.Contains("if ($solidAdapters.Count -eq 0) { $solidAdapters = $upAdapters }", script,
+            StringComparison.Ordinal);
+    }
+
     private static string Read(string fileName)
     {
         string path = Path.Combine(AppContext.BaseDirectory, fileName);

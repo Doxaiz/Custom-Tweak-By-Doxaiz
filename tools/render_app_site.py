@@ -356,6 +356,7 @@ def build(data: dict) -> str:
       <section class="page" id="page-optimize">
         <div class="page-head">
           <h1>Оптимизация соединения</h1>
+          <span class="chip live"><i class="dot"></i>живой замер</span>
         </div>
         <div class="hero">
           <div class="hero-left">
@@ -546,7 +547,9 @@ CSS = """
 }
 *{box-sizing:border-box}
 body{margin:0;color:var(--text);background:
-  radial-gradient(1200px 600px at 15% -10%,color-mix(in srgb,var(--accent2) 16%,var(--bg)),var(--bg) 60%);
+  radial-gradient(1100px 520px at 12% -12%,color-mix(in srgb,var(--accent2) 15%,var(--bg)),transparent 62%),
+  radial-gradient(900px 520px at 92% 108%,color-mix(in srgb,var(--accent) 11%,var(--bg)),transparent 58%),
+  var(--bg);
   font:14px/1.5 "Segoe UI",Roboto,system-ui,-apple-system,sans-serif;padding:24px}
 a{color:var(--accent);text-decoration:none}
 ::selection{background:color-mix(in srgb,var(--accent) 34%,transparent);color:var(--text)}
@@ -558,6 +561,7 @@ a{color:var(--accent);text-decoration:none}
 code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;
   color:color-mix(in srgb,var(--text) 84%,var(--accent2))}
 .dim{color:var(--dim)}
+p,li,td{text-wrap:pretty;overflow-wrap:break-word}
 .small{font-size:12.5px}
 .mono{font-family:"Cascadia Mono",Consolas,monospace}
 .grow{flex:1}

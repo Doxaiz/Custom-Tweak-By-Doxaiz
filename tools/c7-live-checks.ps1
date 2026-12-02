@@ -295,9 +295,34 @@ try {
         @{ Code = 'NIC_FLOW_CONTROL'; Names = @('Flow Control') }
     )
 
+    # Адаптер выбирается по тому же правилу, что в программе: физический и не виртуальный,
+    # сначала проводной, затем тот, через который реально идёт трафик (маршрут по умолчанию),
+    # затем меньший ifIndex. Иначе проверка и служба смотрят разные адаптеры: на этом уже обжигались —
+    # служба читала синтетический Hyper-V, а проверка настоящую карту, и обе были «правы».
+    $virtualMarkers = @('hyper-v', 'vethernet', 'virtual', 'tap-windows', 'tap adapter', 'vmware',
+        'virtualbox', 'loopback', 'pseudo-interface', 'wan miniport', 'bluetooth')
+    $defaultRouteOrder = @()
+    try {
+        $defaultRouteOrder = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop |
+            Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | ForEach-Object { $_.InterfaceIndex })
+    }
+    catch {
+        Ann 'notice' "маршрут по умолчанию прочитать не удалось: $($_.Exception.Message)"
+    }
+
     $activeAdapter = $null
     try {
-        $activeAdapter = Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
+        $upAdapters = @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' })
+        $solidAdapters = @($upAdapters | Where-Object {
+            $label = "$($_.InterfaceDescription) $($_.Name)".ToLowerInvariant()
+            -not ($virtualMarkers | Where-Object { $label.Contains($_) })
+        })
+        if ($solidAdapters.Count -eq 0) { $solidAdapters = $upAdapters }
+        $activeAdapter = $solidAdapters |
+            Sort-Object @{ Expression = { if ("$($_.PhysicalMediaType)".Contains('802.3')) { 0 } else { 1 } } },
+                        @{ Expression = { $at = [array]::IndexOf($defaultRouteOrder, $_.ifIndex); if ($at -lt 0) { 999 } else { $at } } },
+                        ifIndex |
+            Select-Object -First 1
     }
     catch {
         Ann 'notice' "адаптеры прочитать не удалось: $($_.Exception.Message)"
