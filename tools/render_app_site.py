@@ -173,6 +173,11 @@ def build(data: dict) -> str:
         + '<div class="tw-grid">' + "".join(tweak_card(t) for t in items) + "</div>"
         for code, title, items in groups)
 
+    # Бесплатные и безопасные способы считаются по справочнику: вписанная цифра врёт после первой правки.
+    free_paths = sum(1 for kind in routes["pathKinds"] if kind.get("isFree") and kind.get("isSafe", True))
+    if free_paths == 0:
+        free_paths = sum(1 for kind in routes["pathKinds"] if kind.get("isFree"))
+
     free_chip = " <span class='chip tiny'>free</span>"
     games_rows = "\n".join(
         f'<tr><td>{esc(g["gameRu"])}{free_chip if g.get("isFreeToPlay") else ""}</td>'
@@ -420,7 +425,13 @@ def build(data: dict) -> str:
       <section class="page" id="page-routes">
         <div class="page-head">
           <h1>Маршрут до игры</h1>
-          <span class="chip">{len(routes["games"])} игры · {len(routes["dns"])} DNS · {len(routes["pathKinds"])} способов</span>
+          <span class="chip">только для игры</span>
+        </div>
+        <div class="tiles">
+          <div class="tile"><b>{len(routes["games"])}</b><span>игры</span></div>
+          <div class="tile"><b>{len(routes["dns"])}</b><span>DNS</span></div>
+          <div class="tile"><b>{len(routes["pathKinds"])}</b><span>способов</span></div>
+          <div class="tile"><b>{free_paths}</b><span>бесплатных и безопасных</span></div>
         </div>
         <div class="row">
           <label class="pick"><input type="radio" name="mode" checked><span>Автоматически по замерам</span></label>
@@ -636,6 +647,13 @@ h2.grp.f-input{border-color:color-mix(in srgb,var(--warn) 30%,var(--line))}
 .panel-head{display:flex;align-items:baseline;gap:10px;margin:0 0 11px;flex-wrap:wrap}
 .panel-head b{font-size:13px;letter-spacing:.01em}
 .panel-head .dim{margin-left:auto;font-size:12px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.tile{background:var(--sunken);border:1px solid var(--line);border-radius:13px;padding:11px 13px;
+  transition:border-color .15s ease,transform .15s ease}
+.tile:hover{border-color:var(--line2);transform:translateY(-1px)}
+.tile b{display:block;font-size:23px;line-height:1.15;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tile span{display:block;margin-top:2px;font-size:12px;color:var(--dim)}
+@media (max-width:760px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){.page-head{flex-wrap:wrap}.page-head .chip{margin-left:0}}
 
 /* Главный экран: крупное «сейчас», кнопка действия и полоса пути до сервера. */
