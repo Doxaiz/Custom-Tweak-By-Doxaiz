@@ -293,6 +293,19 @@ check('честно сказано, что бесплатных способов
 check('сказано, что роутер программа не настраивает',
   /Настройки роутера программа не меняет/.test(text(routes)));
 
+// Плитки считаются из справочника, а не вписаны руками: вписанная цифра врёт после первой правки.
+const routeTiles = [...routes.querySelectorAll('.tile')];
+const tileValue = (i) => (routeTiles[i] ? text(routeTiles[i].querySelector('b')) : '');
+const freePaths = catalog.routes.pathKinds.filter((k) => k.isFree).length;
+check(`плитки маршрута считаются по справочнику: ${catalog.routes.games.length} / ${catalog.routes.dns.length} / `
+  + `${catalog.routes.pathKinds.length} / ${freePaths}`,
+  routeTiles.length === 4 &&
+    tileValue(0) === String(catalog.routes.games.length) &&
+    tileValue(1) === String(catalog.routes.dns.length) &&
+    tileValue(2) === String(catalog.routes.pathKinds.length) &&
+    tileValue(3) === String(freePaths),
+  routeTiles.map((t) => text(t.querySelector('b'))).join('/'));
+
 const journal = d.getElementById('page-journal');
 check('в журнале есть большая кнопка возврата всех изменений',
   /Вернуть всё как было \(6\)/.test(text(journal)));

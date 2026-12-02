@@ -109,6 +109,13 @@ h2.grp.f-input{border-color:color-mix(in srgb,var(--warn) 30%,var(--line))}
 .panel-head{display:flex;align-items:baseline;gap:10px;margin:0 0 11px;flex-wrap:wrap}
 .panel-head b{font-size:13px;letter-spacing:.01em}
 .panel-head .dim{margin-left:auto;font-size:12px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.tile{background:var(--sunken);border:1px solid var(--line);border-radius:13px;padding:11px 13px;
+  transition:border-color .15s ease,transform .15s ease}
+.tile:hover{border-color:var(--line2);transform:translateY(-1px)}
+.tile b{display:block;font-size:23px;line-height:1.15;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tile span{display:block;margin-top:2px;font-size:12px;color:var(--dim)}
+@media (max-width:760px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){.page-head{flex-wrap:wrap}.page-head .chip{margin-left:0}}
 
 /* Главный экран: крупное «сейчас», кнопка действия и полоса пути до сервера. */
@@ -1420,7 +1427,13 @@ label.seg .count{background:var(--deep);border-radius:7px;padding:1px 6px;font-s
       <section class="page" id="page-routes">
         <div class="page-head">
           <h1>Маршрут до игры</h1>
-          <span class="chip">22 игры · 5 DNS · 8 способов</span>
+          <span class="chip">только для игры</span>
+        </div>
+        <div class="tiles">
+          <div class="tile"><b>22</b><span>игры</span></div>
+          <div class="tile"><b>5</b><span>DNS</span></div>
+          <div class="tile"><b>8</b><span>способов</span></div>
+          <div class="tile"><b>4</b><span>бесплатных и безопасных</span></div>
         </div>
         <div class="row">
           <label class="pick"><input type="radio" name="mode" checked><span>Автоматически по замерам</span></label>
