@@ -95,6 +95,33 @@ public sealed class LiveBackendProofTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Самопроверка_доказывает_что_настройки_ввода_доходят_до_сеанса()
+    {
+        string selfCheck = Read("checked-SelfCheck.cs");
+
+        // Четыре опыта слоя ввода: мышь, клавиатура, FilterKeys, задержка наведения.
+        // Каждый обязан читать состояние сеанса, а не только реестр.
+        Assert.Contains("SystemParametersInfo(SPI_GETMOUSE)", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("SPI_GETKEYBOARDDELAY", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("FILTERKEYS:", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("НАВЕДЕНИЕ:", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("КЛАВИАТУРА:", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("УКАЗАТЕЛЬ:", selfCheck, StringComparison.Ordinal);
+        // Прежние значения обязаны возвращаться: опыт не оставляет машину изменённой.
+        Assert.Contains("вернулось", selfCheck, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
+    {
+        string workflow = Read("checked-build.yml");
+
+        // Раньше в страницу выпуска попадало начало раздела, то есть самые старые записи.
+        Assert.Contains("$out.GetRange($start, $out.Count - $start)", workflow, StringComparison.Ordinal);
+        Assert.Contains("Ниже — последние пункты раздела", workflow, StringComparison.Ordinal);
+    }
+
     private static string Read(string fileName)
     {
         string path = Path.Combine(AppContext.BaseDirectory, fileName);
