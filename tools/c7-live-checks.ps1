@@ -471,6 +471,56 @@ public static class PingForgeInput
             }
         }
     }
+    # 8) Устойчивость службы. Установщик прописывает восстановление (sc failure … restart/60000),
+    #    и это надо доказать, а не пообещать: убиваем процесс службы и ждём, поднимет ли Windows
+    #    её сама. Затем проверяем, что канал снова отвечает и журнал продолжает писаться.
+    $svc = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+    if (-not $svc) {
+        Note-Failure 'служба PingForge не найдена перед опытом с падением'
+    } else {
+        $serviceProcess = Get-Process -Name 'CustomTweakByDoxaiz.Service' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $logBefore = if (Test-Path $serviceLog) { (Get-Item $serviceLog).Length } else { -1 }
+        if (-not $serviceProcess) {
+            Note-Failure 'процесс службы не найден — падение не сыграть'
+        } else {
+            $pidBefore = $serviceProcess.Id
+            Stop-Process -Id $pidBefore -Force -ErrorAction SilentlyContinue
+            Add-Proof "Служба: процесс $pidBefore убит принудительно — смотрю, поднимет ли Windows её сама."
+
+            $restartWatch = [Diagnostics.Stopwatch]::StartNew()
+            $restarted = $null
+            while ($restartWatch.Elapsed.TotalSeconds -lt 150) {
+                Start-Sleep -Seconds 5
+                $svc.Refresh()
+                if ($svc.Status -eq 'Running') {
+                    $newProcess = Get-Process -Name 'CustomTweakByDoxaiz.Service' -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Id -ne $pidBefore } | Select-Object -First 1
+                    if ($newProcess) { $restarted = $newProcess; break }
+                }
+            }
+            $restartWatch.Stop()
+
+            if (-not $restarted) {
+                Add-Proof 'Служба: после принудительного падения сама не поднялась — восстановление не сработало.'
+                Note-Failure 'служба не поднялась сама после падения (sc failure restart/60000 не сработал)'
+            } else {
+                $seconds = [math]::Round($restartWatch.Elapsed.TotalSeconds)
+                Add-Proof "Служба: после принудительного падения поднялась сама через ~$seconds с (новый процесс $($restarted.Id)), статус Running."
+            }
+
+            if ((Run-Smoke @('--expect-identity') 'Admin --expect-identity (после падения службы)') -ne 0) {
+                Note-Failure 'канал не ответил после автоподъёма службы'
+            } else {
+                Add-Proof 'Служба: после автоподъёма канал отвечает тем же разговором, что и до падения.'
+            }
+
+            if ($logBefore -ge 0 -and (Test-Path $serviceLog)) {
+                $logAfter = (Get-Item $serviceLog).Length
+                Add-Proof "Служба: журнал службы после падения $logBefore → $logAfter байт."
+            }
+        }
+    }
+
 }
 catch {
     Ann 'error' "catch at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.GetType().Name): $($_.Exception.Message)"
