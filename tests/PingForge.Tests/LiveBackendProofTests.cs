@@ -139,6 +139,18 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void C7_проверяет_ротацию_журнала_службы_живьём()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Предел журнала — 5 МБ и три файла. Обещание «журнал не растёт бесконечно» надо доказать,
+        // а не пересказать настройку: журнал раздувается заранее, служба его поворачивает.
+        Assert.Contains("5 * 1MB", script, StringComparison.Ordinal);
+        Assert.Contains("раздут до", script, StringComparison.Ordinal);
+        Assert.Contains("Ротация подтверждена", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");

@@ -521,6 +521,51 @@ public static class PingForgeInput
         }
     }
 
+    # 9) Ротация журнала: предел 5 МБ, держим три файла. Ждать, пока служба сама напишет пять
+    #    мегабайт, в CI бессмысленно, поэтому журнал раздувается заранее, а служба при первой же
+    #    записи обязана его повернуть — это и есть проверяемое поведение.
+    if (Test-Path $serviceLog) {
+        $limitBytes = 5 * 1MB
+        $copiesBefore = @(Get-ChildItem "$serviceLog.*" -ErrorAction SilentlyContinue).Count
+
+        Stop-Service -Name PingForge -Force -ErrorAction SilentlyContinue
+        (Get-Service -Name PingForge).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+
+        $filler = [Text.Encoding]::UTF8.GetBytes(('C7 проверка ротации журнала — строка заполнитель' + "`r`n") * 2048)
+        $written = (Get-Item $serviceLog).Length
+        $stream = [IO.File]::Open($serviceLog, 'Append', 'Write', 'ReadWrite')
+        try {
+            while ($written -lt ($limitBytes + 200KB)) {
+                $stream.Write($filler, 0, $filler.Length)
+                $written += $filler.Length
+            }
+        } finally {
+            $stream.Dispose()
+        }
+        $sizeFull = (Get-Item $serviceLog).Length
+        Add-Proof "Журнал службы раздут до $sizeFull байт при пределе $limitBytes — служба при следующей записи обязана его повернуть."
+
+        Start-Service -Name PingForge
+        (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+        if ((Run-Smoke @('--expect-identity') 'Admin --expect-identity (после раздувания журнала)') -ne 0) {
+            Note-Failure 'после раздувания журнала канал не ответил'
+        }
+        Start-Sleep -Seconds 2
+
+        $copies = @(Get-ChildItem "$serviceLog.*" -ErrorAction SilentlyContinue | Sort-Object Name)
+        $sizeAfter = (Get-Item $serviceLog).Length
+        $copyNames = ($copies | ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ', '
+        Add-Proof "Журнал службы после первой записи: service.log=$sizeAfter байт; копии: $(if ($copyNames) { $copyNames } else { 'нет' })."
+
+        if ($copies.Count -eq 0) {
+            Note-Failure 'журнал не повернулся: файлов service.log.N нет'
+        } elseif ($sizeAfter -gt $limitBytes) {
+            Note-Failure "журнал после поворота всё ещё больше предела: $sizeAfter байт"
+        } else {
+            Add-Proof "Ротация подтверждена: копий было $copiesBefore, стало $($copies.Count); текущий журнал снова меньше предела."
+        }
+    }
+
 }
 catch {
     Ann 'error' "catch at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.GetType().Name): $($_.Exception.Message)"
