@@ -1,0 +1,169 @@
+using Xunit;
+
+namespace PingForge.Tests;
+
+/// <summary>
+/// Сторожа живых проверок бэкендов: netsh и свойства сетевого адаптера.
+///
+/// Смысл: «проверено на живой Windows» — это утверждение, а не украшение. Оно держится на трёх местах:
+/// шаг самопроверки читает свойство NIC на настоящей машине, сборка кладёт эту строку в аннотацию,
+/// а C7-проверка применяет netsh-твик и смотрит на результат своим netsh. Пропадёт любое из трёх —
+/// падает тест, а не тихо исчезает доказательство.
+/// </summary>
+public sealed class LiveBackendProofTests
+{
+    [Fact]
+    public void Самопроверка_читает_свойство_адаптера_и_не_меняет_его()
+    {
+        string selfCheck = Read("checked-SelfCheck.cs");
+
+        Assert.Contains("ЖИВОЕ СВОЙСТВО NIC", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("NIC_INTERRUPT_MODERATION", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("только чтение — программа его не меняла", selfCheck, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Сборка_кладёт_чтение_свойств_NIC_в_аннотацию()
+    {
+        string workflow = Read("checked-build.yml");
+
+        Assert.Contains("ЖИВОЕ СВОЙСТВО NIC", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void C7_проверка_применяет_netsh_твик_и_возвращает_значение()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        Assert.Contains("--tweaks=TCP_AUTOTUNING_NORMAL", script, StringComparison.Ordinal);
+        Assert.Contains("autotuninglevel", script, StringComparison.Ordinal);
+        // Значение перед опытом меняется вручную: иначе твик был бы «уже таким» и запись не доказана.
+        Assert.Contains("autotuninglevel=$prepared", script, StringComparison.Ordinal);
+        Assert.Contains("не удалось вернуть исходный autotuninglevel", script, StringComparison.Ordinal);
+
+        // Аннотаций в прогоне не больше пятидесяти, поэтому доказательства обязаны попасть в файл,
+        // который сборка и так кладёт в артефакты. Путь в build.yml без этого файла — обещание пустоты.
+        Assert.Contains("c7-live-checks.log", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void C7_проверка_пишет_свойство_NIC_и_смотрит_своим_глазом()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Чтения свойства мало: доказательством считается запись, увиденная СВОИМ чтением системы,
+        // а не ответом службы. Откат обязан вернуть прежнее значение — иначе это не откат.
+        Assert.Contains("Get-NetAdapterAdvancedProperty", script, StringComparison.Ordinal);
+        Assert.Contains("--tweaks=$($chosen.Code)", script, StringComparison.Ordinal);
+        Assert.Contains("NIC после применения", script, StringComparison.Ordinal);
+        Assert.Contains("NIC после отката", script, StringComparison.Ordinal);
+
+        // Драйверы разные, и свойства NIC может не быть вовсе. Тогда проверка честно пропускает опыт
+        // и говорит об этом словами, а не выдаёт пропуск за доказательство.
+        Assert.Contains("запись не проверялась, это не провал", script, StringComparison.Ordinal);
+
+        // «Служба сказала успех, а в системе не изменилось» — провал, и он должен называться.
+        Assert.Contains("служба сказала «применено», а свойство NIC осталось", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Живые_доказательства_C7_попадают_на_страницу_выпуска()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+        string workflow = Read("checked-build.yml");
+
+        // Аннотаций в прогоне ограниченное число, и последние строки (про свойство NIC в том числе)
+        // в них не влезают. Поэтому доказательства обязаны лечь в файл, а сборка — забрать его
+        // на страницу выпуска: журналы прогона живут три дня, доказательство — дольше.
+        Assert.Contains("live-proof.md", script, StringComparison.Ordinal);
+        Assert.Contains("live-proof.md", workflow, StringComparison.Ordinal);
+        Assert.Contains("## Живые доказательства этого прогона", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void C7_выбирает_тот_же_адаптер_что_и_программа()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Один прогон уже показал цену расхождения: служба читала синтетический Hyper-V,
+        // проверка — настоящую карту, и обе были «правы» по-своему. Теперь правило одно.
+        Assert.Contains("$virtualMarkers", script, StringComparison.Ordinal);
+        Assert.Contains("Find-NetRoute -RemoteIPAddress '1.1.1.1'", script, StringComparison.Ordinal);
+        Assert.Contains("PhysicalMediaType", script, StringComparison.Ordinal);
+        // Физических может не быть вовсе — тогда берём то, что есть, а не падаем.
+        Assert.Contains("if ($solidAdapters.Count -eq 0) { $solidAdapters = $upAdapters }", script,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Самопроверка_доказывает_что_настройки_ввода_доходят_до_сеанса()
+    {
+        string selfCheck = Read("checked-SelfCheck.cs");
+
+        // Четыре опыта слоя ввода: мышь, клавиатура, FilterKeys, задержка наведения.
+        // Каждый обязан читать состояние сеанса, а не только реестр.
+        Assert.Contains("SystemParametersInfo(SPI_GETMOUSE)", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("SPI_GETKEYBOARDDELAY", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("FILTERKEYS:", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("НАВЕДЕНИЕ:", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("КЛАВИАТУРА:", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("УКАЗАТЕЛЬ:", selfCheck, StringComparison.Ordinal);
+        // Прежние значения обязаны возвращаться: опыт не оставляет машину изменённой.
+        Assert.Contains("вернулось", selfCheck, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void C7_соединяет_запись_службы_с_сеансом_через_тот_же_класс_что_и_окно()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Сквозной путь слоя ввода: служба применила твики, проверка довела профиль до сеанса
+        // тем же системным вызовом, что и программа, и прочитала, что сеанс отдаёт.
+        Assert.Contains("KEYBOARD_REPEAT_DELAY_MIN", script, StringComparison.Ordinal);
+        Assert.Contains("PingForgeInput", script, StringComparison.Ordinal);      // системный вызов, как в программе
+        Assert.Contains("0x0003", script, StringComparison.Ordinal);              // SPI_GETMOUSE
+        Assert.Contains("0x0016", script, StringComparison.Ordinal);              // SPI_GETKEYBOARDDELAY
+        Assert.Contains("сеанс ввода:", script, StringComparison.Ordinal);        // строка доказательства
+    }
+
+    [Fact]
+    public void C7_проверяет_что_служба_поднимается_сама_после_падения()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Обещание «служба перезапускается сама» держится на sc failure в установщике.
+        // Живая проверка обязана это доказать, а не пересказать установщик.
+        Assert.Contains("Stop-Process -Id $pidBefore -Force", script, StringComparison.Ordinal);
+        Assert.Contains("поднялась сама", script, StringComparison.Ordinal);
+        Assert.Contains("журнал службы после падения", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void C7_проверяет_ротацию_журнала_службы_живьём()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Предел журнала — 5 МБ и три файла. Обещание «журнал не растёт бесконечно» надо доказать,
+        // а не пересказать настройку: журнал раздувается заранее, служба его поворачивает.
+        Assert.Contains("5 * 1MB", script, StringComparison.Ordinal);
+        Assert.Contains("раздут до", script, StringComparison.Ordinal);
+        Assert.Contains("Ротация подтверждена", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
+    {
+        string workflow = Read("checked-build.yml");
+
+        // Раньше в страницу выпуска попадало начало раздела, то есть самые старые записи.
+        Assert.Contains("$out.GetRange($start, $out.Count - $start)", workflow, StringComparison.Ordinal);
+        Assert.Contains("Ниже — последние пункты раздела", workflow, StringComparison.Ordinal);
+    }
+
+    private static string Read(string fileName)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, fileName);
+        Assert.True(File.Exists(path), $"нет файла {fileName} рядом с тестами (см. PingForge.Tests.csproj)");
+        return File.ReadAllText(path);
+    }
+}

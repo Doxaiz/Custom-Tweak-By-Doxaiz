@@ -4,12 +4,32 @@
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Стенограмма в test-results: аннотаций в прогоне не больше пятидесяти, и доказательства (значения
+# до/после/после отката, ответы netsh) в них не всегда помещаются. Файл уходит в артефакты прогона.
+$transcriptDir = Join-Path (Get-Location) 'test-results'
+New-Item -ItemType Directory -Force $transcriptDir | Out-Null
+try {
+    Start-Transcript -Path (Join-Path $transcriptDir 'c7-live-checks.log') -Force | Out-Null
+} catch {
+    Write-Host "transcript note: $($_.Exception.Message)"
+}
+
 $installDir = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
 $serviceLog = Join-Path $env:ProgramData 'PingForge\service.log'
 $failures = @()
 $pfUser = 'pfcheck'
 $pfCreated = $false
 $pfPassword = $null
+
+# Живые доказательства собираются в файл и уходят в артефакты и на страницу релиза: аннотаций
+# в прогоне ограниченное число, и последние строки (например, про свойство NIC) в них не влезают.
+$script:proof = @()
+
+function Add-Proof([string]$text) {
+    $script:proof += $text
+    Write-Host "PROOF: $text"
+}
 
 function Note-Failure([string]$text) {
     $script:failures += $text
@@ -35,6 +55,21 @@ function Run-Smoke([string[]]$arguments, [string]$title) {
     return $code
 }
 
+# То же, что Run-Smoke, но ответ службы возвращается целиком: когда служба отказывает,
+# причина отказа — это и есть самое ценное, что можно узнать из опыта.
+function Run-SmokeCapture([string[]]$arguments, [string]$title) {
+    Write-Host "-- $title"
+    $tmp = [System.IO.Path]::GetTempFileName()
+    & $SmokePath @arguments > $tmp 2>&1
+    $code = $LASTEXITCODE
+    $out = Get-Content $tmp -Raw
+    Remove-Item $tmp -ErrorAction SilentlyContinue
+    Write-Host $out
+    Ann $(if ($code -eq 0) { 'notice' } else { 'error' }) "$title exit=$code : $out"
+    Write-Host "   exit: $code"
+    return @{ Code = $code; Output = "$out" }
+}
+
 function Run-AsUser([string]$exe, [string[]]$arguments, [string]$user, [string]$password) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $exe
@@ -55,6 +90,34 @@ function Run-AsUser([string]$exe, [string[]]$arguments, [string]$user, [string]$
     Write-Host $out
     if ($err) { Write-Host $err }
     return @{ Code = $process.ExitCode; Output = $out + $err }
+}
+
+# Значения, которые проверяются «своими глазами»: ветка пользователя (её видит человек) и одна машинная настройка.
+$menuDesktopKey = 'HKCU:\Control Panel\Desktop'
+$mouseControlKey = 'HKCU:\Control Panel\Mouse'
+$multimediaKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
+
+function Get-TweakValues {
+    return @{
+        MenuShowDelay = (Get-ItemProperty -Path $menuDesktopKey -Name MenuShowDelay -ErrorAction SilentlyContinue).MenuShowDelay
+        MouseSpeed    = (Get-ItemProperty -Path $mouseControlKey -Name MouseSpeed -ErrorAction SilentlyContinue).MouseSpeed
+        Throttling    = (Get-ItemProperty -Path $multimediaKey -Name NetworkThrottlingIndex -ErrorAction SilentlyContinue).NetworkThrottlingIndex
+    }
+}
+
+# Чтение глобального параметра TCP своим процессом: так его увидел бы человек в netsh.
+function Get-TcpAutoTuning {
+    $out = & netsh interface tcp show global 2>&1 | Out-String
+    # Подпись строки в netsh разная: «Receive Window Auto-Tuning Level» по-английски и
+    # «Уровень автонастройки…» по-русски, поэтому ищем подпись в любом месте строки, а не сначала.
+    $m = [regex]::Match($out, '(?im)^[^:]*?(?:Auto-?[Tt]uning [Ll]evel|Уровень автонастройки)[^:]*:\s*(\S+)')
+    if ($m.Success) { return $m.Groups[1].Value.Trim().ToLowerInvariant() }
+    return ''
+}
+
+function Format-TweakValues($values) {
+    if ($null -eq $values) { return 'нет данных' }
+    return "MenuShowDelay=$($values.MenuShowDelay); MouseSpeed=$($values.MouseSpeed); NetworkThrottlingIndex=$($values.Throttling)"
 }
 
 try {
@@ -132,16 +195,385 @@ try {
         }
     }
 
-    # 4) Administrator really can apply one harmless tweak and roll it back.
-    if ((Run-Smoke @('--apply-and-rollback') 'Admin --apply-and-rollback MENU_SHOW_DELAY_ZERO') -ne 0) {
+    # 4) Administrator really can apply harmless tweaks and roll them back — с проверкой значений.
+    #    Смоук печатает по каждому твику «было / стало / что увидела система» и после отката
+    #    применяет набор заново: прежние значения обязаны совпасть, иначе откат только на словах.
+    if ((Run-Smoke @('--apply-and-rollback') 'Admin --apply-and-rollback (значения до/после/откат)') -ne 0) {
         Note-Failure 'admin --apply-and-rollback'
     }
+
+    # 5) Настройка пользователя обязана оказаться в ветке ЕГО профиля, а не в профиле службы.
+    #    Служба идёт от LocalSystem: её HKCU — это профиль системы. Поэтому проверяем не ответом
+    #    службы, а собственным чтением из своей учётной записи — так же, как это увидел бы человек.
+    $userBefore = Get-TweakValues
+    Ann 'notice' "до применения: $(Format-TweakValues $userBefore)"
+
+    if ((Run-Smoke @('--apply-hold') 'Admin --apply-hold (настройки пользователя и системы)') -ne 0) {
+        Note-Failure 'admin --apply-hold'
+    }
+
+    $userApplied = Get-TweakValues
+    Ann 'notice' "после применения: $(Format-TweakValues $userApplied)"
+    if ("$($userApplied.MenuShowDelay)" -ne '0') {
+        Note-Failure "MenuShowDelay в ветке пользователя = «$($userApplied.MenuShowDelay)», ожидалось 0 (запись ушла не в тот профиль?)"
+    }
+    if ("$($userApplied.MouseSpeed)" -ne '0') {
+        Note-Failure "MouseSpeed в ветке пользователя = «$($userApplied.MouseSpeed)», ожидалось 0"
+    }
+    if (@('4294967295', '-1') -notcontains "$($userApplied.Throttling)") {
+        Note-Failure "NetworkThrottlingIndex = «$($userApplied.Throttling)», ожидалось 4294967295"
+    }
+
+    if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после настроек пользователя)') -ne 0) {
+        Note-Failure 'admin --rollback-only'
+    }
+
+    $userAfter = Get-TweakValues
+    Ann 'notice' "после отката: $(Format-TweakValues $userAfter)"
+    foreach ($name in @('MenuShowDelay', 'MouseSpeed', 'Throttling')) {
+        if ("$($userAfter[$name])" -ne "$($userBefore[$name])") {
+            Note-Failure "после отката $name = «$($userAfter[$name])», а было «$($userBefore[$name])»"
+        }
+    }
+
+    # 5б) Сквозной путь слоя ввода. Было два куска по отдельности: служба пишет MouseSpeed и
+    #     KeyboardDelay в профиль пользователя, а самопроверка доказывает, что сеанс подхватывает
+    #     настройку через SystemParametersInfo. Здесь они соединяются: служба применяет твики,
+    #     а проверка доводит профиль до сеанса тем же системным вызовом, что и программа,
+    #     и читает обратно то, что сеанс отдаёт. Совпало — «применено» правда, а не запись в реестр.
+    if (-not ('PingForgeInput' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class PingForgeInput
+{
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool GetMouse(uint action, uint param, int[] triple, uint winIni);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool SetMouse(uint action, uint param, int[] triple, uint winIni);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool GetInt(uint action, uint param, ref int value, uint winIni);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool SetInt(uint action, uint value, uint param, uint winIni);
+}
+'@
+    }
+
+    if ((Run-Smoke @('--apply-hold', '--tweaks=MOUSE_ACCEL_SPEED,KEYBOARD_REPEAT_DELAY_MIN') 'Admin --apply-hold (ввод: мышь и клавиатура)') -ne 0) {
+        Note-Failure 'admin --apply-hold (ввод: мышь и клавиатура)'
+    } else {
+        # Что записала служба — читаем своим глазом из профиля пользователя.
+        $mouseKey = Get-ItemProperty -Path $mouseControlKey -ErrorAction SilentlyContinue
+        $kbdKey = Get-ItemProperty -Path 'HKCU:\Control Panel\Keyboard' -ErrorAction SilentlyContinue
+        $profileThr1 = [int]$mouseKey.MouseThreshold1; $profileThr2 = [int]$mouseKey.MouseThreshold2
+        $profileAccel = [int]$mouseKey.MouseSpeed; $profileDelay = [int]$kbdKey.KeyboardDelay
+        Add-Proof "ввод после применения (профиль): ускорение=$profileAccel, пороги=$profileThr1/$profileThr2, задержка повтора=$profileDelay"
+
+        # Доводим профиль до сеанса системным вызовом и читаем то, что сеанс отдаёт.
+        $triple = [int[]]::new(3)
+        $null = [PingForgeInput]::GetMouse(0x0003, 0, $triple, 0)
+        $sessionSpeed = 0; $null = [PingForgeInput]::GetInt(0x0070, 0, [ref]$sessionSpeed, 0)
+
+        $triple[0] = [Math]::Max(0, $profileThr1)
+        $triple[1] = [Math]::Max(0, $profileThr2)
+        $triple[2] = [Math]::Max(0, [Math]::Min(2, $profileAccel))
+        $null = [PingForgeInput]::SetMouse(0x0004, 0, $triple, 3)                                  # SPIF_UPDATEINIFILE | SPIF_SENDCHANGE
+        $null = [PingForgeInput]::SetInt(0x0017, [uint32][Math]::Max(0, [Math]::Min(3, $profileDelay)), 0, 3)
+
+        $session = [int[]]::new(3)
+        $sessionOk = [PingForgeInput]::GetMouse(0x0003, 0, $session, 0)
+        $sessionDelay = 0; $null = [PingForgeInput]::GetInt(0x0016, 0, [ref]$sessionDelay, 0)
+        Add-Proof "сеанс ввода: ускорение=$($session[2]), пороги=$($session[0])/$($session[1]), задержка повтора=$sessionDelay"
+
+        if (-not $sessionOk) {
+            Note-Failure 'сеанс не отдал настройки указателя (SPI_GETMOUSE)'
+        } else {
+            if ("$($session[2])" -ne "$profileAccel") {
+                Note-Failure "сеанс не подхватил ускорение: в сеансе «$($session[2])», в профиле «$profileAccel»"
+            }
+            if ("$sessionDelay" -ne "$profileDelay") {
+                Note-Failure "сеанс не подхватил задержку повтора: в сеансе «$sessionDelay», в профиле «$profileDelay»"
+            }
+        }
+    }
+    if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после опыта с вводом)') -ne 0) {
+        Note-Failure 'admin --rollback-only (после опыта с вводом)'
+    }
+
+    # 6) netsh-бэкенд: служба обязана уметь менять глобальный параметр TCP и возвращать его откатом.
+    #    Значение перед опытом меняем сами: на чистой машине твик оказался бы «уже был таким»,
+    #    и запись через netsh осталась бы недоказанной. Смотрим на результат своим netsh, не ответом службы.
+    $tuningBefore = Get-TcpAutoTuning
+    Ann 'notice' "autotuninglevel до опыта: «$tuningBefore»"
+    if (-not $tuningBefore) {
+        # Сырой вывод netsh — в аннотацию: без него непонятно, подпись не нашлась или параметра нет вовсе.
+        $raw = (& netsh interface tcp show global 2>&1 | Out-String) -replace "`r", '' -replace "`n", ' | '
+        Ann 'notice' "netsh interface tcp show global: $raw"
+        Note-Failure 'netsh не назвал autotuninglevel — проверку netsh-бэкенда провести нельзя'
+    } else {
+        $prepared = if ($tuningBefore -eq 'normal') { 'restricted' } else { 'normal' }
+        & netsh interface tcp set global "autotuninglevel=$prepared" | Out-Host
+        $afterPrepare = Get-TcpAutoTuning
+        if ($afterPrepare -ne $prepared) {
+            Note-Failure "подготовка autotuninglevel=«$prepared» не удалась (сейчас «$afterPrepare»)"
+        } else {
+            if ((Run-Smoke @('--apply-hold', '--tweaks=TCP_AUTOTUNING_NORMAL') 'Admin --apply-hold TCP_AUTOTUNING_NORMAL') -ne 0) {
+                Note-Failure 'admin --apply-hold TCP_AUTOTUNING_NORMAL'
+            }
+
+            $tuningApplied = Get-TcpAutoTuning
+            Ann 'notice' "применение TCP_AUTOTUNING_NORMAL: autotuninglevel=«$tuningApplied» (ожидалось normal)"
+            if ($tuningApplied -ne 'normal') {
+                Note-Failure "netsh не увидел применения: autotuninglevel=«$tuningApplied», ожидалось normal"
+            }
+
+            if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после netsh-твика)') -ne 0) {
+                Note-Failure 'admin --rollback-only (после netsh-твика)'
+            }
+
+            $tuningRolledBack = Get-TcpAutoTuning
+            Ann 'notice' "после отката: autotuninglevel=«$tuningRolledBack» (ожидалось «$prepared»)"
+            if ($tuningRolledBack -ne $prepared) {
+                Note-Failure "откат вернул autotuninglevel=«$tuningRolledBack», а было «$prepared»"
+            }
+        }
+
+        # Возвращаем то, что было до опыта, даже если проверка выше не прошла.
+        & netsh interface tcp set global "autotuninglevel=$tuningBefore" | Out-Host
+        $tuningRestored = Get-TcpAutoTuning
+        Ann 'notice' "autotuninglevel после опыта: «$tuningRestored» (до опыта «$tuningBefore»)"
+        if ($tuningRestored -ne $tuningBefore) {
+            Note-Failure "не удалось вернуть исходный autotuninglevel=«$tuningBefore» (сейчас «$tuningRestored»)"
+        }
+    }
+
+    # 7) Бэкенд свойств сетевого адаптера: служба обязана уметь не только прочитать свойство NIC,
+    #    но и записать его. Смотрим своим глазом (Get-NetAdapterAdvancedProperty), а не ответом службы.
+    #    Набор свойств зависит от драйвера: если подходящего нет — это не провал, но и «доказано»
+    #    мы не пишем. А вот «служба сказала успех, а в системе не изменилось» — провал.
+    $nicCandidates = @(
+        @{ Code = 'NIC_ENERGY_EFFICIENT_ETHERNET'; Names = @('Energy-Efficient Ethernet', 'Energy Efficient Ethernet', 'EEE') },
+        @{ Code = 'NIC_GREEN_ETHERNET_OFF'; Names = @('Green Ethernet') },
+        @{ Code = 'NIC_POWER_SAVING_MODE_OFF'; Names = @('Power Saving Mode') },
+        @{ Code = 'NIC_INTERRUPT_MODERATION'; Names = @('Interrupt Moderation') },
+        @{ Code = 'NIC_FLOW_CONTROL'; Names = @('Flow Control') }
+    )
+
+    # Адаптер выбирается по тому же правилу, что в программе: физический и не виртуальный,
+    # сначала проводной, затем тот, через который реально идёт трафик (маршрут по умолчанию),
+    # затем меньший ifIndex. Иначе проверка и служба смотрят разные адаптеры: на этом уже обжигались —
+    # служба читала синтетический Hyper-V, а проверка настоящую карту, и обе были «правы».
+    $virtualMarkers = @('hyper-v', 'vethernet', 'virtual', 'tap-windows', 'tap adapter', 'vmware',
+        'virtualbox', 'loopback', 'pseudo-interface', 'wan miniport', 'bluetooth')
+    # Главный признак — не порядок маршрутов, а ответ системы на вопрос «через какой интерфейс
+    # пойдёт трафик к внешнему адресу». Это ровно то, что делает служба (пробное UDP-подключение),
+    # поэтому проверка и служба смотрят один и тот же адаптер.
+    $trafficIndex = 0
+    try {
+        $trafficRoute = Find-NetRoute -RemoteIPAddress '1.1.1.1' -ErrorAction Stop |
+            Where-Object { $_.InterfaceIndex } | Select-Object -First 1
+        if ($trafficRoute) { $trafficIndex = [int]$trafficRoute.InterfaceIndex }
+    }
+    catch {
+        Ann 'notice' "интерфейс до внешнего адреса не определился: $($_.Exception.Message)"
+    }
+    Ann 'notice' "трафик наружу идёт через интерфейс: $trafficIndex"
+
+    $activeAdapter = $null
+    try {
+        $upAdapters = @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' })
+        $solidAdapters = @($upAdapters | Where-Object {
+            $label = "$($_.InterfaceDescription) $($_.Name)".ToLowerInvariant()
+            -not ($virtualMarkers | Where-Object { $label.Contains($_) })
+        })
+        if ($solidAdapters.Count -eq 0) { $solidAdapters = $upAdapters }
+        $activeAdapter = $solidAdapters |
+            Sort-Object @{ Expression = { if ($trafficIndex -gt 0 -and $_.ifIndex -ne $trafficIndex) { 1 } else { 0 } } },
+                        @{ Expression = { if ("$($_.PhysicalMediaType)".Contains('802.3')) { 0 } else { 1 } } },
+                        ifIndex |
+            Select-Object -First 1
+    }
+    catch {
+        Ann 'notice' "адаптеры прочитать не удалось: $($_.Exception.Message)"
+    }
+
+    if (-not $activeAdapter) {
+        Ann 'notice' 'активного физического адаптера нет — запись в свойство NIC проверить нечем (это не провал)'
+    }
+    else {
+        $nicProps = @()
+        try { $nicProps = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction Stop) }
+        catch { Ann 'notice' "дополнительные свойства «$($activeAdapter.Name)» прочитать не удалось: $($_.Exception.Message)" }
+
+        $chosen = $null
+        $entry = $null
+        foreach ($candidate in $nicCandidates) {
+            foreach ($prop in $nicProps) {
+                $display = "$($prop.DisplayName)"
+                $matchesName = @($candidate.Names | Where-Object { $display -eq $_ -or $display -like "*$_*" }).Count -gt 0
+                $canDisable = @($prop.ValidDisplayValues | Where-Object { "$_" -eq 'Disabled' }).Count -gt 0
+                if ($matchesName -and $canDisable -and "$($prop.DisplayValue)" -ne 'Disabled') {
+                    $chosen = $candidate
+                    $entry = $prop
+                    break
+                }
+            }
+            if ($chosen) { break }
+        }
+
+        if (-not $chosen) {
+            $names = ($nicProps | ForEach-Object { $_.DisplayName } | Select-Object -Unique) -join ', '
+            Ann 'notice' "подходящего свойства NIC нет (нужно «Disabled» в допустимых значениях): у «$($activeAdapter.Name)» есть: $names — запись не проверялась, это не провал"
+            Add-Proof "Свойства NIC с «Disabled» у «$($activeAdapter.Name)» нет — запись не проверялась (драйвер не даёт такого свойства). Это не провал."
+        }
+        else {
+            $before = "$($entry.DisplayValue)"
+            Write-Host "-- свойство NIC: $($entry.DisplayName) на «$($activeAdapter.Name)», было «$before»"
+            Ann 'notice' "NIC до опыта: $($entry.DisplayName) = «$before» (ключ $($entry.RegistryKeyword), адаптер «$($activeAdapter.Name)»)"
+            $validList = (@($entry.ValidDisplayValues) | Where-Object { $_ }) -join ', '
+            Add-Proof "Свойство NIC «$($entry.DisplayName)» на «$($activeAdapter.Name)»: было «$before», переключение в «Disabled» драйвер разрешает (допустимые значения: $validList)."
+            $mineNames = (@($nicProps | ForEach-Object { if ($_.DisplayName) { $_.DisplayName } else { $_.RegistryKeyword } }) | Select-Object -First 6) -join ', '
+            Add-Proof "Моё чтение того же адаптера: свойств $($nicProps.Count) (например: $mineNames) — с этим списком сравнивается ответ службы."
+
+            $apply = Run-SmokeCapture @('--apply-hold', "--tweaks=$($chosen.Code)") "Admin --apply-hold $($chosen.Code)"
+            $applyCode = $apply.Code
+
+            $after = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction SilentlyContinue |
+                Where-Object { $_.DisplayName -eq $entry.DisplayName })
+            $afterValue = if ($after.Count -gt 0) { "$($after[0].DisplayValue)" } else { '<свойства нет>' }
+
+            if ($applyCode -ne 0) {
+                # Отказ службы — это не провал проверки: свойство мог не принять драйвер. Но доказательством
+                # записи такой прогон не считается, и в отчёте сказано именно это.
+                Ann 'warning' "запись свойства NIC не подтверждена: служба ответила отказом на $($chosen.Code), в системе «$afterValue» — доказательством не считаем"
+                Add-Proof "Свойство NIC «$($entry.DisplayName)»: запись не подтверждена — служба ответила отказом (в системе «$afterValue»). Доказательством не считаем."
+                $reason = ((($apply.Output -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 3) -join ' / ')
+                if ($reason) { Add-Proof "Ответ службы на $($chosen.Code): $reason" }
+            }
+            else {
+                Ann 'notice' "NIC после применения: $($entry.DisplayName) = «$afterValue» (ожидалось Disabled)"
+                Add-Proof "Свойство NIC «$($entry.DisplayName)» на «$($activeAdapter.Name)»: было «$before», служба применила $($chosen.Code), своим Get-NetAdapterAdvancedProperty видно «$afterValue»."
+                if ($afterValue -ne 'Disabled') {
+                    Note-Failure "служба сказала «применено», а свойство NIC осталось «$afterValue» (ожидалось Disabled)"
+                }
+
+                if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после свойства NIC)') -ne 0) {
+                    Note-Failure 'admin --rollback-only (после свойства NIC)'
+                }
+
+                $restored = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction SilentlyContinue |
+                    Where-Object { $_.DisplayName -eq $entry.DisplayName })
+                $restoredValue = if ($restored.Count -gt 0) { "$($restored[0].DisplayValue)" } else { '<свойства нет>' }
+                Ann 'notice' "NIC после отката: $($entry.DisplayName) = «$restoredValue» (было «$before»)"
+                Add-Proof "Откат свойства NIC: «$($entry.DisplayName)» вернулось к «$restoredValue» (до опыта «$before»)."
+                if ($restoredValue -ne $before) {
+                    Note-Failure "откат не вернул свойство NIC: «$restoredValue», а было «$before»"
+                }
+            }
+        }
+    }
+    # 8) Устойчивость службы. Установщик прописывает восстановление (sc failure … restart/60000),
+    #    и это надо доказать, а не пообещать: убиваем процесс службы и ждём, поднимет ли Windows
+    #    её сама. Затем проверяем, что канал снова отвечает и журнал продолжает писаться.
+    $svc = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+    if (-not $svc) {
+        Note-Failure 'служба PingForge не найдена перед опытом с падением'
+    } else {
+        $serviceProcess = Get-Process -Name 'CustomTweakByDoxaiz.Service' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $logBefore = if (Test-Path $serviceLog) { (Get-Item $serviceLog).Length } else { -1 }
+        if (-not $serviceProcess) {
+            Note-Failure 'процесс службы не найден — падение не сыграть'
+        } else {
+            $pidBefore = $serviceProcess.Id
+            Stop-Process -Id $pidBefore -Force -ErrorAction SilentlyContinue
+            Add-Proof "Служба: процесс $pidBefore убит принудительно — смотрю, поднимет ли Windows её сама."
+
+            $restartWatch = [Diagnostics.Stopwatch]::StartNew()
+            $restarted = $null
+            while ($restartWatch.Elapsed.TotalSeconds -lt 150) {
+                Start-Sleep -Seconds 5
+                $svc.Refresh()
+                if ($svc.Status -eq 'Running') {
+                    $newProcess = Get-Process -Name 'CustomTweakByDoxaiz.Service' -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Id -ne $pidBefore } | Select-Object -First 1
+                    if ($newProcess) { $restarted = $newProcess; break }
+                }
+            }
+            $restartWatch.Stop()
+
+            if (-not $restarted) {
+                Add-Proof 'Служба: после принудительного падения сама не поднялась — восстановление не сработало.'
+                Note-Failure 'служба не поднялась сама после падения (sc failure restart/60000 не сработал)'
+            } else {
+                $seconds = [math]::Round($restartWatch.Elapsed.TotalSeconds)
+                Add-Proof "Служба: после принудительного падения поднялась сама через ~$seconds с (новый процесс $($restarted.Id)), статус Running."
+            }
+
+            if ((Run-Smoke @('--expect-identity') 'Admin --expect-identity (после падения службы)') -ne 0) {
+                Note-Failure 'канал не ответил после автоподъёма службы'
+            } else {
+                Add-Proof 'Служба: после автоподъёма канал отвечает тем же разговором, что и до падения.'
+            }
+
+            if ($logBefore -ge 0 -and (Test-Path $serviceLog)) {
+                $logAfter = (Get-Item $serviceLog).Length
+                Add-Proof "Служба: журнал службы после падения $logBefore → $logAfter байт."
+            }
+        }
+    }
+
+    # 9) Ротация журнала: предел 5 МБ, держим три файла. Ждать, пока служба сама напишет пять
+    #    мегабайт, в CI бессмысленно, поэтому журнал раздувается заранее, а служба при первой же
+    #    записи обязана его повернуть — это и есть проверяемое поведение.
+    if (Test-Path $serviceLog) {
+        $limitBytes = 5 * 1MB
+        $copiesBefore = @(Get-ChildItem "$serviceLog.*" -ErrorAction SilentlyContinue).Count
+
+        Stop-Service -Name PingForge -Force -ErrorAction SilentlyContinue
+        (Get-Service -Name PingForge).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+
+        $filler = [Text.Encoding]::UTF8.GetBytes(('C7 проверка ротации журнала — строка заполнитель' + "`r`n") * 2048)
+        $written = (Get-Item $serviceLog).Length
+        $stream = [IO.File]::Open($serviceLog, 'Append', 'Write', 'ReadWrite')
+        try {
+            while ($written -lt ($limitBytes + 200KB)) {
+                $stream.Write($filler, 0, $filler.Length)
+                $written += $filler.Length
+            }
+        } finally {
+            $stream.Dispose()
+        }
+        $sizeFull = (Get-Item $serviceLog).Length
+        Add-Proof "Журнал службы раздут до $sizeFull байт при пределе $limitBytes — служба при следующей записи обязана его повернуть."
+
+        Start-Service -Name PingForge
+        (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+        if ((Run-Smoke @('--expect-identity') 'Admin --expect-identity (после раздувания журнала)') -ne 0) {
+            Note-Failure 'после раздувания журнала канал не ответил'
+        }
+        Start-Sleep -Seconds 2
+
+        $copies = @(Get-ChildItem "$serviceLog.*" -ErrorAction SilentlyContinue | Sort-Object Name)
+        $sizeAfter = (Get-Item $serviceLog).Length
+        $copyNames = ($copies | ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ', '
+        Add-Proof "Журнал службы после первой записи: service.log=$sizeAfter байт; копии: $(if ($copyNames) { $copyNames } else { 'нет' })."
+
+        if ($copies.Count -eq 0) {
+            Note-Failure 'журнал не повернулся: файлов service.log.N нет'
+        } elseif ($sizeAfter -gt $limitBytes) {
+            Note-Failure "журнал после поворота всё ещё больше предела: $sizeAfter байт"
+        } else {
+            Add-Proof "Ротация подтверждена: копий было $copiesBefore, стало $($copies.Count); текущий журнал снова меньше предела."
+        }
+    }
+
 }
 catch {
     Ann 'error' "catch at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.GetType().Name): $($_.Exception.Message)"
     Note-Failure $_.Exception.Message
 }
 finally {
+    try { Stop-Transcript | Out-Null } catch { Write-Host "transcript stop note: $($_.Exception.Message)" }
+
     # Safety rollback and account cleanup always run.
     try {
         if (Test-Path $SmokePath) {
@@ -162,6 +594,22 @@ finally {
             Write-Host "uninstall exit: $($remove.ExitCode)"
         }
     } catch { Write-Host "uninstall note: $($_.Exception.Message)" }
+}
+
+# Файл доказательств: его читает шаг релиза и кладёт на страницу выпуска — так живые проверки
+# видит не только тот, у кого есть доступ к журналам прогона.
+try {
+    $proofPath = Join-Path $transcriptDir 'live-proof.md'
+    if ($script:proof.Count -gt 0) {
+        $script:proof | Set-Content -Path $proofPath -Encoding utf8
+        Write-Host "Живых доказательств записано: $($script:proof.Count) → $proofPath"
+    }
+    else {
+        'Живые доказательства в этом прогоне не собраны: проверки не дошли до записи.' | Set-Content -Path $proofPath -Encoding utf8
+    }
+}
+catch {
+    Write-Host "proof file note: $($_.Exception.Message)"
 }
 
 if ($failures.Count -gt 0) {

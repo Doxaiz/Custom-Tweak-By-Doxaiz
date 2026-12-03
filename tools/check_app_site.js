@@ -17,6 +17,16 @@ const { JSDOM } = require('jsdom');
 const FILE = process.argv[2] || 'docs/custom-tweak-by-doxaiz.html';
 const html = fs.readFileSync(FILE, 'utf8');
 
+// Числа пресетов берутся из catalog.json, который лежит рядом со страницей: вписанная цифра
+// («19 / 5 / 23») врёт после первой же правки каталога — на этом уже обжигались.
+const catalog = JSON.parse(fs.readFileSync(path.join(path.dirname(FILE), 'catalog.json'), 'utf8'));
+const presetSize = (name) => (catalog.presets.find((p) => p.preset === name) || { tweakCount: -1 }).tweakCount;
+const lowSize = presetSize('LowLatencyGaming');
+const speedSize = presetSize('MaxThroughput');
+const fpsSize = presetSize('FpsAndResponsiveness');
+const unionSize = new Set(['LowLatencyGaming', 'MaxThroughput', 'FpsAndResponsiveness']
+  .flatMap((name) => (catalog.presets.find((p) => p.preset === name) || { tweakCodes: [] }).tweakCodes)).size;
+
 let ok = 0;
 const problems = [];
 const check = (name, condition, detail) => {
@@ -29,6 +39,79 @@ const w = dom.window;
 const d = w.document;
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 const css = html.slice(html.indexOf('<style>') + 7, html.indexOf('</style>'));
+
+// ── единый вид экранов ───────────────────────────────────────────────────────────────────────
+// Заголовок — не украшение, по нему экран узнаётся. Однажды четыре экрана из семи остались
+// с голым <h1> без линии и плашки — и окно выглядело собранным из двух разных программ.
+const pageHeads = [...d.querySelectorAll('section.page')].map((page) => ({
+  id: page.id,
+  head: page.querySelector('.page-head'),
+  h1: page.querySelector('.page-head > h1'),
+}));
+check('у всех семи экранов одинаковый заголовок .page-head с h1 внутри',
+  pageHeads.length === 7 && pageHeads.every((p) => p.head && p.h1),
+  pageHeads.filter((p) => !p.head || !p.h1).map((p) => p.id).join(', '));
+check('у каждого заголовка есть плашка справа',
+  pageHeads.every((p) => p.head && p.head.querySelector('.chip')),
+  pageHeads.filter((p) => !(p.head && p.head.querySelector('.chip'))).map((p) => p.id).join(', '));
+
+// ── палитра ──────────────────────────────────────────────────────────────────────────────────
+// Страница — макет программы, поэтому цвета берутся из темы (App.xaml), а не выбираются по вкусу.
+// Раньше витрина жила в своей палитре: акцент был циановым, тогда как в программе он зелёный, —
+// и рядом с настоящим окном страница выглядела «похожей», а не той же самой.
+const appXaml = fs.readFileSync(path.join(path.dirname(FILE), '..', 'src', 'PingForge.App', 'App.xaml'), 'utf8');
+const themeColor = (key) => {
+  const m = appXaml.match(new RegExp(`<Color x:Key="${key}">(#[0-9A-Fa-f]{6})</Color>`));
+  return m ? m[1].toLowerCase() : null;
+};
+const cssVar = (name) => {
+  const m = css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`));
+  return m ? m[1].toLowerCase() : null;
+};
+const palettePairs = [['bg', 'BgColor'], ['panel', 'PanelColor'], ['card', 'PanelColor'], ['line', 'LineColor'],
+  ['text', 'TextColor'], ['muted', 'MutedColor'], ['dim', 'DimColor'], ['accent', 'AccentColor'],
+  ['accent2', 'Accent2Color'], ['warn', 'WarnColor'], ['bad', 'DangerColor']];
+const paletteMismatch = palettePairs.filter(([variable, key]) => cssVar(variable) !== themeColor(key))
+  .map(([variable, key]) => `--${variable}=${cssVar(variable)} ≠ ${key}=${themeColor(key)}`);
+check('цвета витрины совпадают с темой программы (App.xaml)', paletteMismatch.length === 0,
+  paletteMismatch.join('; '));
+
+// ── цвета по месту ───────────────────────────────────────────────────────────────────────────
+// В теме программы есть правило: цвет живёт в одном месте, иначе в окне оказывается пять почти
+// одинаковых тёмных. Здесь то же самое: после блока :root в стилях не остаётся ни одного #RRGGBB.
+const rootEnd = css.indexOf('}', css.indexOf(':root'));
+const strayColors = [...new Set((css.slice(rootEnd + 1).match(/#[0-9a-fA-F]{6}\b/g) || []))];
+check('в стилях нет цветов по месту — только токены темы', strayColors.length === 0, strayColors.join(', '));
+
+// ── контраст ─────────────────────────────────────────────────────────────────────────────────
+// «Читаемо» — это число, а не впечатление. Считаем по WCAG 2.1 ровно для тех пар, которые
+// человек видит постоянно: основной текст, подписи и тёмные буквы на цветных кнопках.
+const channel = (v) => {
+  const c = v / 255;
+  return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+};
+const luminance = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+};
+const contrast = (a, b) => {
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+};
+// Буквы на цветных кнопках берутся из токена --ink: искать их в разметке кнопки больше не нужно.
+const ink = cssVar('ink');
+const contrastPairs = [
+  ['основной текст на фоне', cssVar('text'), cssVar('bg')],
+  ['текст на панели', cssVar('text'), cssVar('panel')],
+  ['подписи на панели', cssVar('muted'), cssVar('panel')],
+  ['приглушённый текст на панели', cssVar('dim'), cssVar('panel')],
+  ['тёмные буквы на зелёной кнопке', ink, cssVar('accent')],
+  ['тёмные буквы на голубой кнопке', ink, cssVar('accent2')],
+];
+const weakPairs = contrastPairs
+  .filter(([, fg, bg]) => !fg || !bg || contrast(fg, bg) < 4.5)
+  .map(([name, fg, bg]) => `${name}: ${fg && bg ? contrast(fg, bg).toFixed(2) : '?'}:1`);
+check('контраст текста и подписей не ниже 4,5:1 (WCAG 2.1)', weakPairs.length === 0, weakPairs.join('; '));
 
 // ── шапка окна ────────────────────────────────────────────────────────────────────────────────
 check('заголовок страницы — название программы', /Custom Tweak By Doxaiz/.test(d.title), d.title);
@@ -138,8 +221,9 @@ const presetLabels = [...tweaks.querySelectorAll('label.seg')].filter(l => /^(В
 check('пресетов четыре, и в каждом подписано число твиков',
   presetLabels.length === 4 && presetLabels.every(l => /\d/.test(text(l.querySelector('.count')))),
   presetLabels.map(text).join(' | '));
-check('числа в пресетах совпадают с каталогом: 47 / 19 / 5 / 23',
-  ['47', '19', '5', '23'].every((n, i) => text(presetLabels[i].querySelector('.count')) === n),
+check(`числа в пресетах совпадают с каталогом: ${catalog.tweakCount} / ${lowSize} / ${speedSize} / ${fpsSize}`,
+  [String(catalog.tweakCount), String(lowSize), String(speedSize), String(fpsSize)]
+    .every((n, i) => text(presetLabels[i].querySelector('.count')) === n),
   presetLabels.map(l => text(l.querySelector('.count'))).join('/'));
 check('у каждого пресета есть радиокнопка, и по умолчанию выбран показ всего',
   presetLabels.every(l => d.getElementById(l.getAttribute('for'))) && d.getElementById('ps-all').checked);
@@ -155,12 +239,12 @@ const countWith = (token) => cards.filter(c => presetTokens(c).includes(token)).
 const gluedCards = cards.filter(c => presetTokens(c).length === 0 && /in-[a-z]*in-/.test(c.className || ''));
 check('классы пресетов на карточках не склеены («in-lowin-fps» — ошибка)', gluedCards.length === 0,
   `склеено ${gluedCards.length}`);
-check('состав пресетов считается по токенам классов: 19 / 5 / 23',
-  countWith('in-low') === 19 && countWith('in-speed') === 5 && countWith('in-fps') === 23,
+check(`состав пресетов считается по токенам классов: ${lowSize} / ${speedSize} / ${fpsSize}`,
+  countWith('in-low') === lowSize && countWith('in-speed') === speedSize && countWith('in-fps') === fpsSize,
   `low ${countWith('in-low')}, speed ${countWith('in-speed')}, fps ${countWith('in-fps')}`);
 
-check('карточки помечены составом пресетов (34 твика входят хотя бы в один)',
-  cards.filter(c => /in-low|in-speed|in-fps/.test(c.className)).length === 34,
+check(`карточки помечены составом пресетов (${unionSize} твиков входят хотя бы в один)`,
+  cards.filter(c => /in-low|in-speed|in-fps/.test(c.className)).length === unionSize,
   `${cards.filter(c => /in-low|in-speed|in-fps/.test(c.className)).length}`);
 check('клик по пресету «Низкий пинг» переключает режим показа', (() => {
   presetLabels.find(l => /Низкий пинг/.test(text(l))).click();
@@ -208,6 +292,19 @@ check('честно сказано, что бесплатных способов
   /Бесплатных и безопасных способов — четыре/.test(text(routes)));
 check('сказано, что роутер программа не настраивает',
   /Настройки роутера программа не меняет/.test(text(routes)));
+
+// Плитки считаются из справочника, а не вписаны руками: вписанная цифра врёт после первой правки.
+const routeTiles = [...routes.querySelectorAll('.tile')];
+const tileValue = (i) => (routeTiles[i] ? text(routeTiles[i].querySelector('b')) : '');
+const freePaths = catalog.routes.pathKinds.filter((k) => k.isFree).length;
+check(`плитки маршрута считаются по справочнику: ${catalog.routes.games.length} / ${catalog.routes.dns.length} / `
+  + `${catalog.routes.pathKinds.length} / ${freePaths}`,
+  routeTiles.length === 4 &&
+    tileValue(0) === String(catalog.routes.games.length) &&
+    tileValue(1) === String(catalog.routes.dns.length) &&
+    tileValue(2) === String(catalog.routes.pathKinds.length) &&
+    tileValue(3) === String(freePaths),
+  routeTiles.map((t) => text(t.querySelector('b'))).join('/'));
 
 const journal = d.getElementById('page-journal');
 check('в журнале есть большая кнопка возврата всех изменений',
