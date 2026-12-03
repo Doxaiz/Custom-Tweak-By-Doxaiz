@@ -31,3 +31,24 @@ public interface IPointerSessionRefresher
     /// </summary>
     PointerSessionState? RefreshFromRegistry();
 }
+
+/// <summary>
+/// Что сеанс применяет к клавиатуре: задержка повтора (0 — самая короткая, 3 — самая длинная)
+/// и скорость повтора (0–31, чем больше, тем чаще повтор). Диапазоны — из описания
+/// SPI_GETKEYBOARDDELAY и SPI_GETKEYBOARDSPEED.
+/// </summary>
+public sealed record KeyboardSessionState(int Delay, int Speed)
+{
+    public string DescribeRu() => $"задержка повтора {Delay} из 3, скорость повтора {Speed} из 31";
+}
+
+/// <summary>
+/// То же, что <see cref="IPointerSessionRefresher"/>, но для клавиатуры: KeyboardDelay и
+/// KeyboardSpeed Windows тоже читает при входе в сеанс, поэтому после клавиатурного твика
+/// сеанс нужно догнать — иначе настройка заработает только после выхода и входа.
+/// </summary>
+public interface IKeyboardSessionRefresher
+{
+    /// <summary>Привести клавиатуру сеанса к значениям профиля и вернуть то, что сеанс отдаёт.</summary>
+    KeyboardSessionState? RefreshKeyboardFromRegistry();
+}

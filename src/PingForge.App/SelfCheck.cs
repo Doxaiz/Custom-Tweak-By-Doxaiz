@@ -566,7 +566,7 @@ internal static class SelfCheck
             // Здесь это проверяется по-настоящему: читаем, применяем, читаем, возвращаем и снова читаем.
             if (OperatingSystem.IsWindows())
             {
-                var pointer = new WindowsPointerSession();
+                var pointer = new WindowsInputSession();
                 PointerSessionState? pointerBefore = pointer.Read();
                 if (pointerBefore is null)
                 {
@@ -603,6 +603,45 @@ internal static class SelfCheck
                             $"{pointerBefore.Acceleration} → 0 → {pointerAfter.Acceleration}, " +
                             $"пороги {pointerBefore.Threshold1}/{pointerBefore.Threshold2} вернулись, " +
                             $"скорость {pointerAfter.Sensitivity} из 20");
+                    }
+                }
+            }
+
+            // ── Живой опыт: сеанс подхватывает настройки клавиатуры ───────────────────────
+            // KeyboardDelay и KeyboardSpeed ждут входа в сеанс так же, как мышиные значения.
+            // Здесь проверяется то же обещание: настройка доходит до сеанса, а не только до реестра.
+            if (OperatingSystem.IsWindows())
+            {
+                var keyboard = new WindowsInputSession();
+                KeyboardSessionState? keyBefore = keyboard.ReadKeyboard();
+                if (keyBefore is null)
+                {
+                    problems.Add("клавиатура: SystemParametersInfo(SPI_GETKEYBOARDDELAY) не назвал текущие значения");
+                    StartupLog.Note("КЛАВИАТУРА: НЕ работает — сеанс не отдал текущие настройки повтора");
+                }
+                else
+                {
+                    bool applied = keyboard.ApplyKeyboard(0, 31);
+                    KeyboardSessionState? keyChanged = applied ? keyboard.ReadKeyboard() : null;
+                    bool returned = keyboard.ApplyKeyboard(keyBefore.Delay, keyBefore.Speed);
+                    KeyboardSessionState? keyAfter = returned ? keyboard.ReadKeyboard() : null;
+
+                    if (keyChanged is null || keyChanged.Delay != 0 || keyChanged.Speed != 31)
+                    {
+                        problems.Add("клавиатура: сеанс не принял задержку 0 и скорость 31 — настройка ждёт входа в сеанс");
+                        StartupLog.Note("КЛАВИАТУРА: НЕ работает — сеанс не подхватил настройку сразу");
+                    }
+                    else if (keyAfter is null || keyAfter.Delay != keyBefore.Delay || keyAfter.Speed != keyBefore.Speed)
+                    {
+                        problems.Add("клавиатура: прежние настройки повтора не вернулись — сеанс остался изменённым");
+                        StartupLog.Note("КЛАВИАТУРА: НЕ работает — откат настроек сеанса не удался");
+                    }
+                    else
+                    {
+                        StartupLog.Note(
+                            $"КЛАВИАТУРА: сеанс подхватывает настройку сразу — задержка " +
+                            $"{keyBefore.Delay} → 0 → {keyAfter.Delay}, скорость " +
+                            $"{keyBefore.Speed} → 31 → {keyAfter.Speed}");
                     }
                 }
             }

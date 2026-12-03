@@ -25,6 +25,9 @@ public sealed class TweaksViewModel : ObservableObject
     /// и говорит, что сеанс реально отдаёт. null — проверок на этой платформе нет.
     /// </summary>
     private readonly IPointerSessionRefresher? _pointerSession;
+
+    /// <summary>То же окно, но для клавиатуры: KeyboardDelay и KeyboardSpeed тоже ждут входа в сеанс.</summary>
+    private readonly IKeyboardSessionRefresher? _keyboardSession;
     private string _statusRu = "Выберите пресет или отметьте твики вручную. Ничего не применяется до нажатия кнопки.";
     private PresetViewModel? _selectedPreset;
     private bool _isApplying;
@@ -39,12 +42,14 @@ public sealed class TweaksViewModel : ObservableObject
         IUserDialogs dialogs,
         IReadOnlyList<TweakRowViewModel> rows,
         IReadOnlyList<PresetViewModel> presets,
-        IPointerSessionRefresher? pointerSession = null)
+        IPointerSessionRefresher? pointerSession = null,
+        IKeyboardSessionRefresher? keyboardSession = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _rows = [.. rows ?? throw new ArgumentNullException(nameof(rows))];
         _pointerSession = pointerSession;
+        _keyboardSession = keyboardSession;
         Presets = presets ?? throw new ArgumentNullException(nameof(presets));
 
         ApplyPresetCommand = new AsyncRelayCommand(ApplySelectedPresetAsync, () => SelectedPreset is not null);
@@ -648,7 +653,7 @@ public sealed class TweaksViewModel : ObservableObject
 
             StatusRu = response.MessageRu;
             TryUpdateChangesFromResponse(response);
-            StatusRu += PointerPickupNoteRu(checkedRows.Select(row => row.Code));
+            StatusRu += InputPickupNoteRu(checkedRows.Select(row => row.Code));
         }
         catch (EngineUnavailableException ex)
         {
@@ -693,9 +698,15 @@ public sealed class TweaksViewModel : ObservableObject
     /// до следующего входа, и человек справедливо решит, что программа ничего не сделала.
     /// Если подтянуть не удалось, так и говорится — когда настройка заработает.
     /// </summary>
-    private string PointerPickupNoteRu(IEnumerable<string> codes)
+    private string InputPickupNoteRu(IEnumerable<string> codes)
     {
-        if (_pointerSession is null || !codes.Any(IsPointerCode))
+        List<string> list = [.. codes];
+        return PointerPickupNoteRu(list) + KeyboardPickupNoteRu(list);
+    }
+
+    private string PointerPickupNoteRu(IReadOnlyCollection<string> codes)
+    {
+        if (_pointerSession is null || !codes.Any(IsMouseCode))
         {
             return string.Empty;
         }
@@ -715,10 +726,32 @@ public sealed class TweaksViewModel : ObservableObject
             : $" Указатель в этом сеансе уже с новыми значениями: {state.DescribeRu()}.";
     }
 
+    private string KeyboardPickupNoteRu(IReadOnlyCollection<string> codes)
+    {
+        if (_keyboardSession is null || !codes.Any(IsKeyboardCode))
+        {
+            return string.Empty;
+        }
+
+        KeyboardSessionState? state;
+        try
+        {
+            state = _keyboardSession.RefreshKeyboardFromRegistry();
+        }
+        catch (Exception ex) when (ex is SystemException or UnauthorizedAccessException)
+        {
+            state = null;
+        }
+
+        return state is null
+            ? " Сеанс клавиатурные настройки не подхватил: они заработают после выхода из сеанса и входа заново."
+            : $" Клавиатура в этом сеансе уже с новыми значениями: {state.DescribeRu()}.";
+    }
+
     /// <summary>Мышь и клавиатура — те настройки, которые Windows читает при входе в сеанс.</summary>
-    private static bool IsPointerCode(string code) =>
-        code.StartsWith("MOUSE_", StringComparison.Ordinal) ||
-        code.StartsWith("KEYBOARD_", StringComparison.Ordinal);
+    private static bool IsMouseCode(string code) => code.StartsWith("MOUSE_", StringComparison.Ordinal);
+
+    private static bool IsKeyboardCode(string code) => code.StartsWith("KEYBOARD_", StringComparison.Ordinal);
 
     private void TryUpdateChangesFromResponse(EngineResponse response)
     {
