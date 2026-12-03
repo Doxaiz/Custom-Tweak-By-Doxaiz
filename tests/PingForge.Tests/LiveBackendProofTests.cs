@@ -127,6 +127,18 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void C7_проверяет_что_служба_поднимается_сама_после_падения()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Обещание «служба перезапускается сама» держится на sc failure в установщике.
+        // Живая проверка обязана это доказать, а не пересказать установщик.
+        Assert.Contains("Stop-Process -Id $pidBefore -Force", script, StringComparison.Ordinal);
+        Assert.Contains("поднялась сама", script, StringComparison.Ordinal);
+        Assert.Contains("журнал службы после падения", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");
