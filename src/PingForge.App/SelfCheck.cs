@@ -646,6 +646,79 @@ internal static class SelfCheck
                 }
             }
 
+            // ── Живой опыт: FilterKeys и задержка наведения ───────────────────────────────
+            // Два оставшихся твика слоя ввода. FilterKeys проверяется так же, как его снимает
+            // программа: флаг FKF_FILTERKEYSON гасится, остальные флаги и тайминги сохраняются.
+            // Задержка наведения — SPI_GETMOUSEHOVERTIME/SPI_SETMOUSEHOVERTIME.
+            if (OperatingSystem.IsWindows())
+            {
+                var input = new WindowsInputSession();
+
+                FilterKeysSessionState? filterBefore = input.ReadFilterKeys();
+                if (filterBefore is null)
+                {
+                    // Структура не отдалась — это не провал продукта, а среда без доступа к
+                    // параметрам доступности. Так и говорится: опыт пропущен, а не «всё хорошо».
+                    StartupLog.Note("FILTERKEYS: опыт пропущен — сеанс не отдал структуру FilterKeys");
+                }
+                else
+                {
+                    uint withoutFilter = filterBefore.Flags & ~WindowsInputSession.FilterKeysOnFlag;
+                    bool off = input.ApplyFilterKeys(withoutFilter);
+                    FilterKeysSessionState? filterOff = off ? input.ReadFilterKeys() : null;
+                    bool filterBack = input.ApplyFilterKeys(filterBefore.Flags);
+                    FilterKeysSessionState? filterAfter = filterBack ? input.ReadFilterKeys() : null;
+
+                    if (filterOff is null || filterOff.Enabled)
+                    {
+                        problems.Add("FilterKeys: сеанс не принял выключенный фильтр ввода");
+                        StartupLog.Note("FILTERKEYS: НЕ работает — сеанс не принял выключенный фильтр");
+                    }
+                    else if (filterAfter is null || filterAfter.Flags != filterBefore.Flags)
+                    {
+                        problems.Add("FilterKeys: прежние флаги не вернулись — сеанс остался изменённым");
+                        StartupLog.Note("FILTERKEYS: НЕ работает — откат флагов не удался");
+                    }
+                    else
+                    {
+                        StartupLog.Note(
+                            $"FILTERKEYS: сеанс подхватывает сразу — было {(filterBefore.Enabled ? "включён" : "выключен")} " +
+                            $"(Flags {filterBefore.Flags}), стало «выключен» (Flags {filterOff.Flags}), вернулось Flags {filterAfter.Flags}");
+                    }
+                }
+
+                HoverSessionState? hoverBefore = input.ReadHover();
+                if (hoverBefore is null)
+                {
+                    StartupLog.Note("НАВЕДЕНИЕ: опыт пропущен — сеанс не назвал задержку наведения");
+                }
+                else
+                {
+                    // 10 мс — рекомендованное значение твика; потом возвращается прежнее.
+                    bool hoverSet = input.ApplyHover(10);
+                    HoverSessionState? hoverChanged = hoverSet ? input.ReadHover() : null;
+                    bool hoverBack = input.ApplyHover(hoverBefore.HoverMs);
+                    HoverSessionState? hoverAfter = hoverBack ? input.ReadHover() : null;
+
+                    if (hoverChanged is null || hoverChanged.HoverMs != 10)
+                    {
+                        problems.Add("наведение: сеанс не принял задержку наведения 10 мс");
+                        StartupLog.Note("НАВЕДЕНИЕ: НЕ работает — сеанс не принял 10 мс");
+                    }
+                    else if (hoverAfter is null || hoverAfter.HoverMs != hoverBefore.HoverMs)
+                    {
+                        problems.Add("наведение: прежняя задержка не вернулась — сеанс остался изменённым");
+                        StartupLog.Note("НАВЕДЕНИЕ: НЕ работает — откат задержки не удался");
+                    }
+                    else
+                    {
+                        StartupLog.Note(
+                            $"НАВЕДЕНИЕ: сеанс подхватывает сразу — было {hoverBefore.DescribeRu()}, " +
+                            $"стало {hoverChanged.DescribeRu()}, вернулось {hoverAfter.DescribeRu()}");
+                    }
+                }
+            }
+
             // ── Проверка настроек: модель ──────────────────────────────────────────────────
             if (app.Settings.Check is null)
             {

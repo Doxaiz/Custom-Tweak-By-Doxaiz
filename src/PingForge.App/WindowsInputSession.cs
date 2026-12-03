@@ -29,6 +29,13 @@ internal sealed class WindowsInputSession : IPointerSessionRefresher, IKeyboardS
     private const uint SpiGetKeyboardSpeed = 0x000A;
     private const uint SpiSetKeyboardSpeed = 0x000B;
     private const uint SpiGetKeyboardDelay = 0x0016;
+    private const uint SpiGetFilterKeys = 0x0032;
+    private const uint SpiSetFilterKeys = 0x0033;
+    private const uint SpiGetMouseHoverTime = 0x0066;
+    private const uint SpiSetMouseHoverTime = 0x0067;
+
+    /// <summary>FKF_FILTERKEYSON — «фильтр ввода» включён.</summary>
+    public const uint FilterKeysOnFlag = 0x00000001;
     private const uint SpiSetKeyboardDelay = 0x0017;
 
     /// <summary>Что сеанс отдаёт сейчас; null — система не ответила (или это не Windows).</summary>
@@ -137,6 +144,64 @@ internal sealed class WindowsInputSession : IPointerSessionRefresher, IKeyboardS
         return ApplyKeyboard(delay, speed) ? ReadKeyboard() : null;
     }
 
+    /// <summary>Состояние FilterKeys в сеансе; null — система не отдала структуру.</summary>
+    public FilterKeysSessionState? ReadFilterKeys()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        var data = new FilterKeysData { CbSize = (uint)Marshal.SizeOf<FilterKeysData>() };
+        if (!GetFilterKeys(SpiGetFilterKeys, data.CbSize, ref data, 0))
+        {
+            return null;
+        }
+
+        return new FilterKeysSessionState(data.DwFlags, (data.DwFlags & FilterKeysOnFlag) != 0);
+    }
+
+    /// <summary>Записать в сеанс флаги FilterKeys, сохранив тайминги.</summary>
+    public bool ApplyFilterKeys(uint flags)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        var data = new FilterKeysData { CbSize = (uint)Marshal.SizeOf<FilterKeysData>() };
+        if (!GetFilterKeys(SpiGetFilterKeys, data.CbSize, ref data, 0))
+        {
+            return false;
+        }
+
+        data.DwFlags = flags;
+        return SetFilterKeys(SpiSetFilterKeys, data.CbSize, ref data, SpifBoth);
+    }
+
+    /// <summary>Задержка наведения указателя в сеансе; null — система не ответила.</summary>
+    public HoverSessionState? ReadHover()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        uint hover = 0;
+        return GetUIntValue(SpiGetMouseHoverTime, 0, ref hover, 0) ? new HoverSessionState((int)hover) : null;
+    }
+
+    /// <summary>Записать задержку наведения в сеанс (миллисекунды).</summary>
+    public bool ApplyHover(int milliseconds)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        return SetIntValue(SpiSetMouseHoverTime, (uint)Math.Max(0, milliseconds), 0, SpifBoth);
+    }
+
     private static (int Delay, int Speed) ReadKeyboardProfile()
     {
         try
@@ -193,6 +258,33 @@ internal sealed class WindowsInputSession : IPointerSessionRefresher, IKeyboardS
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetIntValue(uint action, uint value, uint param, uint winIni);
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetUIntValue(uint action, uint param, ref uint value, uint winIni);
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFilterKeys(uint action, uint param, ref FilterKeysData data, uint winIni);
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFilterKeys(uint action, uint param, ref FilterKeysData data, uint winIni);
+
+    /// <summary>
+    /// FILTERKEYS из winuser.h: размер, флаги и четыре тайминга. Поля в том же порядке и размере,
+    /// что и в заголовке Windows, иначе система откажется принимать структуру.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FilterKeysData
+    {
+        public uint CbSize;
+        public uint DwFlags;
+        public uint WaitMs;
+        public uint DelayMs;
+        public uint RepeatMs;
+        public uint BounceMs;
+    }
 
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

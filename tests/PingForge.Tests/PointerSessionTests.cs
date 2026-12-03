@@ -180,4 +180,22 @@ public sealed class PointerSessionTests
     {
         Assert.Equal("задержка повтора 0 из 3, скорость повтора 31 из 31", new KeyboardSessionState(0, 31).DescribeRu());
     }
+
+    [Fact]
+    public void FilterKeys_описывается_словами_и_по_флагу_видно_состояние()
+    {
+        Assert.Equal("FilterKeys включён (Flags = 127)", new FilterKeysSessionState(127, true).DescribeRu());
+        Assert.Equal("FilterKeys выключен (Flags = 126)", new FilterKeysSessionState(126, false).DescribeRu());
+        // Бит 0x1 — единственный, что значит «фильтр включён»: 126 без него, 127 с ним.
+        // Значение берётся из строки, а не из класса: класс живёт в оконной сборке, тесты её не тянут.
+        Assert.Equal(0u, 126u & 0x1u);
+        Assert.Equal(1u, 127u & 0x1u);
+    }
+
+    [Fact]
+    public void Задержка_наведения_называется_в_миллисекундах()
+    {
+        Assert.Equal("10 мс", new HoverSessionState(10).DescribeRu());
+        Assert.Equal("400 мс", new HoverSessionState(400).DescribeRu());
+    }
 }

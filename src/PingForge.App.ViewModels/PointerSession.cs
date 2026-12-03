@@ -52,3 +52,20 @@ public interface IKeyboardSessionRefresher
     /// <summary>Привести клавиатуру сеанса к значениям профиля и вернуть то, что сеанс отдаёт.</summary>
     KeyboardSessionState? RefreshKeyboardFromRegistry();
 }
+
+/// <summary>
+/// Состояние FilterKeys — «фильтра ввода» Windows. Бит FKF_FILTERKEYSON (0x1) означает, что система
+/// игнорирует короткие и повторные нажатия: для игры это пропавшие нажатия и поздние срабатывания.
+/// </summary>
+public sealed record FilterKeysSessionState(uint Flags, bool Enabled)
+{
+    public string DescribeRu() => Enabled
+        ? $"FilterKeys включён (Flags = {Flags})"
+        : $"FilterKeys выключен (Flags = {Flags})";
+}
+
+/// <summary>Задержка наведения указателя в миллисекундах — то, что отдаёт SPI_GETMOUSEHOVERTIME.</summary>
+public sealed record HoverSessionState(int HoverMs)
+{
+    public string DescribeRu() => $"{HoverMs} мс";
+}
