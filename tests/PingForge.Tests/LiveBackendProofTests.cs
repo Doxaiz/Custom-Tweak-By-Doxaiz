@@ -117,10 +117,13 @@ public sealed class LiveBackendProofTests
     {
         string script = Read("checked-c7-live-checks.ps1");
 
-        // Сквозной путь слоя ввода: служба применила твики, смоук довёл их до сеанса.
-        Assert.Contains("--session-input", script, StringComparison.Ordinal);
+        // Сквозной путь слоя ввода: служба применила твики, проверка довела профиль до сеанса
+        // тем же системным вызовом, что и программа, и прочитала, что сеанс отдаёт.
         Assert.Contains("KEYBOARD_REPEAT_DELAY_MIN", script, StringComparison.Ordinal);
-        Assert.Contains("СЕАНС", script, StringComparison.Ordinal);
+        Assert.Contains("PingForgeInput", script, StringComparison.Ordinal);      // системный вызов, как в программе
+        Assert.Contains("0x0003", script, StringComparison.Ordinal);              // SPI_GETMOUSE
+        Assert.Contains("0x0016", script, StringComparison.Ordinal);              // SPI_GETKEYBOARDDELAY
+        Assert.Contains("сеанс ввода:", script, StringComparison.Ordinal);        // строка доказательства
     }
 
     [Fact]

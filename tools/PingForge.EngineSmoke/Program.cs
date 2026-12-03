@@ -1,8 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
 using PingForge.App.ViewModels;
-using PingForge.Core.Abstractions;
-using PingForge.Tweaks.Windows;
 using PingForge.Service.Protocol;
 
 namespace PingForge.EngineSmoke;
@@ -47,8 +45,7 @@ internal static class Program
         string? pipeName = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal));
         bool specialMode = flags.Contains("--expect-identity") || flags.Contains("--try-apply")
             || flags.Contains("--apply-and-rollback") || flags.Contains("--rollback-only")
-            || flags.Contains("--apply-hold") || flags.Contains("--realtime")
-            || flags.Contains("--session-input");
+            || flags.Contains("--apply-hold") || flags.Contains("--realtime");
         Console.WriteLine("Custom Tweak By Doxaiz — живая проверка службы");
 
         // Живая оптимизация ищет поток и меряет «до» — это дольше обычного запроса,
@@ -290,32 +287,6 @@ internal static class Program
                 Console.WriteLine($"StopData: {stop.DataJson ?? "нет"}");
 
                 return start.Ok && stop.Ok ? 0 : 2;
-            }
-
-            if (flags.Contains("--session-input"))
-            {
-                // Сквозной опыт слоя ввода. Служба только что записала значения в ветку
-                // пользователя (--apply-hold), но этого мало: Windows держит старые настройки
-                // до входа в сеанс, пока кто-нибудь не применит их через SystemParametersInfo.
-                // Здесь работает ровно тот класс, которым пользуется окно программы: он
-                // доводит профиль до сеанса и читает обратно то, что сеанс отдаёт.
-                var session = new WindowsInputSession();
-                PointerSessionState? pointer = session.RefreshFromRegistry();
-                KeyboardSessionState? keyboard = session.RefreshKeyboardFromRegistry();
-
-                Console.WriteLine(pointer is null
-                    ? "СЕАНС: указатель — система не ответила"
-                    : $"СЕАНС: указатель — {pointer.DescribeRu()}");
-                Console.WriteLine(keyboard is null
-                    ? "СЕАНС: клавиатура — система не ответила"
-                    : $"СЕАНС: клавиатура — {keyboard.DescribeRu()}");
-
-                // Ожидание — рекомендованные значения двух твиков набора: ускорение 0, задержка повтора 0.
-                bool matches = pointer is { Acceleration: 0 } && keyboard is { Delay: 0 };
-                Console.WriteLine(matches
-                    ? "СЕАНС: настройки ввода в сеансе совпали с профилем"
-                    : "СЕАНС: значения в сеансе не совпали с профилем");
-                return matches ? 0 : 2;
             }
 
             if (flags.Contains("--apply-hold"))
