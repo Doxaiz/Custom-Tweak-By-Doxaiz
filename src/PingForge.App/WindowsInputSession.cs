@@ -11,7 +11,7 @@ namespace PingForge.App;
 /// Флаги SPIF_UPDATEINIFILE | SPIF_SENDCHANGE означают «запиши в профиль и разошли сообщение
 /// WM_SETTINGCHANGE»: без второго флага настройка ждёт следующего входа в сеанс.
 /// </summary>
-internal sealed class WindowsPointerSession : IPointerSessionRefresher
+internal sealed class WindowsInputSession : IPointerSessionRefresher, IKeyboardSessionRefresher
 {
     private const uint SpiGetMouse = 0x0003;
     private const uint SpiSetMouse = 0x0004;
@@ -23,6 +23,13 @@ internal sealed class WindowsPointerSession : IPointerSessionRefresher
     private const uint SpifBoth = SpifUpdateIniFile | SpifSendChange;
 
     private const string MouseKey = @"Control Panel\Mouse";
+
+    private const string KeyboardKey = @"Control Panel\Keyboard";
+
+    private const uint SpiGetKeyboardSpeed = 0x000A;
+    private const uint SpiSetKeyboardSpeed = 0x000B;
+    private const uint SpiGetKeyboardDelay = 0x0016;
+    private const uint SpiSetKeyboardDelay = 0x0017;
 
     /// <summary>Что сеанс отдаёт сейчас; null — система не ответила (или это не Windows).</summary>
     public PointerSessionState? Read()
@@ -79,6 +86,72 @@ internal sealed class WindowsPointerSession : IPointerSessionRefresher
         return Apply(threshold1, threshold2, acceleration, sensitivity) ? Read() : null;
     }
 
+    /// <summary>Что сеанс отдаёт по клавиатуре сейчас; null — система не ответила.</summary>
+    public KeyboardSessionState? ReadKeyboard()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        int delay = 0;
+        if (!GetIntValue(SpiGetKeyboardDelay, 0, ref delay, 0))
+        {
+            return null;
+        }
+
+        int speed = 0;
+        if (!GetIntValue(SpiGetKeyboardSpeed, 0, ref speed, 0))
+        {
+            return null;
+        }
+
+        return new KeyboardSessionState(delay, speed);
+    }
+
+    /// <summary>
+    /// Записать в сеанс задержку (0–3) и скорость повтора (0–31) из профиля пользователя.
+    /// Диапазоны клампятся: Windows молча подрезает значения сама, лучше сказать об этом кодом.
+    /// </summary>
+    public bool ApplyKeyboard(int delay, int speed)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        bool delayOk = SetIntValue(SpiSetKeyboardDelay, (uint)Math.Clamp(delay, 0, 3), 0, SpifBoth);
+        bool speedOk = SetIntValue(SpiSetKeyboardSpeed, (uint)Math.Clamp(speed, 0, 31), 0, SpifBoth);
+        return delayOk && speedOk;
+    }
+
+    /// <summary>Взять KeyboardDelay и KeyboardSpeed из ветки пользователя и применить в сеансе.</summary>
+    public KeyboardSessionState? RefreshKeyboardFromRegistry()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        (int delay, int speed) = ReadKeyboardProfile();
+        return ApplyKeyboard(delay, speed) ? ReadKeyboard() : null;
+    }
+
+    private static (int Delay, int Speed) ReadKeyboardProfile()
+    {
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(KeyboardKey, writable: false);
+            return (
+                Math.Clamp(ReadInt(key, "KeyboardDelay", 1), 0, 3),
+                Math.Clamp(ReadInt(key, "KeyboardSpeed", 31), 0, 31));
+        }
+        catch (Exception ex) when (ex is SystemException or UnauthorizedAccessException)
+        {
+            return (1, 31);
+        }
+    }
+
     private static (int Threshold1, int Threshold2, int Acceleration, int Sensitivity) ReadProfile()
     {
         try
@@ -111,6 +184,15 @@ internal sealed class WindowsPointerSession : IPointerSessionRefresher
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetMouseSpeed(uint action, uint param, ref int speed, uint winIni);
+
+    // Клавиатура: у GET значение приходит указателем, у SET — в uiParam.
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetIntValue(uint action, uint param, ref int value, uint winIni);
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetIntValue(uint action, uint value, uint param, uint winIni);
 
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

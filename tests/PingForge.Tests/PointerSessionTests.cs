@@ -28,6 +28,19 @@ public sealed class PointerSessionTests
         }
     }
 
+    private sealed class FakeKeyboardSession : IKeyboardSessionRefresher
+    {
+        public KeyboardSessionState? Answer { get; set; } = new(0, 31);
+
+        public int Calls { get; private set; }
+
+        public KeyboardSessionState? RefreshKeyboardFromRegistry()
+        {
+            Calls++;
+            return Answer;
+        }
+    }
+
     private static TweakRowViewModel Row(string code) =>
         new(
             code,
@@ -46,17 +59,27 @@ public sealed class PointerSessionTests
     private static async Task<(TweaksViewModel Tweaks, FakePointerSession Pointer)> ApplyAsync(
         string code, PointerSessionState? answer)
     {
-        var pointer = new FakePointerSession { Answer = answer };
+        (TweaksViewModel tweaks, FakePointerSession pointer, FakeKeyboardSession _) =
+            await ApplyBothAsync([code], answer, new KeyboardSessionState(0, 31));
+        return (tweaks, pointer);
+    }
+
+    private static async Task<(TweaksViewModel Tweaks, FakePointerSession Pointer, FakeKeyboardSession Keyboard)>
+        ApplyBothAsync(string[] codes, PointerSessionState? pointerAnswer, KeyboardSessionState? keyboardAnswer)
+    {
+        var pointer = new FakePointerSession { Answer = pointerAnswer };
+        var keyboard = new FakeKeyboardSession { Answer = keyboardAnswer };
         var tweaks = new TweaksViewModel(
             new EngineClient(new FakeEngineChannel()),
             new FakeDialogs(),
-            [Row(code)],
+            [.. codes.Select(Row)],
             [],
-            pointerSession: pointer);
+            pointerSession: pointer,
+            keyboardSession: keyboard);
 
         tweaks.SelectAll();
         await tweaks.ApplyCheckedAsync();
-        return (tweaks, pointer);
+        return (tweaks, pointer, keyboard);
     }
 
     [Fact]
@@ -111,5 +134,50 @@ public sealed class PointerSessionTests
         Assert.Equal(
             "ускорение включено (1), пороги 6/10, скорость 10 из 20",
             new PointerSessionState(6, 10, 1, 10).DescribeRu());
+    }
+
+    [Fact]
+    public async Task Клавиатурный_твик_тоже_подтягивается_в_сеанс()
+    {
+        (TweaksViewModel tweaks, FakePointerSession pointer, FakeKeyboardSession keyboard) =
+            await ApplyBothAsync(["KEYBOARD_REPEAT_DELAY_MIN"], new(0, 0, 0, 10), new(0, 31));
+
+        Assert.Equal(1, keyboard.Calls);
+        Assert.Equal(0, pointer.Calls);
+        Assert.Contains("Клавиатура в этом сеансе уже с новыми значениями", tweaks.StatusRu);
+        Assert.Contains("задержка повтора 0 из 3", tweaks.StatusRu);
+        Assert.DoesNotContain("Указатель", tweaks.StatusRu);
+    }
+
+    [Fact]
+    public async Task Если_клавиатуру_не_подхватили_строка_говорит_когда_заработает()
+    {
+        (TweaksViewModel tweaks, _, _) =
+            await ApplyBothAsync(["KEYBOARD_REPEAT_DELAY_MIN"], new(0, 0, 0, 10), null);
+
+        Assert.Contains("клавиатурные настройки не подхватил", tweaks.StatusRu);
+        Assert.Contains("после выхода из сеанса", tweaks.StatusRu);
+    }
+
+    [Fact]
+    public async Task Мышь_и_клавиатура_в_одном_наборе_называются_обе()
+    {
+        (TweaksViewModel tweaks, FakePointerSession pointer, FakeKeyboardSession keyboard) =
+            await ApplyBothAsync(["MOUSE_ACCEL_SPEED", "KEYBOARD_REPEAT_DELAY_MIN"], new(0, 0, 0, 10), new(0, 31));
+
+        Assert.Equal(1, pointer.Calls);
+        Assert.Equal(1, keyboard.Calls);
+        Assert.Contains("Указатель в этом сеансе уже с новыми значениями", tweaks.StatusRu);
+        Assert.Contains("Клавиатура в этом сеансе уже с новыми значениями", tweaks.StatusRu);
+        Assert.True(
+            tweaks.StatusRu.IndexOf("Указатель", StringComparison.Ordinal) <
+            tweaks.StatusRu.IndexOf("Клавиатура", StringComparison.Ordinal),
+            "мышь называется раньше клавиатуры — как и в каталоге");
+    }
+
+    [Fact]
+    public void Состояние_клавиатуры_описывается_словами()
+    {
+        Assert.Equal("задержка повтора 0 из 3, скорость повтора 31 из 31", new KeyboardSessionState(0, 31).DescribeRu());
     }
 }

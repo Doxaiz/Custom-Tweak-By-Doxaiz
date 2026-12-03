@@ -1029,15 +1029,20 @@ jobs:
             }
             if ($collect) { $out.Add($line) }
           }
-          # Длинный раздел в страницу релиза не влезает: режем по границе пункта, чтобы не обрывать
-          # фразу на середине, и даём ссылку на журнал целиком.
+          # Длинный раздел в страницу релиза не влезает. Берём КОНЕЦ раздела, а не начало:
+          # журнал растёт вниз, и в начале лежат самые старые пункты — человек же приходит смотреть,
+          # что изменилось в этом выпуске. Режем по границе пункта, чтобы не обрывать фразу.
           $limit = 45
           if ($out.Count -gt $limit) {
-            $cut = $out.Count
-            for ($i = $limit; $i -lt $out.Count; $i++) {
-              if ($out[$i].StartsWith('- ') -or $out[$i].StartsWith('###')) { $cut = $i; break }
+            $start = $out.Count - $limit
+            for ($i = $start; $i -lt $out.Count; $i++) {
+              if ($out[$i].StartsWith('- ') -or $out[$i].StartsWith('###')) { $start = $i; break }
             }
-            $out = $out.GetRange(0, $cut)
+            $tail = $out.GetRange($start, $out.Count - $start)
+            $out.Clear()
+            $out.Add('Ниже — последние пункты раздела, начиная с самого свежего края журнала.')
+            $out.Add('')
+            $out.AddRange($tail)
             $out.Add('')
             $out.Add("Полностью — в [CHANGELOG.md](${{ github.server_url }}/${{ github.repository }}/blob/main/CHANGELOG.md).")
           }
