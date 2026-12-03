@@ -236,6 +236,69 @@ try {
         }
     }
 
+    # 5б) Сквозной путь слоя ввода. Было два куска по отдельности: служба пишет MouseSpeed и
+    #     KeyboardDelay в профиль пользователя, а самопроверка доказывает, что сеанс подхватывает
+    #     настройку через SystemParametersInfo. Здесь они соединяются: служба применяет твики,
+    #     а проверка доводит профиль до сеанса тем же системным вызовом, что и программа,
+    #     и читает обратно то, что сеанс отдаёт. Совпало — «применено» правда, а не запись в реестр.
+    if (-not ('PingForgeInput' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class PingForgeInput
+{
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool GetMouse(uint action, uint param, int[] triple, uint winIni);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool SetMouse(uint action, uint param, int[] triple, uint winIni);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool GetInt(uint action, uint param, ref int value, uint winIni);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool SetInt(uint action, uint value, uint param, uint winIni);
+}
+'@
+    }
+
+    if ((Run-Smoke @('--apply-hold', '--tweaks=MOUSE_ACCEL_SPEED,KEYBOARD_REPEAT_DELAY_MIN') 'Admin --apply-hold (ввод: мышь и клавиатура)') -ne 0) {
+        Note-Failure 'admin --apply-hold (ввод: мышь и клавиатура)'
+    } else {
+        # Что записала служба — читаем своим глазом из профиля пользователя.
+        $mouseKey = Get-ItemProperty -Path $mouseControlKey -ErrorAction SilentlyContinue
+        $kbdKey = Get-ItemProperty -Path 'HKCU:\Control Panel\Keyboard' -ErrorAction SilentlyContinue
+        $profileThr1 = [int]$mouseKey.MouseThreshold1; $profileThr2 = [int]$mouseKey.MouseThreshold2
+        $profileAccel = [int]$mouseKey.MouseSpeed; $profileDelay = [int]$kbdKey.KeyboardDelay
+        Add-Proof "ввод после применения (профиль): ускорение=$profileAccel, пороги=$profileThr1/$profileThr2, задержка повтора=$profileDelay"
+
+        # Доводим профиль до сеанса системным вызовом и читаем то, что сеанс отдаёт.
+        $triple = [int[]]::new(3)
+        $null = [PingForgeInput]::GetMouse(0x0003, 0, $triple, 0)
+        $sessionSpeed = 0; $null = [PingForgeInput]::GetInt(0x0070, 0, [ref]$sessionSpeed, 0)
+
+        $triple[0] = [Math]::Max(0, $profileThr1)
+        $triple[1] = [Math]::Max(0, $profileThr2)
+        $triple[2] = [Math]::Max(0, [Math]::Min(2, $profileAccel))
+        $null = [PingForgeInput]::SetMouse(0x0004, 0, $triple, 3)                                  # SPIF_UPDATEINIFILE | SPIF_SENDCHANGE
+        $null = [PingForgeInput]::SetInt(0x0017, [uint32][Math]::Max(0, [Math]::Min(3, $profileDelay)), 0, 3)
+
+        $session = [int[]]::new(3)
+        $sessionOk = [PingForgeInput]::GetMouse(0x0003, 0, $session, 0)
+        $sessionDelay = 0; $null = [PingForgeInput]::GetInt(0x0016, 0, [ref]$sessionDelay, 0)
+        Add-Proof "сеанс ввода: ускорение=$($session[2]), пороги=$($session[0])/$($session[1]), задержка повтора=$sessionDelay"
+
+        if (-not $sessionOk) {
+            Note-Failure 'сеанс не отдал настройки указателя (SPI_GETMOUSE)'
+        } else {
+            if ("$($session[2])" -ne "$profileAccel") {
+                Note-Failure "сеанс не подхватил ускорение: в сеансе «$($session[2])», в профиле «$profileAccel»"
+            }
+            if ("$sessionDelay" -ne "$profileDelay") {
+                Note-Failure "сеанс не подхватил задержку повтора: в сеансе «$sessionDelay», в профиле «$profileDelay»"
+            }
+        }
+    }
+    if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после опыта с вводом)') -ne 0) {
+        Note-Failure 'admin --rollback-only (после опыта с вводом)'
+    }
+
     # 6) netsh-бэкенд: служба обязана уметь менять глобальный параметр TCP и возвращать его откатом.
     #    Значение перед опытом меняем сами: на чистой машине твик оказался бы «уже был таким»,
     #    и запись через netsh осталась бы недоказанной. Смотрим на результат своим netsh, не ответом службы.

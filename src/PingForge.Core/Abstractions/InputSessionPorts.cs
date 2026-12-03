@@ -1,4 +1,4 @@
-namespace PingForge.App.ViewModels;
+namespace PingForge.Core.Abstractions;
 
 /// <summary>
 /// Что сеанс Windows прямо сейчас применяет к указателю: ускорение, два порога и положение

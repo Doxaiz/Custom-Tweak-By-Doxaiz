@@ -6,6 +6,7 @@ using PingForge.App.ViewModels;
 using PingForge.Network.Windows;
 using PingForge.Probing.Access;
 using PingForge.Tweaks;
+using PingForge.Tweaks.Windows;
 
 namespace PingForge.App;
 

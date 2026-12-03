@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
-using PingForge.App.ViewModels;
+using PingForge.Core.Abstractions;
 
-namespace PingForge.App;
+namespace PingForge.Tweaks.Windows;
 
 /// <summary>
 /// Настройки указателя через SystemParametersInfo — тот же путь, которым пользуется панель
@@ -11,7 +11,7 @@ namespace PingForge.App;
 /// Флаги SPIF_UPDATEINIFILE | SPIF_SENDCHANGE означают «запиши в профиль и разошли сообщение
 /// WM_SETTINGCHANGE»: без второго флага настройка ждёт следующего входа в сеанс.
 /// </summary>
-internal sealed class WindowsInputSession : IPointerSessionRefresher, IKeyboardSessionRefresher
+public sealed class WindowsInputSession : IPointerSessionRefresher, IKeyboardSessionRefresher
 {
     private const uint SpiGetMouse = 0x0003;
     private const uint SpiSetMouse = 0x0004;

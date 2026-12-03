@@ -113,6 +113,20 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void C7_соединяет_запись_службы_с_сеансом_через_тот_же_класс_что_и_окно()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Сквозной путь слоя ввода: служба применила твики, проверка довела профиль до сеанса
+        // тем же системным вызовом, что и программа, и прочитала, что сеанс отдаёт.
+        Assert.Contains("KEYBOARD_REPEAT_DELAY_MIN", script, StringComparison.Ordinal);
+        Assert.Contains("PingForgeInput", script, StringComparison.Ordinal);      // системный вызов, как в программе
+        Assert.Contains("0x0003", script, StringComparison.Ordinal);              // SPI_GETMOUSE
+        Assert.Contains("0x0016", script, StringComparison.Ordinal);              // SPI_GETKEYBOARDDELAY
+        Assert.Contains("сеанс ввода:", script, StringComparison.Ordinal);        // строка доказательства
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");
