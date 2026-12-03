@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using PingForge.Core.Abstractions;
 using PingForge.Core.Models;
 using PingForge.Service.Protocol;
 

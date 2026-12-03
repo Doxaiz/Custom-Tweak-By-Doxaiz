@@ -13,6 +13,9 @@
          надо не «какой-то» клиент, а ровно тот, которым пользуется интерфейс. -->
     <ProjectReference Include="..\..\src\PingForge.App.ViewModels\PingForge.App.ViewModels.csproj" />
     <ProjectReference Include="..\..\src\PingForge.Service\PingForge.Service.csproj" />
+    <!-- Окно ввода: тем же классом, что и программа, смоук доводит настройки до сеанса.
+         Иначе «служба записала → сеанс подхватил» оставалось бы непроверенным звеном. -->
+    <ProjectReference Include="..\..\src\PingForge.Tweaks.Windows\PingForge.Tweaks.Windows.csproj" />
   </ItemGroup>
 
 </Project>

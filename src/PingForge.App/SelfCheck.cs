@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using PingForge.App.ViewModels;
+using PingForge.Tweaks.Windows;
 using PingForge.App.Views;
 using System.Net;
 using System.Net.NetworkInformation;

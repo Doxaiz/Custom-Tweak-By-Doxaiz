@@ -236,6 +236,25 @@ try {
         }
     }
 
+    # 5б) Сквозной путь слоя ввода. До этого было два куска по отдельности: служба пишет
+    #     MouseSpeed и KeyboardDelay в профиль пользователя, а самопроверка доказывает, что сеанс
+    #     подхватывает настройку через SystemParametersInfo. Здесь они соединяются: служба применяет
+    #     твики, а тот же класс, которым пользуется окно, доводит значения до сеанса и печатает,
+    #     что сеанс отдаёт. Совпало — значит «настройка применена» правда, а не только запись в реестр.
+    if ((Run-Smoke @('--apply-hold', '--tweaks=MOUSE_ACCEL_SPEED,KEYBOARD_REPEAT_DELAY_MIN') 'Admin --apply-hold (ввод: мышь и клавиатура)') -ne 0) {
+        Note-Failure 'admin --apply-hold (ввод: мышь и клавиатура)'
+    } else {
+        $session = Run-SmokeCapture @('--session-input') 'Admin --session-input (сеанс подхватил ввод)'
+        $sessionLines = @(($session.Output -split "`n") | Where-Object { $_ -match 'СЕАНС' } | ForEach-Object { $_.Trim() })
+        if ($sessionLines.Count -gt 0) { Add-Proof "сеанс ввода: $($sessionLines -join ' | ')" }
+        if ($session.Code -ne 0) {
+            Note-Failure "сеанс не подхватил настройки ввода (exit $($session.Code)): $($sessionLines -join ' | ')"
+        }
+    }
+    if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после опыта с вводом)') -ne 0) {
+        Note-Failure 'admin --rollback-only (после опыта с вводом)'
+    }
+
     # 6) netsh-бэкенд: служба обязана уметь менять глобальный параметр TCP и возвращать его откатом.
     #    Значение перед опытом меняем сами: на чистой машине твик оказался бы «уже был таким»,
     #    и запись через netsh осталась бы недоказанной. Смотрим на результат своим netsh, не ответом службы.
