@@ -684,7 +684,7 @@ public static class PingForgeInput
         Add-Proof "Пинг: до опыта получено $($pingBefore.Count) откликов ($probeName) на $pingTarget — для честного сравнения мало, опыт пропущен."
     } else {
         $beforeMedian = Get-MedianValue $pingBefore
-        Add-Proof "Пинг до твиков: медиана $beforeMedian мс по $($pingBefore.Count) откликам ($probeName) на $pingTarget."
+        Add-Proof "Пинг до твиков: медиана $([Math]::Round($beforeMedian, 2)) мс по $($pingBefore.Count) откликам ($probeName) на $pingTarget."
 
         if ((Run-Smoke @('--apply-hold', '--tweaks=TCP_NO_DELAY,MMCSS_NETWORK_THROTTLING,TCP_AUTOTUNING_NORMAL') 'Admin --apply-hold (низкий пинг)') -ne 0) {
             Note-Failure 'admin --apply-hold (низкий пинг)'
@@ -696,9 +696,11 @@ public static class PingForgeInput
             } else {
                 $afterMedian = Get-MedianValue $pingAfter
                 $ci = Get-MedianDifferenceCi $pingBefore $pingAfter
-                $low = [Math]::Round($ci[0], 1)
-                $high = [Math]::Round($ci[1], 1)
-                Add-Proof "Пинг после твиков: медиана $afterMedian мс по $($pingAfter.Count) откликам ($probeName); разница медиан (после − до) = $([Math]::Round($afterMedian - $beforeMedian, 1)) мс, 95 % ДИ: от $low до $high мс."
+                # Два знака после запятой: при одном «от 0,1 до 0,1 мс» выглядит как ошибка,
+                # хотя это настоящий узкий интервал вокруг +0,08 мс.
+                $low = [Math]::Round($ci[0], 2)
+                $high = [Math]::Round($ci[1], 2)
+                Add-Proof "Пинг после твиков: медиана $([Math]::Round($afterMedian, 2)) мс по $($pingAfter.Count) откликам ($probeName); разница медиан (после − до) = $([Math]::Round($afterMedian - $beforeMedian, 2)) мс, 95 % ДИ: от $low до $high мс."
 
                 if ($ci[0] -gt 0.5) {
                     Add-Proof "Вывод по пингу: выигрыш значим — даже нижняя граница интервала больше половины миллисекунды, это не шум."
