@@ -79,6 +79,22 @@ public partial class App : Application
             return;
         }
 
+        // Диагностический режим для живой проверки (C7): отчёт о падении пишется тем же кодом,
+        // которым его пишет настоящая ошибка, — CrashGuard.Report в тихом режиме. Исключение
+        // синтетическое, а всё остальное настоящее: журнал, папка ProgramData\PingForge\crash,
+        // формат файла. Нужно, чтобы обещание «отчёт лежит на диске» было проверено на живой Windows,
+        // а не только самопроверкой.
+        if (HasArgument(e.Args, "--crash-report"))
+        {
+            StartupLog.EnableConsoleOutput();
+            CrashGuard.Silent = true;
+            CrashGuard.Report(
+                "Проверка отчёта о падении (C7)",
+                new InvalidOperationException("C7: проверочное исключение — отчёт должен появиться на диске"));
+            Environment.Exit(0);
+            return;
+        }
+
         SelfCheckMode = HasArgument(e.Args, "--self-check");
         QuietMode = HasArgument(e.Args, "--quiet");
         CrashGuard.Silent = SelfCheckMode || QuietMode;

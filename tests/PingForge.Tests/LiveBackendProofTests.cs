@@ -151,6 +151,22 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void Отчёт_о_падении_пишется_настоящим_обработчиком_и_проверяется_живьём()
+    {
+        string app = Read("checked-App.xaml.cs");
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Диагностический режим не заводит свой писатель: он зовёт тот же CrashGuard.Report,
+        // что и настоящая ошибка. Иначе «отчёт появился» ничего не доказывало бы.
+        Assert.Contains("--crash-report", app, StringComparison.Ordinal);
+        Assert.Contains("CrashGuard.Report(", app, StringComparison.Ordinal);
+
+        // И живая проверка обязана убедиться, что в файле есть текст проверочного исключения.
+        Assert.Contains("C7: проверочное исключение", script, StringComparison.Ordinal);
+        Assert.Contains("Отчёт о падении", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");

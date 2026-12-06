@@ -566,6 +566,37 @@ public static class PingForgeInput
         }
     }
 
+    # 10) Отчёт о падении. Обещание «отчёт лежит в ProgramData\PingForge\crash» до сих пор проверялось
+    #     самопроверкой. Здесь оно проверяется на установленной программе: она запускается в
+    #     диагностическом режиме и пишет отчёт тем же кодом, что и настоящая ошибка, — отличается
+    #     только исключение, оно синтетическое.
+    $crashDir = Join-Path $env:ProgramData 'PingForge\crash'
+    $appExe = Join-Path $installDir 'CustomTweakByDoxaiz.exe'
+    if (-not (Test-Path $appExe)) {
+        Note-Failure "программа не найдена для опыта с отчётом о падении: $appExe"
+    } else {
+        $crashBefore = @(Get-ChildItem $crashDir -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        $appRun = Start-Process $appExe -ArgumentList '--crash-report' -Wait -PassThru
+        Write-Host "-- программа --crash-report exit: $($appRun.ExitCode)"
+        Start-Sleep -Seconds 1
+
+        $crashFiles = @(Get-ChildItem $crashDir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+        $fresh = $crashFiles | Where-Object { $crashBefore -notcontains $_.Name } | Select-Object -First 1
+        if (-not $fresh) {
+            Note-Failure "после опыта в $crashDir не появилось нового отчёта"
+            Add-Proof "Отчёт о падении: нового файла в $crashDir не появилось."
+        } else {
+            $head = (Get-Content $fresh.FullName -TotalCount 3 -ErrorAction SilentlyContinue) -join ' / '
+            $hasMarker = Select-String -Path $fresh.FullName -SimpleMatch 'C7: проверочное исключение' -Quiet
+            Add-Proof "Отчёт о падении: появился файл $($fresh.Name) ($($fresh.Length) байт) в $crashDir; первая строка «$head»."
+            if (-not $hasMarker) {
+                Note-Failure "в отчёте $($fresh.Name) нет текста проверочного исключения — файл не тот"
+            } else {
+                Add-Proof 'Отчёт о падении: в файле есть текст исключения, значит писал его настоящий обработчик, а не заглушка.'
+            }
+        }
+    }
+
 }
 catch {
     Ann 'error' "catch at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.GetType().Name): $($_.Exception.Message)"
