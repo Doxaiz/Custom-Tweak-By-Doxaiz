@@ -174,6 +174,8 @@ public sealed class LiveBackendProofTests
         // «Реально понижает пинг» проверяется измерением, а не обещанием: свои замеры до и после,
         // бутстрэп-интервал разницы медиан, порог значимости в половину миллисекунды.
         Assert.Contains("Get-RttSamples", script, StringComparison.Ordinal);
+        // ICMP на сборочных машинах часто закрыт — запасной замер TCP-рукопожатием обязателен.
+        Assert.Contains("Get-TcpRttSamples", script, StringComparison.Ordinal);
         Assert.Contains("Get-MedianDifferenceCi", script, StringComparison.Ordinal);
         Assert.Contains("в пределах шума", script, StringComparison.Ordinal);
         Assert.Contains("--tweaks=TCP_NO_DELAY,MMCSS_NETWORK_THROTTLING,TCP_AUTOTUNING_NORMAL", script, StringComparison.Ordinal);

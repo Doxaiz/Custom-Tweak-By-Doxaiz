@@ -136,6 +136,32 @@ function Get-RttSamples([string]$target, [int]$count) {
     return $samples
 }
 
+# ICMP на сборочных машинах часто закрыт. Программа в этом случае меряет TCP-рукопожатием —
+# проверка делает то же самое, иначе «пинг не измерить» превращалось бы в отказ от проверки.
+function Get-TcpRttSamples([string]$address, [int]$port, [int]$count) {
+    $samples = @()
+    for ($i = 0; $i -lt $count; $i++) {
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $client = $null
+        try {
+            $client = [System.Net.Sockets.TcpClient]::new()
+            $connect = $client.ConnectAsync($address, $port)
+            if ($connect.Wait(1500) -and $client.Connected) {
+                $watch.Stop()
+                $samples += [double]$watch.Elapsed.TotalMilliseconds
+            } else {
+                $watch.Stop()
+            }
+        } catch {
+            $watch.Stop()
+        } finally {
+            if ($client) { $client.Dispose() }
+        }
+        Start-Sleep -Milliseconds 120
+    }
+    return $samples
+}
+
 function Get-MedianValue([double[]]$values) {
     if (-not $values -or $values.Count -eq 0) { return $null }
     $sorted = @($values | Sort-Object)
@@ -646,17 +672,24 @@ public static class PingForgeInput
     #     по 95 % доверительному интервалу разницы медиан: выигрыш меньше половины миллисекунды
     #     считается шумом, и в отчёте так и написано.
     $pingTarget = '1.1.1.1'
+    $probeName = 'ICMP'
     $pingBefore = @(Get-RttSamples $pingTarget 15)
     if ($pingBefore.Count -lt 8) {
-        Add-Proof "Пинг: до опыта получено $($pingBefore.Count) откликов ICMP на $pingTarget — для честного сравнения мало, опыт пропущен."
+        # ICMP закрыт — переходим на TCP-рукопожатие, как это делает сама программа.
+        $probeName = 'TCP-рукопожатие'
+        $pingBefore = @(Get-TcpRttSamples $pingTarget 443 15)
+        Add-Proof "Пинг: ICMP на $pingTarget закрыт ($($pingBefore.Count) откликов не хватило) — меряю TCP-рукопожатием, как это делает программа."
+    }
+    if ($pingBefore.Count -lt 8) {
+        Add-Proof "Пинг: до опыта получено $($pingBefore.Count) откликов ($probeName) на $pingTarget — для честного сравнения мало, опыт пропущен."
     } else {
         $beforeMedian = Get-MedianValue $pingBefore
-        Add-Proof "Пинг до твиков: медиана $beforeMedian мс по $($pingBefore.Count) откликам ICMP на $pingTarget."
+        Add-Proof "Пинг до твиков: медиана $beforeMedian мс по $($pingBefore.Count) откликам ($probeName) на $pingTarget."
 
         if ((Run-Smoke @('--apply-hold', '--tweaks=TCP_NO_DELAY,MMCSS_NETWORK_THROTTLING,TCP_AUTOTUNING_NORMAL') 'Admin --apply-hold (низкий пинг)') -ne 0) {
             Note-Failure 'admin --apply-hold (низкий пинг)'
         } else {
-            $pingAfter = @(Get-RttSamples $pingTarget 15)
+            $pingAfter = if ($probeName -eq 'ICMP') { @(Get-RttSamples $pingTarget 15) } else { @(Get-TcpRttSamples $pingTarget 443 15) }
             if ($pingAfter.Count -lt 8) {
                 Add-Proof "Пинг: после твиков получено $($pingAfter.Count) откликов — сравнение невозможно, опыт не засчитан."
                 Note-Failure 'после применения набора слишком мало откликов ICMP для сравнения'
@@ -665,7 +698,7 @@ public static class PingForgeInput
                 $ci = Get-MedianDifferenceCi $pingBefore $pingAfter
                 $low = [Math]::Round($ci[0], 1)
                 $high = [Math]::Round($ci[1], 1)
-                Add-Proof "Пинг после твиков: медиана $afterMedian мс по $($pingAfter.Count) откликам; разница медиан (после − до) = $([Math]::Round($afterMedian - $beforeMedian, 1)) мс, 95 % ДИ: от $low до $high мс."
+                Add-Proof "Пинг после твиков: медиана $afterMedian мс по $($pingAfter.Count) откликам ($probeName); разница медиан (после − до) = $([Math]::Round($afterMedian - $beforeMedian, 1)) мс, 95 % ДИ: от $low до $high мс."
 
                 if ($ci[0] -gt 0.5) {
                     Add-Proof "Вывод по пингу: выигрыш значим — даже нижняя граница интервала больше половины миллисекунды, это не шум."
