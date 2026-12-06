@@ -167,6 +167,19 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void C7_измеряет_пинг_до_и_после_и_судит_по_доверительному_интервалу()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // «Реально понижает пинг» проверяется измерением, а не обещанием: свои замеры до и после,
+        // бутстрэп-интервал разницы медиан, порог значимости в половину миллисекунды.
+        Assert.Contains("Get-RttSamples", script, StringComparison.Ordinal);
+        Assert.Contains("Get-MedianDifferenceCi", script, StringComparison.Ordinal);
+        Assert.Contains("в пределах шума", script, StringComparison.Ordinal);
+        Assert.Contains("--tweaks=TCP_NO_DELAY,MMCSS_NETWORK_THROTTLING,TCP_AUTOTUNING_NORMAL", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");
