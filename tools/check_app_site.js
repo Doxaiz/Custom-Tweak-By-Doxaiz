@@ -306,6 +306,14 @@ check(`плитки маршрута считаются по справочни�
     tileValue(3) === String(freePaths),
   routeTiles.map((t) => text(t.querySelector('b'))).join('/'));
 
+// Оформление, которое легко потерять при правках: перенос заголовков, отступ якоря,
+// видимое кольцо фокуса и печатная версия — без них страница читается хуже, а с клавиатуры ездить нельзя.
+const styleText = [...d.querySelectorAll('style')].map((el) => el.textContent).join('\n');
+check('заголовки переносятся по-человечески (text-wrap: balance)', /h1,\s*h2,\s*h3[^{]*\{[^}]*text-wrap:\s*balance/.test(styleText));
+check('якорь не прячется под липкой полосой (scroll-margin-top)', /scroll-margin-top:\s*\d+px/.test(styleText));
+check('с клавиатуры видно, где фокус (focus-visible на ссылках и метках)', /a:focus-visible/.test(styleText) && /nav label:focus-within/.test(styleText));
+check('есть печатная версия без меню', /@media print\s*\{/.test(styleText));
+
 const journal = d.getElementById('page-journal');
 check('в журнале есть большая кнопка возврата всех изменений',
   /Вернуть всё как было \(6\)/.test(text(journal)));
