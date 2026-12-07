@@ -123,6 +123,23 @@ jobs:
         run: python tools/render_examples.py docs/catalog.json docs/ПРИМЕРЫ.md
         shell: pwsh
 
+      # Примеры выбора маршрута: двенадцать сценариев, на которых видно, почему программа идёт
+      # прямым путём или через релей. Числа считает независимая реализация формулы на Python,
+      # а настоящий C# проверяется теми же сценариями в тестах.
+      - name: Маршруты — пересчитать и перерисовать
+        run: |
+          python tools/route_oracle.py --check docs/route-scenarios.json
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error title=маршруты::независимый расчёт разошёлся с ожиданиями"
+            exit 1
+          }
+          python tools/render_route_examples.py docs/route-scenarios.json docs/ПРИМЕРЫ-МАРШРУТОВ.md
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error title=маршруты::примеры маршрутов не собрались"
+            exit 1
+          }
+        shell: pwsh
+
       # Проверки разнесены по шагам, а упавшие проверки пишутся ещё и аннотацией: по имени шага
       # сразу видно, что сломалось (макет или витрина), а текст «✗ …» остаётся в аннотациях даже
       # когда журнал прогона недоступен.
