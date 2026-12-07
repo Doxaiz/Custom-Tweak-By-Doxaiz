@@ -21,18 +21,35 @@ namespace PingForge.Tests;
 /// </summary>
 public sealed class ExamplesAndVerificationTests
 {
+    /// <summary>
+    /// Корень репозитория. Искать по Directory.Build.props нельзя: в этом прогоне сборка
+    /// кладётся в D:\a\_temp\art (--artifacts-path), то есть вне репозитория. Поэтому ищем
+    /// по двум файлам, которые есть только в репозитории и только вместе: документ с примерами
+    /// и матрица проверок.
+    /// </summary>
     private static string RepoRoot()
     {
-        string dir = AppContext.BaseDirectory;
-        while (!string.IsNullOrEmpty(dir) && !File.Exists(Path.Combine(dir, "Directory.Build.props")))
+        var starts = new[]
         {
-            string? parent = Path.GetDirectoryName(dir);
-            if (string.IsNullOrEmpty(parent) || parent == dir) break;
-            dir = parent;
+            AppContext.BaseDirectory,
+            Environment.GetEnvironmentVariable("GITHUB_WORKSPACE"),
+            Directory.GetCurrentDirectory(),
+        };
+        foreach (string? start in starts)
+        {
+            if (string.IsNullOrEmpty(start) || !Directory.Exists(start)) continue;
+            for (string? dir = start; !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+            {
+                if (File.Exists(Path.Combine(dir, "docs", "ПРИМЕРЫ.md")) &&
+                    File.Exists(Path.Combine(dir, "tools", "verify_all.py")))
+                {
+                    return dir;
+                }
+                if (Path.GetPathRoot(dir) == dir) break;
+            }
         }
-        Assert.True(File.Exists(Path.Combine(dir, "Directory.Build.props")),
-            $"не нашёл корень репозитория, начав с {AppContext.BaseDirectory}");
-        return dir;
+        throw new Xunit.Sdk.XunitException(
+            $"не нашёл корень репозитория ни от {AppContext.BaseDirectory}, ни от GITHUB_WORKSPACE, ни от {Directory.GetCurrentDirectory()}");
     }
 
     private static (string Examples, JsonElement Catalog) Load()
