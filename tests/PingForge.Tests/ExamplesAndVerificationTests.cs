@@ -1,0 +1,163 @@
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace PingForge.Tests;
+
+/// <summary>
+/// Примеры и разные способы проверки.
+///
+/// Повод: у проекта уже были проверки (витрина, макет, каталог), но все они жили в одном стиле
+/// и с общим кодом. Если ошибка сидит в самих проверках, они подтвердят её и ничего не заметят.
+/// Поэтому появились: документ с примерами на каждый твик (docs/ПРИМЕРЫ.md), его отдельная
+/// проверка (tools/check_examples.js), независимая матрица методов (tools/verify_all.py) и режим
+/// «проверка проверок» (--selftest), который подкладывает испорченный файл и требует, чтобы метод
+/// покраснел.
+///
+/// Эти тесты держат три вещи: примеры покрывают весь каталог, обе реализации сверки остаются
+/// независимыми, а режим самопроверки не исчезает.
+/// </summary>
+public sealed class ExamplesAndVerificationTests
+{
+    /// <summary>
+    /// Корень репозитория. Искать по Directory.Build.props нельзя: в этом прогоне сборка
+    /// кладётся в D:\a\_temp\art (--artifacts-path), то есть вне репозитория. Поэтому ищем
+    /// по двум файлам, которые есть только в репозитории и только вместе: документ с примерами
+    /// и матрица проверок.
+    /// </summary>
+    private static string RepoRoot()
+    {
+        var starts = new[]
+        {
+            AppContext.BaseDirectory,
+            Environment.GetEnvironmentVariable("GITHUB_WORKSPACE"),
+            Directory.GetCurrentDirectory(),
+        };
+        foreach (string? start in starts)
+        {
+            if (string.IsNullOrEmpty(start) || !Directory.Exists(start)) continue;
+            for (string? dir = start; !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+            {
+                if (File.Exists(Path.Combine(dir, "docs", "ПРИМЕРЫ.md")) &&
+                    File.Exists(Path.Combine(dir, "tools", "verify_all.py")))
+                {
+                    return dir;
+                }
+                if (Path.GetPathRoot(dir) == dir) break;
+            }
+        }
+        throw new Xunit.Sdk.XunitException(
+            $"не нашёл корень репозитория ни от {AppContext.BaseDirectory}, ни от GITHUB_WORKSPACE, ни от {Directory.GetCurrentDirectory()}");
+    }
+
+    private static (string Examples, JsonElement Catalog) Load()
+    {
+        string root = RepoRoot();
+        string examples = Path.Combine(root, "docs", "ПРИМЕРЫ.md");
+        string catalog = Path.Combine(root, "docs", "catalog.json");
+        Assert.True(File.Exists(examples), $"нет документа с примерами: {examples}");
+        Assert.True(File.Exists(catalog), $"нет каталога: {catalog}");
+        using var doc = JsonDocument.Parse(File.ReadAllText(catalog));
+        return (File.ReadAllText(examples), doc.RootElement.Clone());
+    }
+
+    [Fact]
+    public void Примеры_покрывают_весь_каталог_и_называют_своё_число()
+    {
+        var (examples, catalog) = Load();
+        var codes = catalog.GetProperty("tweaks").EnumerateArray()
+            .Select(t => t.GetProperty("code").GetString()!)
+            .ToList();
+        int tweaks = catalog.GetProperty("tweakCount").GetInt32();
+        int presets = catalog.GetProperty("presets").GetArrayLength();
+
+        Assert.Equal(tweaks, codes.Count);
+        Assert.Equal(tweaks, codes.Distinct().Count());
+
+        var missing = codes.Where(code => !examples.Contains($"`{code}`", StringComparison.Ordinal)).ToList();
+        Assert.True(missing.Count == 0, $"нет примера для: {string.Join(", ", missing.Take(5))}");
+
+        // Нумерация разделов идёт подряд: на пример ссылаются номером в переписке и в отчётах.
+        var numbers = Regex.Matches(examples, @"^### Пример (\d+)\.", RegexOptions.Multiline)
+            .Select(m => int.Parse(m.Groups[1].Value))
+            .ToList();
+        Assert.True(numbers.Count > tweaks + presets,
+            $"разделов {numbers.Count}, а твиков и пресетов вместе {tweaks + presets}");
+        Assert.Equal(Enumerable.Range(1, numbers.Count), numbers);
+    }
+
+    [Fact]
+    public void Сверка_примеров_читает_каталог_и_исходник_проверки()
+    {
+        string root = RepoRoot();
+        string checker = File.ReadAllText(Path.Combine(root, "tools", "check_examples.js"));
+        string renderer = File.ReadAllText(Path.Combine(root, "tools", "render_examples.py"));
+
+        // Проверка обязана брать значения из каталога, а не из собственных констант.
+        Assert.Contains("catalog.json", checker, StringComparison.Ordinal);
+        Assert.Contains("recommendedRawValue", checker, StringComparison.Ordinal);
+        Assert.Contains("resourceLocator", checker, StringComparison.Ordinal);
+
+        // Числа замеров сверяются с кодом самой проверки — иначе пример живёт отдельной жизнью.
+        Assert.Contains("c7-live-checks.ps1", checker, StringComparison.Ordinal);
+        Assert.Contains("0.975", checker, StringComparison.Ordinal);
+
+        // Документ собирается из каталога, а не пишется руками.
+        Assert.Contains("catalog.json", renderer, StringComparison.Ordinal);
+        Assert.Contains("recommendedRawValue", renderer, StringComparison.Ordinal);
+    }
+
+    /// <summary>Строки-записи внутри блока вида <c>NAME = [ … ]</c>: по одной записи на строку.</summary>
+    private static System.Collections.Generic.List<string> EntriesAfter(string text, string block)
+    {
+        int at = text.IndexOf(block, StringComparison.Ordinal);
+        Assert.True(at > 0, $"в матрице нет блока «{block}»");
+        var entries = new System.Collections.Generic.List<string>();
+        foreach (string raw in text.Substring(at + block.Length).Split('\n'))
+        {
+            string line = raw.TrimStart();
+            if (line.StartsWith("]", StringComparison.Ordinal)) break;
+            if (line.StartsWith("(\"", StringComparison.Ordinal)) entries.Add(line.Trim());
+        }
+        return entries;
+    }
+
+    [Fact]
+    public void Матрица_разных_способов_проверки_не_схлопнулась()
+    {
+        string root = RepoRoot();
+        string matrix = File.ReadAllText(Path.Combine(root, "tools", "verify_all.py"));
+
+        var methods = EntriesAfter(matrix, "METHODS = [")
+            .Select(entry => Regex.Match(entry, @"M(\d)").Groups[1].Value)
+            .ToList();
+        Assert.True(methods.Count >= 8, $"способов в матрице {methods.Count}, ожидалось не меньше 8");
+        Assert.Equal(methods.Count, methods.Distinct().Count());
+
+        // Вторая реализация не зовёт первую и не поднимает node: иначе это не вторая проверка,
+        // а тот же код, и общая ошибка пройдёт дважды.
+        Assert.DoesNotContain("node", matrix, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("свой разбор", matrix, StringComparison.Ordinal);
+
+        // Каждый способ обязан что-то доказывать словами, а не просто числиться.
+        Assert.Contains("Доказывает", matrix, StringComparison.Ordinal);
+        Assert.Contains("--tests", matrix, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Проверки_умеют_падать_на_подделке()
+    {
+        string root = RepoRoot();
+        string matrix = File.ReadAllText(Path.Combine(root, "tools", "verify_all.py"));
+
+        Assert.Contains("--selftest", matrix, StringComparison.Ordinal);
+        Assert.Contains("НЕ ПОЙМАЛА", matrix, StringComparison.Ordinal);
+
+        // Проверка проверок должна ломать не меньше пяти разных вещей: каталог, примеры,
+        // заглушку, ссылку и карточку витрины.
+        int cases = EntriesAfter(matrix, "    cases = [").Count;
+        Assert.True(cases >= 5, $"подделок в самопроверке {cases}, ожидалось не меньше 5");
+    }
+}

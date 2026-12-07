@@ -117,6 +117,12 @@ jobs:
           python tools/render_app_site.py docs/catalog.json docs/custom-tweak-by-doxaiz.html
         shell: pwsh
 
+      # Примеры — тот же каталог, но в виде «было → станет» на каждый твик: по ним человек
+      # понимает, что именно изменится, и по ним же проверяется, что слово не расходится с делом.
+      - name: Примеры — перерисовать
+        run: python tools/render_examples.py docs/catalog.json docs/ПРИМЕРЫ.md
+        shell: pwsh
+
       # Проверки разнесены по шагам, а упавшие проверки пишутся ещё и аннотацией: по имени шага
       # сразу видно, что сломалось (макет или витрина), а текст «✗ …» остаётся в аннотациях даже
       # когда журнал прогона недоступен.
@@ -143,6 +149,38 @@ jobs:
           node tools/check_app_site.js docs/custom-tweak-by-doxaiz.html 2>&1 | Tee-Object -Variable output
           if ($LASTEXITCODE -ne 0) {
             $output | Where-Object { $_ -match '✗|проблем' } | ForEach-Object { Write-Host "::error title=витрина::$_" }
+            exit 1
+          }
+        shell: pwsh
+
+      - name: Примеры — проверки
+        run: |
+          node tools/check_examples.js docs/ПРИМЕРЫ.md 2>&1 | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) {
+            $output | Where-Object { $_ -match '✗|проблем' } | ForEach-Object { Write-Host "::error title=примеры::$_" }
+            exit 1
+          }
+        shell: pwsh
+
+      # Разные способы проверки: те же факты доказываются методами, у которых нет общего кода
+      # с check_*.js. Если обе реализации ошибутся одинаково — это уже не проверка, поэтому
+      # здесь же идёт самопроверка: подкладываем испорченный файл и требуем, чтобы метод покраснел.
+      - name: Разные способы проверки
+        run: |
+          $tests = 0
+          $trx = Get-ChildItem test-results -Filter *.trx -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($trx) {
+            [xml]$doc = Get-Content $trx.FullName -Raw
+            $tests = [int]$doc.TestRun.ResultSummary.Counters.total
+          }
+          python tools/verify_all.py --tests $tests 2>&1 | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) {
+            $output | Where-Object { $_ -match 'ПРОВАЛ' } | ForEach-Object { Write-Host "::error title=проверка::$_" }
+            exit 1
+          }
+          python tools/verify_all.py --selftest 2>&1 | Tee-Object -Variable selfcheck
+          if ($LASTEXITCODE -ne 0) {
+            $selfcheck | Where-Object { $_ -match 'НЕ ПОЙМАЛА|не по делу|поймано' } | ForEach-Object { Write-Host "::error title=самопроверка::$_" }
             exit 1
           }
         shell: pwsh
