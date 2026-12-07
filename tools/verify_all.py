@@ -19,6 +19,7 @@
       и свой путь; придуманных карточек нет.
   M8  Число автотестов на страницах совпадает с фактическим (если оно передано).
   M9  Перерисовка документа с примерами: он тоже продукт генератора, а не рукопись.
+  M10 Примеры маршрутов: независимый расчёт, документ и перерисовка совпадают.
 
   --selftest    Проверка самих проверок: во временную копию подкладывается заведомо
                 испорченный файл (повторяющийся код, чужое значение, битая ссылка,
@@ -72,9 +73,9 @@ def catalog() -> dict:
     return json.loads(read(CATALOG))
 
 
-def render(script: str, out: Path, extra: list[str]) -> Path:
+def render(script: str, out: Path, extra: list[str], source: Path | None = None) -> Path:
     """Перерисовать страницу во временную папку. Ошибка скрипта — это провал метода."""
-    cmd = [sys.executable, str(TOOLS / script), str(CATALOG), str(out)] + extra
+    cmd = [sys.executable, str(TOOLS / script), str(source or CATALOG), str(out)] + extra
     done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode != 0:
         raise Fail(f"{script} завершился с кодом {done.returncode}: {(done.stderr or done.stdout)[-300:]}")
@@ -330,6 +331,52 @@ def m9_examples_redraw(tmp: Path, tests: int) -> str:
     return "примеры совпали с перерисовкой"
 
 
+# ── M10: примеры маршрутов ────────────────────────────────────────────────────────────────
+def m10_route_examples(tmp: Path, tests: int) -> str:
+    """Маршрут выбирает код на C#; здесь тот же выбор считается заново на Python, и документ
+    обязан совпасть с этим расчётом. Плюс перерисовка: документ — продукт генератора."""
+    sys.path.insert(0, str(TOOLS))
+    import route_oracle  # noqa: PLC0415 — импорт внутри: матрица работает и без маршрутов
+
+    scenarios_path = DOCS / "route-scenarios.json"
+    doc_path = DOCS / "ПРИМЕРЫ-МАРШРУТОВ.md"
+    if not scenarios_path.exists() or not doc_path.exists():
+        raise Fail("нет docs/route-scenarios.json или docs/ПРИМЕРЫ-МАРШРУТОВ.md")
+
+    document = json.loads(read(scenarios_path))
+    results = route_oracle.solve(document)
+    doc = read(doc_path)
+
+    def shown(value: float) -> set[str]:
+        return {f"{value:.2f}", f"{value:.2f}".rstrip("0").rstrip("."), str(round(value, 2))}
+
+    # Разборы идут разделами «### Пример N. <название>»; сводная таблица сверху в проверку не входит,
+    # иначе балл из чужого разбора мог бы «подтвердить» неверный.
+    parts = re.split(r"^### Пример \d+\. ", doc, flags=re.MULTILINE)[1:]
+    sections = {part.split("\n", 1)[0].strip(): part for part in parts}
+
+    problems = []
+    for scenario, result in zip(document["scenarios"], results):
+        title = scenario["titleRu"]
+        if title not in sections:
+            problems.append(f"{scenario['id']}: разбора нет в документе")
+            continue
+        section = sections[title]
+
+        chosen = result["selectedPathId"] or "нет маршрута"
+        if chosen not in section:
+            problems.append(f"{scenario['id']}: в примере не назван выбранный маршрут {chosen}")
+        for path_id, value in result["scores"].items():
+            if value is not None and not any(text in section for text in shown(value)):
+                problems.append(f"{scenario['id']}/{path_id}: балла {value} нет в примере")
+
+    if problems:
+        raise Fail("; ".join(problems[:5]))
+
+    diff_with(doc_path, render("render_route_examples.py", tmp / "routes.md", [], source=scenarios_path))
+    return f"{len(results)} разборов совпали с независимым расчётом и с перерисовкой"
+
+
 METHODS = [
     ("M1", "перерисовка витрины", m1_site_redraw),
     ("M2", "перерисовка макета", m2_preview_redraw),
@@ -340,6 +387,7 @@ METHODS = [
     ("M7", "карточки витрины ↔ каталог", m7_site_cards),
     ("M8", "число автотестов на страницах", m8_test_count),
     ("M9", "перерисовка примеров", m9_examples_redraw),
+    ("M10", "примеры маршрутов ↔ независимый расчёт", m10_route_examples),
 ]
 
 
