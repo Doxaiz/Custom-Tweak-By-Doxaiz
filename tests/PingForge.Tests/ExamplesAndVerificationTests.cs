@@ -131,7 +131,9 @@ public sealed class ExamplesAndVerificationTests
         string matrix = File.ReadAllText(Path.Combine(root, "tools", "verify_all.py"));
 
         var methods = EntriesAfter(matrix, "METHODS = [")
-            .Select(entry => Regex.Match(entry, @"M(\d)").Groups[1].Value)
+            // Номер способа может быть двузначным (M10), поэтому «одна цифра» здесь — ошибка:
+            // она склеивала M1 и M10 в один способ.
+            .Select(entry => Regex.Match(entry, @"M(\d+)").Groups[1].Value)
             .ToList();
         Assert.True(methods.Count >= 8, $"способов в матрице {methods.Count}, ожидалось не меньше 8");
         Assert.Equal(methods.Count, methods.Distinct().Count());
