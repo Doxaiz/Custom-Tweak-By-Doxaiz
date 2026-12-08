@@ -448,6 +448,91 @@ def p9_markers() -> str:
     return "конфликтных маркеров и заготовок не осталось"
 
 
+WINDOWS_BAD_CHARS = set('<>:"|?*')
+WINDOWS_RESERVED = ({"CON", "PRN", "AUX", "NUL"}
+                    | {f"COM{index}" for index in range(1, 10)}
+                    | {f"LPT{index}" for index in range(1, 10)})
+
+
+def repo_files() -> list[Path]:
+    found = []
+    for path in ROOT.rglob("*"):
+        if any(part in SKIP_DIRS for part in path.parts) or not path.is_file():
+            continue
+        found.append(path)
+    return sorted(found)
+
+
+def windows_name_problems(relative_names: list[str]) -> list[str]:
+    """Имена, которые Linux переживает, а Windows — нет.
+
+    Разница видна только на чужой машине: файлы `README.md` и `readme.md` спокойно лежат рядом
+    в Linux-копии, а при получении кода на Windows один затирает другой — и падает сборка, причина
+    которой в другом месте. Проверять это надо до отправки, а не после.
+    """
+    problems = []
+    seen: dict[str, str] = {}
+    for name in relative_names:
+        key = name.lower()
+        if key in seen and seen[key] != name:
+            problems.append(f"«{seen[key]}» и «{name}» различаются только регистром")
+        else:
+            seen.setdefault(key, name)
+
+        for part in name.split("/"):
+            if any(char in WINDOWS_BAD_CHARS for char in part):
+                problems.append(f"«{name}»: в имени символ, запрещённый Windows")
+                break
+            if part.endswith((" ", ".")):
+                problems.append(f"«{name}»: имя заканчивается точкой или пробелом — Windows его обрежет")
+                break
+            if part.split(".")[0].upper() in WINDOWS_RESERVED:
+                problems.append(f"«{name}»: зарезервированное имя устройства Windows")
+                break
+
+        if len(name) > 220:
+            problems.append(f"«{name}»: путь {len(name)} символов — на Windows предел 260")
+    return problems
+
+
+def p10_windows_names(names: list[str] | None = None) -> str:
+    if names is None:
+        names = [path.relative_to(ROOT).as_posix() for path in repo_files()]
+    problems = windows_name_problems(names)
+    if problems:
+        raise Fail("; ".join(problems[:3]))
+    return f"{len(names)} файлов: имена переносятся на Windows без потерь"
+
+
+def project_problems(in_solution: list[str], real: list[str]) -> list[str]:
+    problems = []
+    missing = sorted(set(real) - set(in_solution))
+    if missing:
+        problems.append("проект есть, но в решение не попал: " + ", ".join(missing[:3]))
+    phantom = sorted(set(in_solution) - set(real))
+    if phantom:
+        problems.append("решение ссылается на несуществующий проект: " + ", ".join(phantom[:3]))
+    return problems
+
+
+def p11_projects() -> str:
+    """Новый проект, не добавленный в решение, просто не собирается — и молча."""
+    solution_path = ROOT / "PingForge.slnx"
+    try:
+        document = ElementTree.fromstring(read(solution_path))
+    except ElementTree.ParseError as error:
+        raise Fail(f"решение не читается как XML: {error}") from error
+
+    in_solution = [(element.get("Path") or "").replace("\\", "/")
+                   for element in document.iter("Project") if element.get("Path")]
+    real = [path.relative_to(ROOT).as_posix()
+            for folder in (SRC, TESTS, TOOLS) for path in walk(folder, ".csproj")]
+    problems = project_problems(in_solution, real)
+    if problems:
+        raise Fail("; ".join(problems))
+    return f"{len(real)} проектов: каждый в решении, лишних ссылок нет"
+
+
 CHECKS = [
     ("P1", "Python компилируется", p1_python),
     ("P2", "JavaScript проходит node --check", p2_javascript),
@@ -458,6 +543,8 @@ CHECKS = [
     ("P7", "workflow: отступы, имена, пути", p7_workflow),
     ("P8", "ссылки в документах", p8_doc_links),
     ("P9", "маркеры незавершённой правки", p9_markers),
+    ("P10", "имена переносятся на Windows", p10_windows_names),
+    ("P11", "все проекты в решении", p11_projects),
 ]
 
 
@@ -485,11 +572,23 @@ def selftest() -> int:
         cases.insert(1, ("P2", "в JavaScript не закрыта скобка", js_file,
                          read(js_file) + "\nfunction broken( {\n", p2_javascript))
 
+    # Эти две проверки судят не о содержимом файла, а о наборе имён, поэтому порчу подкладываем
+    # не в файл, а прямо в список — проверяется то же самое рассуждение, что и на настоящем дереве.
+    cases.append(("P10", "два файла различаются только регистром", None, None,
+                  lambda: p10_windows_names(["docs/ПРИМЕРЫ.md", "docs/примеры.md"])))
+    cases.append(("P10", "в имя попал символ, запрещённый Windows", None, None,
+                  lambda: p10_windows_names(["docs/что?то.md"])))
+    solution = read(ROOT / "PingForge.slnx")
+    cases.append(("P11", "в решении проект, которого нет", ROOT / "PingForge.slnx",
+                  solution.replace("</Solution>", '  <Project Path="src/Ghost/Ghost.csproj" />\n</Solution>'),
+                  p11_projects))
+
     caught = 0
     print("Самопроверка: подкладываю заведомо испорченные файлы")
     for code, what, path, broken, check in cases:
         OVERLAY.clear()
-        OVERLAY[path.resolve()] = broken
+        if path is not None:
+            OVERLAY[path.resolve()] = broken
         try:
             check()
             verdict = "НЕ ПОЙМАЛА — проверка бесполезна"
