@@ -182,6 +182,22 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void C7_включает_кнопку_живого_поиска_и_проверяет_чистый_выход()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Главная кнопка — «найти игру и следить за ней». Проверка обязана нажимать её по-настоящему
+        // и принимать честный отказ, когда игры нет: иначе «оптимизировано» появлялось бы на пустом месте.
+        Assert.Contains("--realtime", script, StringComparison.Ordinal);
+        Assert.Contains("Run-SmokeCapture", script, StringComparison.Ordinal);
+        Assert.Contains("не найдена", script, StringComparison.Ordinal);
+
+        // И после нажатия в системе не должно остаться маршрутов: сравниваем таблицу до и после.
+        Assert.Contains("Get-NetRoute", script, StringComparison.Ordinal);
+        Assert.Contains("таблица маршрутов до и после", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");

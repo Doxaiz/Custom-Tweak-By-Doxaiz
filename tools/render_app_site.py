@@ -157,6 +157,9 @@ def build(data: dict) -> str:
     tray = data["tray"]
     chart_data = data["chart"]
     product = data["product"]
+    # Интервал непрерывного контроля берётся из каталога: вписанное «2 секунды» врёт после
+    # первой же правки настроек, а здесь оно всегда совпадает с тем, что делает служба.
+    monitor_interval = data["realtime"].get("monitorIntervalSeconds", 2)
 
     groups: list[tuple[str, str, list]] = []
     order = [("Ping", "Пинг и сеть"), ("Speed", "Скорость"), ("Fps", "ФПС и кадры"),
@@ -372,6 +375,8 @@ def build(data: dict) -> str:
               <button class="pb"><span class="pb-icon">▶</span>Оптимизировать соединение</button>
             </div>
             <p class="dim small">Fortnite · 3.4.5.6:9000</p>
+            <p class="dim small auto-note">Ищет запущенную игру сама и следит за задержкой всё время,
+              пока игра идёт: контроль каждые {monitor_interval} с.</p>
           </div>
           <div class="hero-right">
             <div class="stats">{stats}</div>

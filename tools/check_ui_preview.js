@@ -558,7 +558,15 @@ setTimeout(async () => {
 
   console.log(`Файл: ${path.resolve(FILE)} (${(html.length / 1024).toFixed(0)} КБ)`);
   console.log('порядок разделов:', ids.join(' → '));
-  console.log(`=== пройдено ${ok.length}, проблем ${problems.length} ===`);
+  // Кнопка «Оптимизировать соединение» обещает найти игру самой и следить за качеством.
+  // Обещание обязано стоять в тексте рядом с кнопкой, а не подразумеваться.
+  const optimizeHint = (d.querySelector('#optimizeHint')?.textContent || '').replace(/\s+/g, ' ').trim();
+check('у кнопки сказано: игру программа находит сама', /находит её живой сетевой поток/i.test(optimizeHint),
+  optimizeHint.slice(0, 80));
+check('у кнопки сказано: дальше программа следит за качеством непрерывно',
+  /непрерывно следит/i.test(optimizeHint), optimizeHint.slice(0, 80));
+
+console.log(`=== пройдено ${ok.length}, проблем ${problems.length} ===`);
   problems.forEach(p => console.log('  ✗ ' + p));
   if (problems.length === 0) console.log('  все проверки пройдены');
   process.exit(problems.length === 0 ? 0 : 1);
