@@ -752,6 +752,31 @@ public static class PingForgeInput
         Note-Failure 'после живого поиска таблица маршрутов изменилась — остались следы'
     }
 
+    # 13) Кнопка «Измерить пути» — это и есть поиск лучших маршрутов: служба находит игру, добавляет
+    #     временные маршруты через найденные узлы, меряет каждый путь двумя сериями вперемешку и
+    #     снимает их. На сборочной машине игры нет, поэтому честный исход — отказ до любых изменений.
+    $measureBefore = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        ForEach-Object { "$($_.DestinationPrefix)|$($_.NextHop)|$($_.InterfaceIndex)" } | Sort-Object)
+    $measure = Run-SmokeCapture @('--route-measure') 'Admin --route-measure (измерение путей)'
+    $measureText = [string]$measure.Output
+    if ($measure.Code -eq 0) {
+        $summary = ($measureText -split "`n" | Where-Object { $_ -match 'Замер путей' } | Select-Object -First 1)
+        Add-Proof "Измерение путей: служба замерила пути и сняла временные маршруты — $summary"
+    } elseif ($measureText -match '(?i)игра не найдена|нечего измерять|не нашл|отказ') {
+        $line = ($measureText -split "`n" | Where-Object { $_ -match 'Замер путей|ОТКАЗ' } | Select-Object -First 1)
+        Add-Proof "Измерение путей: игры нет — служба отказалась честно, маршруты не трогала: $line"
+    } else {
+        Note-Failure "измерение путей завершилось непонятно (exit=$($measure.Code)): $measureText"
+    }
+
+    $measureAfter = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        ForEach-Object { "$($_.DestinationPrefix)|$($_.NextHop)|$($_.InterfaceIndex)" } | Sort-Object)
+    if (($measureBefore -join ';') -eq ($measureAfter -join ';')) {
+        Add-Proof "Измерение путей: таблица маршрутов до и после одинаковая ($($measureAfter.Count) записей) — временных маршрутов не осталось."
+    } else {
+        Note-Failure 'после измерения путей таблица маршрутов изменилась — остались временные маршруты'
+    }
+
 }
 catch {
     Ann 'error' "catch at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.GetType().Name): $($_.Exception.Message)"
