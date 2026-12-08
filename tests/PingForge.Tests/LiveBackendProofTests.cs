@@ -198,6 +198,21 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void C7_измеряет_пути_и_снимает_временные_маршруты()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // «Ищет лучшие маршруты» — это не только формула выбора, но и сама кнопка «Измерить пути»:
+        // служба добавляет временные маршруты через узлы, меряет каждый путь и снимает их.
+        Assert.Contains("--route-measure", script, StringComparison.Ordinal);
+        Assert.Contains("Измерение путей", script, StringComparison.Ordinal);
+
+        // Без игры отказ обязан быть честным, а таблица маршрутов — прежней.
+        Assert.Contains("маршруты не трогала", script, StringComparison.Ordinal);
+        Assert.Contains("временных маршрутов не осталось", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");

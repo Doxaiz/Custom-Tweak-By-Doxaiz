@@ -45,12 +45,16 @@ internal static class Program
         string? pipeName = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal));
         bool specialMode = flags.Contains("--expect-identity") || flags.Contains("--try-apply")
             || flags.Contains("--apply-and-rollback") || flags.Contains("--rollback-only")
-            || flags.Contains("--apply-hold") || flags.Contains("--realtime");
+            || flags.Contains("--apply-hold") || flags.Contains("--realtime")
+            || flags.Contains("--route-measure");
         Console.WriteLine("Custom Tweak By Doxaiz — живая проверка службы");
 
         // Живая оптимизация ищет поток и меряет «до» — это дольше обычного запроса,
         // поэтому для неё предел канала поднят до двух минут сверх срока самой команды.
-        TimeSpan channelTimeout = flags.Contains("--realtime") ? TimeSpan.FromSeconds(200) : TimeSpan.FromSeconds(30);
+        // Замер путей тоже небыстрый: он добавляет временные маршруты и меряет каждый путь двумя сериями.
+        TimeSpan channelTimeout = flags.Contains("--realtime") || flags.Contains("--route-measure")
+            ? TimeSpan.FromSeconds(200)
+            : TimeSpan.FromSeconds(30);
         using var channel = new NamedPipeEngineChannel(pipeName, channelTimeout);
         // Печатаем имя канала, к которому ПОДКЛЮЧИЛИСЬ: без аргумента клиент сам выбирает канал
         // по своим правам (основной от администратора, иначе чтение), и прежний текст мог соврать.
@@ -287,6 +291,17 @@ internal static class Program
                 Console.WriteLine($"StopData: {stop.DataJson ?? "нет"}");
 
                 return start.Ok && stop.Ok ? 0 : 2;
+            }
+
+            if (flags.Contains("--route-measure"))
+            {
+                // Кнопка «Измерить пути»: служба находит запущенную игру, добавляет временные маршруты
+                // через найденные узлы, меряет каждый путь двумя сериями вперемешку и снимает маршруты.
+                // Без игры — честный отказ, и это тоже доказательство: маршруты не трогаются зря.
+                EngineResponse measure = await client.SendAsync(EngineCommandKind.RouteMeasure);
+                Console.WriteLine($"Замер путей: {(measure.Ok ? measure.MessageRu : "ОТКАЗ: " + measure.MessageRu)}");
+                Console.WriteLine($"MeasureData: {measure.DataJson ?? "нет"}");
+                return measure.Ok ? 0 : 2;
             }
 
             if (flags.Contains("--apply-hold"))
