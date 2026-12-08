@@ -727,6 +727,31 @@ public static class PingForgeInput
         }
     }
 
+    # 12) Главная кнопка: «найти игру и следить за ней всё время, пока игра идёт». На сборочной
+    #     машине игр нет, поэтому честный исход — отказ до любых изменений. Проверяем именно
+    #     честность: кнопка не выдаёт пустоту за оптимизацию и ничего не оставляет в системе.
+    $routesBefore = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        ForEach-Object { "$($_.DestinationPrefix)|$($_.NextHop)|$($_.InterfaceIndex)" } | Sort-Object)
+    $live = Run-SmokeCapture @('--realtime') 'Admin --realtime (кнопка живого поиска)'
+    $liveText = [string]$live.Output
+    $foundHonest = $liveText -match '(?i)не найдена|не нашл|Ничего не изменено|отказ'
+    if ($live.Code -eq 0) {
+        Add-Proof 'Живой поиск: игра найдена, оптимизация запущена и остановлена этим же опытом — следов не осталось.'
+    } elseif ($foundHonest) {
+        $line = ($liveText -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+        Add-Proof "Живой поиск: игры на машине нет — кнопка отказалась честно и ничего не применила: $line"
+    } else {
+        Note-Failure "живой поиск завершился непонятно (exit=$($live.Code)): $liveText"
+    }
+
+    $routesAfter = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        ForEach-Object { "$($_.DestinationPrefix)|$($_.NextHop)|$($_.InterfaceIndex)" } | Sort-Object)
+    if (($routesBefore -join ';') -eq ($routesAfter -join ';')) {
+        Add-Proof "Живой поиск: таблица маршрутов до и после одинаковая ($($routesAfter.Count) записей) — кнопка ничего не оставила."
+    } else {
+        Note-Failure 'после живого поиска таблица маршрутов изменилась — остались следы'
+    }
+
 }
 catch {
     Ann 'error' "catch at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.GetType().Name): $($_.Exception.Message)"
