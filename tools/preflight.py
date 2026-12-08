@@ -426,6 +426,13 @@ def p8_doc_links() -> str:
     return f"{len(sources)} документов ссылаются только на существующие пути"
 
 
+def p9_scans(path: Path) -> bool:
+    """Смотрит ли P9 на файл: он сам себя пропускает — в нём объявлен список маркеров."""
+    if path.name == "preflight.py" or path.suffix not in {".py", ".js", ".md", ".cs"}:
+        return False
+    return any(folder in path.parents for folder in (TOOLS, DOCS, SRC))
+
+
 def p9_markers() -> str:
     markers = ["<<<<<<<", ">>>>>>>", "=======\n", "ПРОВЕРИТЬ ПОЗЖЕ", "СТАВИМ ЗАГЛУШКУ"]
     found = []
@@ -456,11 +463,16 @@ CHECKS = [
 
 def selftest() -> int:
     """Подложить заведомо испорченные файлы и убедиться, что проверка их поймает."""
-    python_file = next(p for p in TOOLS.iterdir() if p.suffix == ".py")
-    js_file = next((p for p in TOOLS.iterdir() if p.suffix == ".js"), None)
-    xaml_file = walk(SRC, ".xaml")[0]
+    # Выбор файла — только среди тех, которые проверка действительно читает. На Windows порядок
+    # обхода каталога другой, и «первый попавшийся .py» оказался самим preflight.py, который P9
+    # пропускает: порча легла в пропущенный файл, и самопроверка честно сказала «НЕ ПОЙМАЛА».
+    python_file = next(p for p in walk(TOOLS, ".py") if p.name != "preflight.py")
+    js_file = next(iter(walk(TOOLS, ".js")), None)
+    xaml_file = next(p for p in walk(SRC, ".xaml") if "</Grid>" in read(p))
     cs_file = walk(TESTS, ".cs")[0]
     json_file = DOCS / "catalog.json"
+    if not p9_scans(python_file):
+        raise Fail("самопроверка P9 подкладывает порчу в файл, который P9 не читает")
 
     cases = [
         ("P1", "в Python потеряна скобка", python_file, read(python_file) + "\nprint((1\n", p1_python),

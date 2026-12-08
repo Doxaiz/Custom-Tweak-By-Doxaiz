@@ -133,6 +133,25 @@ public sealed class ExamplesAndVerificationTests
     }
 
     [Fact]
+    public void Самопроверка_предполётной_не_зависит_от_порядка_файлов()
+    {
+        string root = RepoRoot();
+        string preflight = File.ReadAllText(Path.Combine(root, "tools", "preflight.py"));
+
+        // Найдено на Windows: порядок обхода каталога там другой, «первый попавшийся .py» оказался
+        // самим preflight.py — а P9 его пропускает. Порча легла в пропущенный файл, и самопроверка
+        // сказала «НЕ ПОЙМАЛА». С тех пор выбор файла детерминирован и проверяется на допуск.
+        int start = preflight.IndexOf("def selftest", StringComparison.Ordinal);
+        int end = preflight.IndexOf("def main", StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "в предполётной проверке нет отдельной самопроверки");
+        string selftest = preflight[start..end];
+
+        Assert.DoesNotContain("iterdir", selftest, StringComparison.Ordinal);
+        Assert.Contains("p9_scans(python_file)", selftest, StringComparison.Ordinal);
+        Assert.Contains("return sorted(found)", preflight, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Предполётная_проверка_идёт_до_сборки()
     {
         string root = RepoRoot();
