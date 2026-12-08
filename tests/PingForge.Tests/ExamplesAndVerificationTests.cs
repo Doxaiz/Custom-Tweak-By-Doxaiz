@@ -133,6 +133,49 @@ public sealed class ExamplesAndVerificationTests
     }
 
     [Fact]
+    public void Предполётная_ловит_имена_несовместимые_с_Windows()
+    {
+        string preflight = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "preflight.py"));
+
+        // Класс ошибок, который на Linux-копии не виден вообще: два файла, различающиеся только
+        // регистром, лежат рядом — а на Windows один затирает другой, и сборка падает не там,
+        // где причина. Проверка обязана знать обе беды: регистр и запрещённые символы.
+        Assert.Contains("def windows_name_problems", preflight, StringComparison.Ordinal);
+        Assert.Contains("различаются только регистром", preflight, StringComparison.Ordinal);
+        Assert.Contains("WINDOWS_RESERVED", preflight, StringComparison.Ordinal);
+        Assert.Contains("WINDOWS_BAD_CHARS", preflight, StringComparison.Ordinal);
+        Assert.Contains("\"P10\"", preflight, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Все_проекты_попадают_в_решение()
+    {
+        string root = RepoRoot();
+
+        // Своя сверка, не через tools/preflight.py: если проверка и продукт ошибаются одинаково,
+        // они подтвердят друг друга. Здесь решение читается как XML независимо.
+        string solutionPath = Path.Combine(root, "PingForge.slnx");
+        var document = System.Xml.Linq.XDocument.Load(solutionPath);
+        var inSolution = document.Descendants("Project")
+            .Select(element => (string?)element.Attribute("Path"))
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(path => path!.Replace('\\', '/'))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
+
+        var real = new[] { "src", "tests", "tools" }
+            .SelectMany(folder => Directory.GetFiles(Path.Combine(root, folder), "*.csproj", SearchOption.AllDirectories))
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Where(path => !path.Contains("/bin/", StringComparison.Ordinal)
+                           && !path.Contains("/obj/", StringComparison.Ordinal))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.NotEmpty(real);
+        Assert.Equal(real, inSolution);
+    }
+
+    [Fact]
     public void Самопроверка_предполётной_не_зависит_от_порядка_файлов()
     {
         string root = RepoRoot();
