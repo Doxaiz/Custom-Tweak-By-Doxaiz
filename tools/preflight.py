@@ -1,0 +1,524 @@
+#!/usr/bin/env python3
+"""Предполётная проверка — та, что можно запустить ДО отправки правок.
+
+Зачем отдельно от всего остального. Остальные проверки отвечают на вопрос «правильный ли
+продукт», а эта — «не сломан ли файл». Разница важна: синтаксическая ошибка в скрипте проверок
+или в .xaml не видна глазом, и узнаёшь о ней через двадцать минут, когда прогон покраснел.
+Такие вещи ловятся за секунду, и ловить их надо до сборки.
+
+Что проверяется (и почему именно это):
+
+  P1  Python: каждый tools/*.py компилируется. Ловит опечатку, незакрытую скобку, потерянный `:`.
+  P2  JavaScript: каждый tools/*.js проходит `node --check`. Ловит то же в проверках витрины.
+  P3  JSON: каждый .json читается. Ловит потерянную запятую в каталоге и в сценариях.
+  P4  XAML: каждый .xaml — правильно построенный XML. Ловит незакрытый тег в окне программы.
+  P5  C#: баланс скобок и скобок вызовов вне строк и комментариев; повтор имени метода в одном
+      файле (это ошибка компиляции, а не стиль).
+  P6  PowerShell: баланс скобок вне строк, here-строк и комментариев; незакрытая кавычка в строке.
+  P7  Workflow: без табов, имена шагов не повторяются, отступы кратны двум, каждый упомянутый
+      путь в репозитории существует.
+  P8  Ссылки в документах и журнале: упомянутые пути репозитория существуют.
+  P9  Маркеры незавершённой правки: конфликтные `<<<<<<<` и подобное.
+
+Режим --selftest подкладывает заведомо испорченные файлы и требует, чтобы проверка покраснела:
+иначе она подтверждает всё, что ей дадут.
+
+Запуск:
+    python3 tools/preflight.py
+    python3 tools/preflight.py --selftest
+"""
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ElementTree
+from pathlib import Path
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOLS = ROOT / "tools"
+SRC = ROOT / "src"
+TESTS = ROOT / "tests"
+DOCS = ROOT / "docs"
+WORKFLOW = ROOT / ".github" / "workflows" / "build.yml"
+
+# Подмена содержимого файла для самопроверки: путь → что «лежит» в файле.
+# Проверки читают файлы только через read(), поэтому подделка работает без копий репозитория.
+OVERLAY: dict[Path, str] = {}
+
+SKIP_DIRS = {"node_modules", ".git", "bin", "obj", "dist", "art", "test-results"}
+
+
+class Fail(Exception):
+    pass
+
+
+def read(path: Path) -> str:
+    key = path.resolve()
+    if key in OVERLAY:
+        return OVERLAY[key]
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def walk(folder: Path, suffix: str) -> list[Path]:
+    if not folder.exists():
+        return []
+    found = []
+    for path in folder.rglob(f"*{suffix}"):
+        if any(part in SKIP_DIRS for part in path.parts):
+            continue
+        found.append(path)
+    return sorted(found)
+
+
+def strip_powershell(text: str) -> str:
+    """Убрать комментарии, кавычки и here-строки PowerShell — сканером, а не регулярками.
+
+    Регулярки здесь не годятся: строка вида `Say "#4ade80"` (решётка внутри кавычек) обрывала
+    комментарий посреди строки, и проверка «находила» непарную скобку в рабочем скрипте.
+    """
+    out: list[str] = []
+    index = 0
+    size = len(text)
+
+    while index < size:
+        char = text[index]
+
+        if text.startswith("<#", index):
+            index += 2
+            while index + 1 < size and not text.startswith("#>", index):
+                index += 1
+            index += 2
+            continue
+
+        if char == "#":
+            while index < size and text[index] != "\n":
+                index += 1
+            continue
+
+        if char == "@" and index + 1 < size and text[index + 1] in "'\"":
+            quote = text[index + 1]
+            index += 2
+            while index + 1 < size and not text.startswith(quote + "@", index):
+                index += 1
+            index += 2
+            out.append('""' if quote == '"' else "''")
+            continue
+
+        if char in "\"'":
+            quote = char
+            index += 1
+            while index < size:
+                if text[index] == "`":
+                    index += 2
+                    continue
+                if text[index] == quote:
+                    if index + 1 < size and text[index + 1] == quote:
+                        index += 2
+                        continue
+                    break
+                index += 1
+            index += 1
+            out.append('""' if quote == '"' else "''")
+            continue
+
+        out.append(char)
+        index += 1
+
+    return "".join(out)
+
+
+def strip_csharp(text: str) -> str:
+    """Убрать комментарии и строки C#, включая дыры интерполяции.
+
+    Здесь именно сканер с контекстами, а не регулярные выражения. Причина конкретная: в файле
+    точки восстановления стоит `$"… {description.Replace("'", "''")} …"` — строка внутри дыры
+    интерполяции. Регулярки обрывают её на первой внутренней кавычке и «находят» незакрытую
+    скобку в рабочем коде.
+    """
+    out: list[str] = []
+    index = 0
+    size = len(text)
+    stack: list[dict] = [{"kind": "code", "hole": 0, "interp": False, "verbatim": False}]
+
+    while index < size:
+        top = stack[-1]
+        char = text[index]
+
+        if top["kind"] == "code":
+            if text.startswith("//", index):
+                while index < size and text[index] != "\n":
+                    index += 1
+                continue
+            if text.startswith("/*", index):
+                index += 2
+                while index + 1 < size and not text.startswith("*/", index):
+                    index += 1
+                index += 2
+                continue
+            if text.startswith('"""', index):
+                index += 3
+                while index + 2 < size and not text.startswith('"""', index):
+                    index += 1
+                index += 3
+                out.append('""')
+                continue
+            if char in "@$" and index + 1 < size and text[index + 1] == '"':
+                interp = False
+                verbatim = False
+                while index < size and text[index] in "@$":
+                    if text[index] == "$":
+                        interp = True
+                    else:
+                        verbatim = True
+                    index += 1
+                index += 1  # открывающая кавычка
+                stack.append({"kind": "string", "hole": 0, "interp": interp, "verbatim": verbatim})
+                out.append('""')
+                continue
+            if char == '"':
+                index += 1
+                stack.append({"kind": "string", "hole": 0, "interp": False, "verbatim": False})
+                out.append('""')
+                continue
+            if char == "\'":
+                index += 1
+                while index < size:
+                    if text[index] == "\\":
+                        index += 2
+                        continue
+                    if text[index] == "\'":
+                        break
+                    index += 1
+                index += 1
+                out.append("''")
+                continue
+            if top["hole"] > 0 and char in "{}":
+                if char == "{":
+                    top["hole"] += 1
+                    out.append(char)
+                else:
+                    top["hole"] -= 1
+                    if top["hole"] == 0:
+                        stack.pop()
+                    else:
+                        out.append(char)
+                index += 1
+                continue
+            out.append(char)
+            index += 1
+            continue
+
+        # контекст строки
+        if top["verbatim"]:
+            if text.startswith('""', index):
+                index += 2
+                continue
+            if char == '"':
+                stack.pop()
+                index += 1
+                continue
+        else:
+            if char == "\\":
+                index += 2
+                continue
+            if char == '"':
+                stack.pop()
+                index += 1
+                continue
+
+        if top["interp"]:
+            if text.startswith("{{", index) or text.startswith("}}", index):
+                index += 2
+                continue
+            if char == "{":
+                stack.append({"kind": "code", "hole": 1, "interp": False, "verbatim": False})
+                index += 1
+                continue
+        index += 1
+
+    return "".join(out)
+
+
+def balance(text: str, where: str) -> None:
+    pairs = {"{": "}", "(": ")", "[": "]"}
+    stack: list[str] = []
+    for char in text:
+        if char in pairs:
+            stack.append(char)
+        elif char in pairs.values():
+            if not stack or pairs[stack.pop()] != char:
+                raise Fail(f"{where}: лишняя закрывающая скобка «{char}»")
+    if stack:
+        raise Fail(f"{where}: не закрыто {len(stack)} скобок (последняя «{stack[-1]}»)")
+
+
+# ── P1..P9 ─────────────────────────────────────────────────────────────────────────────────
+def p1_python() -> str:
+    files = [p for p in TOOLS.iterdir() if p.suffix == ".py"]
+    for path in files:
+        try:
+            compile(read(path), str(path), "exec")
+        except SyntaxError as error:
+            raise Fail(f"{path.name}:{error.lineno}: {error.msg}") from None
+    return f"{len(files)} скриптов компилируются"
+
+
+def p2_javascript() -> str:
+    files = [p for p in TOOLS.iterdir() if p.suffix == ".js"]
+    try:
+        subprocess.run(["node", "--version"], capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return "node не найден — синтаксис JS не проверялся"
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        for path in files:
+            copy = Path(tmpdir) / path.name
+            copy.write_text(read(path), encoding="utf-8")
+            done = subprocess.run(["node", "--check", str(copy)], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+            if done.returncode != 0:
+                message = (done.stderr or done.stdout).strip().splitlines()
+                raise Fail(f"{path.name}: " + (message[1] if len(message) > 1 else message[0]))
+    return f"{len(files)} скриптов проходят node --check"
+
+
+def p3_json() -> str:
+    files = [p for p in ROOT.rglob("*.json")
+             if not any(part in SKIP_DIRS for part in p.parts) and p.name != "package-lock.json"]
+    for path in files:
+        try:
+            json.loads(read(path))
+        except json.JSONDecodeError as error:
+            raise Fail(f"{path.relative_to(ROOT)}:{error.lineno}: {error.msg}") from None
+    return f"{len(files)} файлов JSON читаются"
+
+
+def p4_xaml() -> str:
+    files = walk(SRC, ".xaml")
+    for path in files:
+        try:
+            ElementTree.fromstring(read(path))
+        except ElementTree.ParseError as error:
+            raise Fail(f"{path.name}: {error}") from None
+    return f"{len(files)} XAML — правильный XML"
+
+
+def class_spans(code: str) -> list[tuple[str, int, int]]:
+    """Границы тел классов: по ним видно, что два метода с одним именем — в одном классе."""
+    spans = []
+    for match in re.finditer(r"\b(?:class|record|struct)\s+([A-Za-zА-Яа-я_][\w]*)", code):
+        brace = code.find("{", match.end())
+        if brace < 0:
+            continue
+        depth = 0
+        for index in range(brace, len(code)):
+            if code[index] == "{":
+                depth += 1
+            elif code[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    spans.append((match.group(1), brace, index))
+                    break
+    return spans
+
+
+def p5_csharp() -> str:
+    files = walk(SRC, ".cs") + walk(TESTS, ".cs")
+    problems = []
+    for path in files:
+        code = strip_csharp(read(path))
+        balance(code, path.name)
+
+        spans = class_spans(code)
+        for name, start, end in spans:
+            body = code[start:end]
+            # Вложенный класс живёт в чужом теле, но методы у него свои: его содержимое вырезаем,
+            # иначе одноимённый метод вложенного класса выглядел бы дублем внешнего.
+            for inner, inner_start, inner_end in spans:
+                if inner_start > start and inner_end < end:
+                    offset = inner_start - start
+                    body = body[:offset] + " " * (inner_end - inner_start + 1) + body[inner_end - start + 1:]
+            methods = re.findall(r"public\s+(?:async\s+)?(?:void|Task|Task<[^>]+>)\s+([A-Za-zА-Яа-я_][\w]*)\s*\(([^)]*)\)", body)
+            duplicates = {m for m in methods if methods.count(m) > 1}
+            if duplicates:
+                names = ", ".join(sorted({d[0] for d in duplicates}))
+                problems.append(f"{path.name}, класс {name}: {names}")
+    if problems:
+        raise Fail("повтор метода с теми же параметрами в одном классе: " + "; ".join(problems[:3]))
+    return f"{len(files)} файлов C#: скобки сходятся, имена уникальны в своих классах"
+
+
+def p6_powershell() -> str:
+    files = walk(TOOLS, ".ps1") + walk(ROOT / "scripts", ".ps1")
+    for path in files:
+        text = read(path)
+        balance(strip_powershell(text), path.name)
+        for number, line in enumerate(text.splitlines(), start=1):
+            if line.count("'") % 2 == 1 and "@'" not in line and "'@" not in line:
+                raise Fail(f"{path.name}:{number}: незакрытая одинарная кавычка")
+    return f"{len(files)} скриптов PowerShell: скобки и кавычки сходятся"
+
+
+def p7_workflow() -> str:
+    text = read(WORKFLOW)
+    if "\t" in text:
+        raise Fail("в workflow есть табуляция — YAML её не прощает")
+
+    lines = text.splitlines()
+    names = [line.strip() for line in lines if line.strip().startswith("- name:")]
+    repeats = {name for name in names if names.count(name) > 1}
+    if repeats:
+        raise Fail("повторяющиеся имена шагов: " + ", ".join(sorted(repeats)[:3]))
+
+    # Внутри `run: |` лежит обычный скрипт: там отступы какие угодно, и проверять их как YAML нельзя.
+    bad_indent = []
+    block_indent = None
+    for number, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if block_indent is not None:
+            if indent > block_indent:
+                continue
+            block_indent = None
+        if re.search(r":\s*[|>][-+0-9]*\s*$", line):
+            block_indent = indent
+            continue
+        if indent % 2 == 1 and not line.lstrip().startswith("#"):
+            bad_indent.append(number)
+    if bad_indent:
+        raise Fail(f"отступ не кратен двум в строках {bad_indent[:5]}")
+
+    missing = []
+    for match in re.findall(r"(?<![\w/.-])((?:tools|scripts|docs|src|tests|installer)/[A-Za-zА-Яа-я0-9_./-]+)", text):
+        candidate = match.rstrip(".,)")
+        if candidate.endswith("/") or "*" in candidate:
+            continue
+        if not (ROOT / candidate).exists():
+            missing.append(candidate)
+    if missing:
+        raise Fail("workflow ссылается на несуществующие пути: " + ", ".join(sorted(set(missing))[:5]))
+    return f"{len(names)} шагов, пути существуют, отступы и имена в порядке"
+
+
+def p8_doc_links() -> str:
+    """Ссылки на существующие файлы в README и документах.
+
+    CHANGELOG.md сюда не входит: это история, и упоминания удалённых файлов в ней законны.
+    """
+    sources = [ROOT / "README.md"] + sorted(DOCS.glob("*.md"))
+    missing = []
+    for path in sources:
+        if not path.exists():
+            continue
+        for match in re.findall(r"(?<![\w/.-])((?:tools|scripts|docs|src|tests)/[A-Za-zА-Яа-я0-9_./-]+)",
+                                read(path)):
+            candidate = match.rstrip(".,);:")
+            if not (ROOT / candidate).exists():
+                missing.append(f"{path.name} → {candidate}")
+    if missing:
+        raise Fail("упомянутые пути не существуют: " + "; ".join(sorted(set(missing))[:5]))
+    return f"{len(sources)} документов ссылаются только на существующие пути"
+
+
+def p9_markers() -> str:
+    markers = ["<<<<<<<", ">>>>>>>", "=======\n", "ПРОВЕРИТЬ ПОЗЖЕ", "СТАВИМ ЗАГЛУШКУ"]
+    found = []
+    for path in walk(TOOLS, ".py") + walk(TOOLS, ".js") + walk(DOCS, ".md") + walk(SRC, ".cs"):
+        if path.name == "preflight.py":  # сам объявляет список — на себе не проверяем
+            continue
+        text = read(path)
+        for marker in markers:
+            if marker in text:
+                found.append(f"{path.name}: «{marker.strip()}»")
+    if found:
+        raise Fail("маркеры незавершённой правки: " + "; ".join(found[:3]))
+    return "конфликтных маркеров и заготовок не осталось"
+
+
+CHECKS = [
+    ("P1", "Python компилируется", p1_python),
+    ("P2", "JavaScript проходит node --check", p2_javascript),
+    ("P3", "JSON читается", p3_json),
+    ("P4", "XAML — правильный XML", p4_xaml),
+    ("P5", "C#: скобки и имена методов", p5_csharp),
+    ("P6", "PowerShell: скобки и кавычки", p6_powershell),
+    ("P7", "workflow: отступы, имена, пути", p7_workflow),
+    ("P8", "ссылки в документах", p8_doc_links),
+    ("P9", "маркеры незавершённой правки", p9_markers),
+]
+
+
+def selftest() -> int:
+    """Подложить заведомо испорченные файлы и убедиться, что проверка их поймает."""
+    python_file = next(p for p in TOOLS.iterdir() if p.suffix == ".py")
+    js_file = next((p for p in TOOLS.iterdir() if p.suffix == ".js"), None)
+    xaml_file = walk(SRC, ".xaml")[0]
+    cs_file = walk(TESTS, ".cs")[0]
+    json_file = DOCS / "catalog.json"
+
+    cases = [
+        ("P1", "в Python потеряна скобка", python_file, read(python_file) + "\nprint((1\n", p1_python),
+        ("P3", "в JSON потеряна запятая", json_file, read(json_file).replace(",", " ", 1), p3_json),
+        ("P4", "в XAML не закрыт тег", xaml_file, read(xaml_file).replace("</Grid>", "", 1), p4_xaml),
+        ("P5", "в C# лишняя скобка", cs_file, read(cs_file) + "\n}\n", p5_csharp),
+        ("P9", "в скрипт попал конфликтный маркер", python_file, "<<<<<<< HEAD\n" + read(python_file), p9_markers),
+    ]
+    if js_file is not None:
+        cases.insert(1, ("P2", "в JavaScript не закрыта скобка", js_file,
+                         read(js_file) + "\nfunction broken( {\n", p2_javascript))
+
+    caught = 0
+    print("Самопроверка: подкладываю заведомо испорченные файлы")
+    for code, what, path, broken, check in cases:
+        OVERLAY.clear()
+        OVERLAY[path.resolve()] = broken
+        try:
+            check()
+            verdict = "НЕ ПОЙМАЛА — проверка бесполезна"
+        except Fail:
+            verdict = "поймала"
+            caught += 1
+        except Exception as error:
+            verdict = f"упала не по делу: {type(error).__name__}"
+        OVERLAY.clear()
+        print(f"  {code}  {what.ljust(38)}  {verdict}")
+
+    print()
+    print(f"=== поймано {caught} из {len(cases)} подделок ===")
+    return 0 if caught == len(cases) else 1
+
+
+def main(argv: list[str]) -> int:
+    if "--selftest" in argv:
+        return selftest()
+
+    failures = 0
+    rows = []
+    for code, title, check in CHECKS:
+        try:
+            rows.append((code, title, "ок", check()))
+        except Fail as error:
+            failures += 1
+            rows.append((code, title, "ПРОВАЛ", str(error)))
+        except Exception as error:
+            failures += 1
+            rows.append((code, title, "ПРОВАЛ", f"{type(error).__name__}: {error}"))
+
+    width = max(len(title) for _, title, _, _ in rows)
+    for code, title, verdict, detail in rows:
+        print(f"  {code}  {title.ljust(width)}  {verdict} — {detail}")
+    print()
+    print(f"=== проверок {len(CHECKS)}, провалов {failures} ===")
+    if failures == 0:
+        print("  предполётная проверка пройдена: файлы целы")
+    return 0 if failures == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

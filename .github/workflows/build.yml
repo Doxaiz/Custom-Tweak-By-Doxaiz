@@ -68,6 +68,23 @@ jobs:
             throw "Скрипты без метки UTF-8: $($bad -join ', '). Windows PowerShell 5.1 прочитает их как cp1252 и сломает русские строки."
           }
 
+      # Предполётная проверка — до сборки. Синтаксическая ошибка в скрипте проверок или в .xaml
+      # иначе всплывает через десять минут в чужом шаге и чужим сообщением. Здесь она видна сразу,
+      # и видно, что именно целы файлы, а не «что-то пошло не так».
+      - name: Предполётная проверка файлов
+        run: |
+          python tools/preflight.py 2>&1 | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) {
+            $output | Where-Object { $_ -match 'ПРОВАЛ' } | ForEach-Object { Write-Host "::error title=предполётная::$_" }
+            exit 1
+          }
+          python tools/preflight.py --selftest 2>&1 | Tee-Object -Variable selfcheck
+          if ($LASTEXITCODE -ne 0) {
+            $selfcheck | Where-Object { $_ -match 'НЕ ПОЙМАЛА|не по делу|поймано' } | ForEach-Object { Write-Host "::error title=самопроверка предполётной::$_" }
+            exit 1
+          }
+        shell: pwsh
+
       - name: Сборка
         run: dotnet build PingForge.slnx -c Release --artifacts-path "${{ runner.temp }}/art" --nologo
 
