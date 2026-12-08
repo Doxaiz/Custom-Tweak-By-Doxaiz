@@ -738,8 +738,12 @@ public static class PingForgeInput
     if ($live.Code -eq 0) {
         Add-Proof 'Живой поиск: игра найдена, оптимизация запущена и остановлена этим же опытом — следов не осталось.'
     } elseif ($foundHonest) {
-        $line = ($liveText -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
-        Add-Proof "Живой поиск: игры на машине нет — кнопка отказалась честно и ничего не применила: $line"
+        # Причину не додумываем: цитируем то, что назвала служба. В прошлый раз в тексте стояло
+        # «игры нет», а отказ был по другой причине — доказательство не должно утверждать больше,
+        # чем видно в ответе.
+        $line = ($liveText -split "`n" | Where-Object { $_ -match 'Старт:|ОТКАЗ' } | Select-Object -First 1)
+        if (-not $line) { $line = ($liveText -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 2) -join ' / ' }
+        Add-Proof "Живой поиск: кнопка отказалась до любых изменений — причина названа службой: $line"
     } else {
         Note-Failure "живой поиск завершился непонятно (exit=$($live.Code)): $liveText"
     }
@@ -764,7 +768,7 @@ public static class PingForgeInput
         Add-Proof "Измерение путей: служба замерила пути и сняла временные маршруты — $summary"
     } elseif ($measureText -match '(?i)игра не найдена|нечего измерять|не нашл|отказ') {
         $line = ($measureText -split "`n" | Where-Object { $_ -match 'Замер путей|ОТКАЗ' } | Select-Object -First 1)
-        Add-Proof "Измерение путей: игры нет — служба отказалась честно, маршруты не трогала: $line"
+        Add-Proof "Измерение путей: служба отказалась до любых изменений — причина названа службой: $line"
     } else {
         Note-Failure "измерение путей завершилось непонятно (exit=$($measure.Code)): $measureText"
     }

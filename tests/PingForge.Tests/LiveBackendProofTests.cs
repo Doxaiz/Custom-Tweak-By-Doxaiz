@@ -207,8 +207,8 @@ public sealed class LiveBackendProofTests
         Assert.Contains("--route-measure", script, StringComparison.Ordinal);
         Assert.Contains("Измерение путей", script, StringComparison.Ordinal);
 
-        // Без игры отказ обязан быть честным, а таблица маршрутов — прежней.
-        Assert.Contains("маршруты не трогала", script, StringComparison.Ordinal);
+        // Отказ обязан быть честным, а таблица маршрутов — прежней.
+        Assert.Contains("причина названа службой", script, StringComparison.Ordinal);
         Assert.Contains("временных маршрутов не осталось", script, StringComparison.Ordinal);
     }
 
