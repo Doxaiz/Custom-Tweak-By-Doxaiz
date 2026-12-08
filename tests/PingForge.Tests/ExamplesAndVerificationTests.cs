@@ -109,6 +109,63 @@ public sealed class ExamplesAndVerificationTests
         Assert.Contains("recommendedRawValue", renderer, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Предполётная_проверка_покрывает_все_типы_файлов()
+    {
+        string root = RepoRoot();
+        string preflight = File.ReadAllText(Path.Combine(root, "tools", "preflight.py"));
+
+        // Проверка «для себя»: она ловит сломанный файл до того, как его отправили на сборку.
+        // Значит, она обязана знать все типы файлов, которые проект правит руками.
+        Assert.Contains("def p1_python", preflight, StringComparison.Ordinal);
+        Assert.Contains("node --check", preflight, StringComparison.Ordinal);
+        Assert.Contains("def p3_json", preflight, StringComparison.Ordinal);
+        Assert.Contains("def p4_xaml", preflight, StringComparison.Ordinal);
+        Assert.Contains("def p5_csharp", preflight, StringComparison.Ordinal);
+        Assert.Contains("def p6_powershell", preflight, StringComparison.Ordinal);
+        Assert.Contains("def p7_workflow", preflight, StringComparison.Ordinal);
+        Assert.Contains("def p8_doc_links", preflight, StringComparison.Ordinal);
+        Assert.Contains("def p9_markers", preflight, StringComparison.Ordinal);
+
+        // И обязана уметь падать на подделке: иначе это не проверка, а пожелание.
+        Assert.Contains("--selftest", preflight, StringComparison.Ordinal);
+        Assert.Contains("НЕ ПОЙМАЛА", preflight, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Самопроверка_предполётной_не_зависит_от_порядка_файлов()
+    {
+        string root = RepoRoot();
+        string preflight = File.ReadAllText(Path.Combine(root, "tools", "preflight.py"));
+
+        // Найдено на Windows: порядок обхода каталога там другой, «первый попавшийся .py» оказался
+        // самим preflight.py — а P9 его пропускает. Порча легла в пропущенный файл, и самопроверка
+        // сказала «НЕ ПОЙМАЛА». С тех пор выбор файла детерминирован и проверяется на допуск.
+        int start = preflight.IndexOf("def selftest", StringComparison.Ordinal);
+        int end = preflight.IndexOf("def main", StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "в предполётной проверке нет отдельной самопроверки");
+        string selftest = preflight[start..end];
+
+        Assert.DoesNotContain("iterdir", selftest, StringComparison.Ordinal);
+        Assert.Contains("p9_scans(python_file)", selftest, StringComparison.Ordinal);
+        Assert.Contains("return sorted(found)", preflight, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Предполётная_проверка_идёт_до_сборки()
+    {
+        string root = RepoRoot();
+        string workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "build.yml"));
+
+        int preflight = workflow.IndexOf("tools/preflight.py", StringComparison.Ordinal);
+        int build = workflow.IndexOf("dotnet build PingForge.slnx", StringComparison.Ordinal);
+
+        Assert.True(preflight > 0, "в workflow нет предполётной проверки");
+        Assert.True(build > 0, "в workflow нет сборки");
+        Assert.True(preflight < build,
+            "предполётная проверка стоит после сборки: смысл теряется, сборка упадёт первой и непонятно почему");
+    }
+
     /// <summary>Строки-записи внутри блока вида <c>NAME = [ … ]</c>: по одной записи на строку.</summary>
     private static System.Collections.Generic.List<string> EntriesAfter(string text, string block)
     {
