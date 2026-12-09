@@ -148,6 +148,27 @@ public sealed class ExamplesAndVerificationTests
     }
 
     [Fact]
+    public void Якоря_в_витрине_ведут_на_существующие_разделы()
+    {
+        string root = RepoRoot();
+        string preview = File.ReadAllText(Path.Combine(root, "docs", "pingforge-ui-preview.html"));
+
+        // Своя сверка тех же якорей, но другим кодом: витрина ссылается на себя десятки раз,
+        // и переименованный раздел снаружи выглядит как «кнопка не нажимается».
+        var ids = Regex.Matches(preview, "\\bid=\"([^\"]+)\"")
+            .Select(match => match.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var links = Regex.Matches(preview, "href=\"#([^\"]+)\"")
+            .Select(match => match.Groups[1].Value)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.NotEmpty(links);
+        var broken = links.Where(link => !ids.Contains(link)).ToList();
+        Assert.True(broken.Count == 0, "ссылки в никуда: " + string.Join(", ", broken));
+    }
+
+    [Fact]
     public void Все_проекты_попадают_в_решение()
     {
         string root = RepoRoot();

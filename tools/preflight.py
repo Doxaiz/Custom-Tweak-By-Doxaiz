@@ -533,6 +533,43 @@ def p11_projects() -> str:
     return f"{len(real)} проектов: каждый в решении, лишних ссылок нет"
 
 
+def html_link_problems(pages: list[tuple[str, str]]) -> list[str]:
+    """Ссылки внутри витрин: якорь обязан вести на существующий id, файл — существовать.
+
+    Повод конкретный: витрина макета сама на себя ссылается 68 раз («#настройки», «#маршруты»).
+    Переименовали раздел — ссылка молча перестаёт работать, а снаружи это выглядит как «кнопка
+    не нажимается». Проверка ловит это до отправки.
+    """
+    problems = []
+    for name, text in pages:
+        ids = set(re.findall(r'\bid="([^"]+)"', text))
+        for link in re.findall(r'href="#([^"]+)"', text):
+            if link not in ids:
+                problems.append(f"{name}: ссылка «#{link}» ведёт в никуда — раздела с таким id нет")
+        for link in re.findall(r'href="([^"#][^"]*)"', text):
+            # Внешние адреса не проверяем: их существование — не наше дело, а сеть в проверке
+            # сделала бы её медленной и непостоянной. Смотрим только свои файлы.
+            if "://" in link or link.startswith(("//", "data:", "mailto:", "javascript:")):
+                continue
+            target = link.split("?")[0].split("#")[0]
+            if not target:
+                continue
+            if not (DOCS / target).exists():
+                problems.append(f"{name}: ссылка «{link}» ведёт на несуществующий файл")
+    # Одна и та же битая ссылка встречается в витрине трижды; человеку нужна одна строка, а не три.
+    return list(dict.fromkeys(problems))
+
+
+def p12_html_links(pages: list[tuple[str, str]] | None = None) -> str:
+    if pages is None:
+        pages = [(path.name, read(path)) for path in walk(DOCS, ".html")]
+    problems = html_link_problems(pages)
+    if problems:
+        raise Fail("; ".join(problems[:3]))
+    anchors = sum(len(re.findall(r'href="#', text)) for _, text in pages)
+    return f"{len(pages)} витрин, {anchors} внутренних ссылок: все ведут туда, куда обещают"
+
+
 CHECKS = [
     ("P1", "Python компилируется", p1_python),
     ("P2", "JavaScript проходит node --check", p2_javascript),
@@ -545,6 +582,7 @@ CHECKS = [
     ("P9", "маркеры незавершённой правки", p9_markers),
     ("P10", "имена переносятся на Windows", p10_windows_names),
     ("P11", "все проекты в решении", p11_projects),
+    ("P12", "якоря в витринах", p12_html_links),
 ]
 
 
@@ -579,6 +617,10 @@ def selftest() -> int:
     cases.append(("P10", "в имя попал символ, запрещённый Windows", None, None,
                   lambda: p10_windows_names(["docs/что?то.md"])))
     solution = read(ROOT / "PingForge.slnx")
+    cases.append(("P12", "якорь ведёт в никуда", None, None,
+                  lambda: p12_html_links([("проба.html", '<a href="#нет-такого">x</a>')])))
+    cases.append(("P12", "ссылка ведёт на несуществующий файл", None, None,
+                  lambda: p12_html_links([("проба.html", '<a href="нет-такого.md">x</a>')])))
     cases.append(("P11", "в решении проект, которого нет", ROOT / "PingForge.slnx",
                   solution.replace("</Solution>", '  <Project Path="src/Ghost/Ghost.csproj" />\n</Solution>'),
                   p11_projects))
