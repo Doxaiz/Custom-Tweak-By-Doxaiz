@@ -130,6 +130,9 @@ public sealed class LatencyClaimsTests
         // вписанное число — ещё одна копия, которая устаревает молча. Так и вышло: «123 проверки»
         // пережило и настоящие 125, и поймал это не тест, а P13 в tools/preflight.py — сверка
         // с ответом самих проверок страниц.
-        Assert.Contains("проверок подробного макета", readme, StringComparison.Ordinal);
+        // Переводы строк схлопываются: README переносится по ширине, и фраза может стоять
+        // на двух строках — это вёрстка, а не смысл.
+        string flat = Regex.Replace(readme, @"\s+", " ");
+        Assert.Contains("проверок подробного макета", flat, StringComparison.Ordinal);
     }
 }
