@@ -148,6 +148,44 @@ public sealed class ExamplesAndVerificationTests
     }
 
     [Fact]
+    public void Каждый_инструмент_кто_то_запускает()
+    {
+        // Инструмент, который никто не запускает, — это проверка, которой не существует.
+        // Нашлось живьём: tools/browser_check_site.js — 276 строк настоящей проверки меню
+        // в настоящем браузере — не вызывался ниоткуда и ничего не проверял.
+        string root = RepoRoot();
+        string toolsDir = Path.Combine(root, "tools");
+        var tools = Directory.GetFiles(toolsDir)
+            .Where(path => path.EndsWith(".py", StringComparison.Ordinal)
+                           || path.EndsWith(".js", StringComparison.Ordinal))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
+        Assert.NotEmpty(tools);
+
+        var automation = new List<string>
+        {
+            File.ReadAllText(Path.Combine(root, ".github", "workflows", "build.yml")),
+        };
+        automation.AddRange(Directory.GetFiles(Path.Combine(root, "scripts"), "*.ps1", SearchOption.AllDirectories)
+            .Select(File.ReadAllText));
+        automation.AddRange(tools
+            .Where(path => Path.GetFileName(path) != "preflight.py")
+            .Select(File.ReadAllText));
+
+        var orphans = new List<string>();
+        foreach (string tool in tools)
+        {
+            string name = Path.GetFileName(tool);
+            bool used = automation.Any(text => text.Contains(name, StringComparison.Ordinal));
+            bool manual = File.ReadAllText(tool).Contains("Запуск вручную", StringComparison.Ordinal);
+            if (!used && !manual) orphans.Add(name);
+        }
+
+        Assert.True(orphans.Count == 0,
+            "инструменты, которые никто не запускает и которые не помечены ручными: " + string.Join(", ", orphans));
+    }
+
+    [Fact]
     public void Числа_карточек_в_README_не_выдуманы()
     {
         // Число проверок страниц знает только сами проверки — их сверяет P13 в tools/preflight.py.

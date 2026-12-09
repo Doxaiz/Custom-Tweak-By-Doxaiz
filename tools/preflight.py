@@ -658,6 +658,57 @@ def p13_doc_numbers(claims: list[tuple[str, str, int]] | None = None,
     return detail
 
 
+def automation_texts() -> list[tuple[str, str]]:
+    """Всё, что запускает что-то само: прогон, скрипты, тесты и другие инструменты."""
+    texts = []
+    if WORKFLOW.exists():
+        texts.append((WORKFLOW.name, read(WORKFLOW)))
+    for folder in (ROOT / "scripts", ROOT / "installer"):
+        for path in walk(folder, ".ps1"):
+            texts.append((path.name, read(path)))
+    # Тесты и сама предполётная проверка в свидетели не годятся: упоминание имени в комментарии
+    # или в тексте теста ничего не запускает. Свидетелем может быть только тот, кто действительно
+    # запускает: прогон, скрипт установки, другой инструмент.
+    for suffix in (".py", ".js"):
+        for path in walk(TOOLS, suffix):
+            if path.name == "preflight.py":
+                continue
+            texts.append((path.name, read(path)))
+    return texts
+
+
+def tool_orphans(tools: list[tuple[str, str]], texts: list[tuple[str, str]]) -> tuple[list[str], list[str]]:
+    """Кто запускает каждый инструмент: сборка, другой инструмент — или человек вручную."""
+    orphans, manual = [], []
+    for name, text in tools:
+        used = any(name in blob for other, blob in texts if other != name)
+        if used:
+            continue
+        if "Запуск вручную" in text:
+            manual.append(name)
+        else:
+            orphans.append(name)
+    return orphans, manual
+
+
+def p14_tool_owners() -> str:
+    """Инструмент, который никто не запускает, — это проверка, которой не существует.
+
+    Найдено на живом месте: `tools/browser_check_site.js` — 276 строк настоящей проверки меню
+    в настоящем браузере — не запускался ни из сборки, ни из другого инструмента, ни из тестов.
+    Он выглядел как часть проекта и не проверял ничего. Теперь такие инструменты либо
+    запускаются автоматически, либо прямо помечены «Запуск вручную» — и это видно в отчёте.
+    """
+    tools = [(path.name, read(path)) for path in walk(TOOLS, ".py") + walk(TOOLS, ".js")]
+    orphans, manual = tool_orphans(tools, automation_texts())
+    if orphans:
+        raise Fail("инструмент никто не запускает и он не помечен ручным: " + ", ".join(orphans[:3]))
+    detail = f"{len(tools)} инструментов: автоматических {len(tools) - len(manual)}"
+    if manual:
+        detail += f", ручных {len(manual)} ({', '.join(manual)})"
+    return detail
+
+
 CHECKS = [
     ("P1", "Python компилируется", p1_python),
     ("P2", "JavaScript проходит node --check", p2_javascript),
@@ -672,7 +723,16 @@ CHECKS = [
     ("P11", "все проекты в решении", p11_projects),
     ("P12", "якоря в витринах", p12_html_links),
     ("P13", "числа в текстах", p13_doc_numbers),
+    ("P14", "у каждого инструмента есть хозяин", p14_tool_owners),
 ]
+
+
+def selftest_orphan_tool() -> str:
+    """Подделка для P14: инструмент, которого нет ни в прогоне, ни в скриптах, ни у других."""
+    orphans, _ = tool_orphans([("забытый.py", "print(1)")], [("build.yml", "ничего про инструменты")])
+    if orphans:
+        raise Fail("инструмент никто не запускает и он не помечен ручным: " + ", ".join(orphans))
+    return "инструмент на месте"
 
 
 def selftest() -> int:
@@ -706,6 +766,7 @@ def selftest() -> int:
     cases.append(("P10", "в имя попал символ, запрещённый Windows", None, None,
                   lambda: p10_windows_names(["docs/что?то.md"])))
     solution = read(ROOT / "PingForge.slnx")
+    cases.append(("P14", "инструмент никто не запускает", None, None, selftest_orphan_tool))
     cases.append(("P13", "в README обещано чужое число проверок", None, None,
                   lambda: p13_doc_numbers([("макет", "README.md", 123)], {"макет": 125, "витрина": 89, "карточки": 47})))
     cases.append(("P12", "якорь ведёт в никуда", None, None,
