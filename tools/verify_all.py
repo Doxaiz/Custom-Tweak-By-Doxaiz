@@ -52,6 +52,7 @@ TOOLS = ROOT / "tools"
 SITE = DOCS / "custom-tweak-by-doxaiz.html"
 PREVIEW = DOCS / "pingforge-ui-preview.html"
 CATALOG = DOCS / "catalog.json"
+CHANGELOG_FILE = ROOT / "CHANGELOG.md"
 EXAMPLES = DOCS / "ПРИМЕРЫ.md"
 
 # В документах заглушкой считается и «undefined»/«NaN» (число не посчиталось), а в коде
@@ -253,7 +254,12 @@ def m7_site_cards(tmp: Path, tests: int) -> str:
 
 # ── M8: число автотестов ──────────────────────────────────────────────────────────────────
 def m8_test_count(tmp: Path, tests: int) -> str:
-    """Число автотестов берётся из журнала прогона, а не вписывается руками."""
+    """Число автотестов берётся из журнала прогона, а не вписывается руками.
+
+    Проверяются два места, где это число обещают человеку: страница макета и верхний раздел
+    журнала изменений — он же тело релиза. Второе нашлось на живой ошибке: в теле релиза
+    стояло 1 424, когда прогон давал 1 425, и заметить это было нечем.
+    """
     if tests <= 0:
         return "пропущено: число тестов не передано"
     preview = read(PREVIEW)
@@ -261,7 +267,23 @@ def m8_test_count(tmp: Path, tests: int) -> str:
         raise Fail(f"в макете нет фактического числа автотестов ({tests})")
     if "12 тестов" in preview:
         raise Fail("в макете осталось устаревшее «12 тестов»")
-    return f"макет называет {tests} автотестов — столько же, сколько в журнале прогона"
+
+    changelog = read(ROOT / "CHANGELOG.md")
+    sections = re.split(r"^## \[", changelog, flags=re.MULTILINE)
+    if len(sections) < 2:
+        raise Fail("в CHANGELOG.md нет разделов версий")
+
+    # Берётся только верхний раздел: ниже история, и её числа обязаны оставаться прежними.
+    current = sections[1]
+    claimed = re.findall(r"Автотестов стало ([\d\s\u00a0]+)", current)
+    if not claimed:
+        raise Fail("в текущем разделе CHANGELOG.md нет строки «Автотестов стало N»")
+    # Верхний раздел копится кругами: в нём есть и прошлые числа («стало 1 412»), и они —
+    # история того круга. Текущее число называет последняя такая строка раздела.
+    latest = int(re.sub(r"\D", "", claimed[-1]))
+    if latest != tests:
+        raise Fail(f"тело релиза называет {latest} автотестов, а в прогоне {tests}")
+    return f"макет и тело релиза называют {tests} автотестов — столько же, сколько в журнале прогона"
 
 
 # ── проверка самих проверок ───────────────────────────────────────────────────────────────
@@ -289,6 +311,9 @@ def selftest() -> int:
     # больше — ни одна проверка продукта на него не смотрит.
     markers_file = TOOLS / "check_examples.js"
 
+    # M8 проверяет число автотестов в теле релиза: подделка — заведомо чужое число в верхнем разделе.
+    changelog_text = re.sub(r"Автотестов стало [\d\s\u00a0]+", "Автотестов стало 987654 ", read(CHANGELOG_FILE), count=1)
+
     site_text = read(SITE)
     gone = data["tweaks"][5]["titleRu"]
     site_text = site_text.replace(f'class="tw-title">{gone}<', 'class="tw-title">Удалено<', 1)
@@ -301,11 +326,14 @@ def selftest() -> int:
         ("M7", "с витрины пропала карточка", lambda tmp: patch(SITE, site_text), m7_site_cards),
         # Маркер собирается по частям: если написать его целиком, предполётная проверка найдёт
         # его в этом файле и покраснеет на самом деле — правильное поведение, но не тот случай.
+        ("M8", "в теле релиза чужое число тестов",
+         lambda tmp: patch(CHANGELOG_FILE, changelog_text), lambda tmp, tests: m8_test_count(tmp, 987654)),
         ("M11", "в скрипт попал конфликтный маркер",
          lambda tmp: patch(markers_file, read(markers_file) + "\n// " + "<" * 7 + " HEAD\n"), m11_preflight),
     ]
 
-    originals = {path: read(path) for path in {CATALOG, EXAMPLES, SITE, DOCS / "АРХИТЕКТУРА.md", markers_file}}
+    originals = {path: read(path) for path in
+                 {CATALOG, EXAMPLES, SITE, DOCS / "АРХИТЕКТУРА.md", markers_file, CHANGELOG_FILE}}
     caught = 0
     print("Проверка проверок: подкладываю заведомо испорченные файлы")
     with tempfile.TemporaryDirectory() as tmpdir:
