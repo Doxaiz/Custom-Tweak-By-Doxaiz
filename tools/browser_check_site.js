@@ -4,7 +4,11 @@
 // работоспособность меню и пресетов подтверждается здесь: кликаем как пользователь и смотрим,
 // какой экран реально виден на странице (offsetParent + размеры), и сохраняем скриншоты.
 //
-// Запуск: NODE_PATH=/var/tmp node tools/browser_check_site.js docs/custom-tweak-by-doxaiz.html /var/tmp/shots
+// Запуск вручную: NODE_PATH=/var/tmp node tools/browser_check_site.js docs/custom-tweak-by-doxaiz.html /var/tmp/shots
+//
+// Почему вручную: нужен настоящий Chrome, а его нельзя скачать на сборочной машине без сети
+// к загрузчику. Поэтому инструмент существует и работает у человека, но автоматически не бежит —
+// и говорит об этом прямо, чтобы его не считали частью сборки (P14 у tools/preflight.py).
 
 const fs = require('fs');
 const path = require('path');
