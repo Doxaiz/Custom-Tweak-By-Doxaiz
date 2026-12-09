@@ -148,6 +148,30 @@ public sealed class ExamplesAndVerificationTests
     }
 
     [Fact]
+    public void Числа_карточек_в_README_не_выдуманы()
+    {
+        // Число проверок страниц знает только сами проверки — их сверяет P13 в tools/preflight.py.
+        // А число карточек считается прямо здесь, из каталога: README обещает «все 47 карточек»,
+        // и это обязано быть правдой, а не однажды верным воспоминанием.
+        string root = RepoRoot();
+        string readme = File.ReadAllText(Path.Combine(root, "README.md"));
+        string catalogText = File.ReadAllText(Path.Combine(root, "docs", "catalog.json"));
+        using var catalog = JsonDocument.Parse(catalogText);
+        int actual = catalog.RootElement.GetProperty("tweaks").GetArrayLength();
+
+        var claimed = Regex.Matches(readme, "(\\d+)\\s+карточ")
+            .Select(match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+            .ToList();
+
+        Assert.NotEmpty(claimed);
+        Assert.True(claimed.All(number => number == actual),
+            "README называет не то число карточек: " + string.Join(", ", claimed) + ", а в каталоге " + actual);
+
+        string preflight = File.ReadAllText(Path.Combine(root, "tools", "preflight.py"));
+        Assert.Contains("def p13_doc_numbers", preflight, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Якоря_в_витрине_ведут_на_существующие_разделы()
     {
         string root = RepoRoot();
