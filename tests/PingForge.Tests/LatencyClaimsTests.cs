@@ -126,7 +126,10 @@ public sealed class LatencyClaimsTests
         string readme = Read("checked-README.md");
 
         Assert.Contains("docs/ЗАДЕРЖКА.md", readme, StringComparison.Ordinal);
-        // Число проверок макета в README тоже не должно отставать от жизни.
-        Assert.Contains("123 проверки", readme, StringComparison.Ordinal);
+        // README обязан называть число проверок макета, но само число здесь не вписывается:
+        // вписанное число — ещё одна копия, которая устаревает молча. Так и вышло: «123 проверки»
+        // пережило и настоящие 125, и поймал это не тест, а P13 в tools/preflight.py — сверка
+        // с ответом самих проверок страниц.
+        Assert.Contains("проверок подробного макета", readme, StringComparison.Ordinal);
     }
 }
