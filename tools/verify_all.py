@@ -20,6 +20,9 @@
   M8  Число автотестов на страницах совпадает с фактическим (если оно передано).
   M9  Перерисовка документа с примерами: он тоже продукт генератора, а не рукопись.
   M10 Примеры маршрутов: независимый расчёт, документ и перерисовка совпадают.
+  M11 Предполётная проверка (tools/preflight.py) как отдельный способ: она судит не продукт,
+      а сами файлы — синтаксис, имена, якоря, решения, — и потому не делит код ни с одним
+      из методов выше. Её провал означает «файл сломан», а не «факт не сошёлся».
 
   --selftest    Проверка самих проверок: во временную копию подкладывается заведомо
                 испорченный файл (повторяющийся код, чужое значение, битая ссылка,
@@ -281,6 +284,11 @@ def selftest() -> int:
 
     link_text = "# Заголовок\n\nСсылка на несуществующий файл: [нет](НЕТ-ТАКОГО.md)\n"
 
+    # M11 судит файлы, поэтому портить надо настоящий файл: испорченный Python сломал бы саму
+    # матрицу, а конфликтный маркер в проверке витрины ловится предполётной проверкой и ничем
+    # больше — ни одна проверка продукта на него не смотрит.
+    markers_file = TOOLS / "check_examples.js"
+
     site_text = read(SITE)
     gone = data["tweaks"][5]["titleRu"]
     site_text = site_text.replace(f'class="tw-title">{gone}<', 'class="tw-title">Удалено<', 1)
@@ -291,9 +299,13 @@ def selftest() -> int:
         ("M5", "в документ дописали TODO", lambda tmp: patch(DOCS / "АРХИТЕКТУРА.md", doc_text), m5_placeholders),
         ("M6", "ссылка ведёт в никуда", lambda tmp: patch(DOCS / "АРХИТЕКТУРА.md", link_text), m6_links),
         ("M7", "с витрины пропала карточка", lambda tmp: patch(SITE, site_text), m7_site_cards),
+        # Маркер собирается по частям: если написать его целиком, предполётная проверка найдёт
+        # его в этом файле и покраснеет на самом деле — правильное поведение, но не тот случай.
+        ("M11", "в скрипт попал конфликтный маркер",
+         lambda tmp: patch(markers_file, read(markers_file) + "\n// " + "<" * 7 + " HEAD\n"), m11_preflight),
     ]
 
-    originals = {path: read(path) for path in {CATALOG, EXAMPLES, SITE, DOCS / "АРХИТЕКТУРА.md"}}
+    originals = {path: read(path) for path in {CATALOG, EXAMPLES, SITE, DOCS / "АРХИТЕКТУРА.md", markers_file}}
     caught = 0
     print("Проверка проверок: подкладываю заведомо испорченные файлы")
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -377,6 +389,28 @@ def m10_route_examples(tmp: Path, tests: int) -> str:
     return f"{len(results)} разборов совпали с независимым расчётом и с перерисовкой"
 
 
+# ── M11: предполётная проверка ────────────────────────────────────────────────────────────
+def m11_preflight(tmp: Path, tests: int) -> str:
+    """Предполётная проверка отдельным способом.
+
+    Она смотрит на другое, чем M1–M10: те сверяют факты о продукте, а эта — целы ли сами файлы
+    (синтаксис, имена для Windows, якоря, проекты в решении). Общего кода с методами выше у неё
+    нет, поэтому её «ок» добавляет к картине что-то новое, а не повторяет уже сказанное.
+    """
+    script = TOOLS / "preflight.py"
+    if not script.exists():
+        raise Fail("нет tools/preflight.py — предполётной проверки не существует")
+    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    if done.returncode != 0:
+        broken = [line.strip() for line in done.stdout.splitlines() if "ПРОВАЛ" in line]
+        raise Fail("предполётная проверка нашла поломку: " + ("; ".join(broken[:3]) or done.stdout[-200:]))
+    count = re.search(r"=== проверок (\d+)", done.stdout)
+    if not count:
+        raise Fail("предполётная проверка не сказала, сколько проверок сделала")
+    return f"{count.group(1)} проверок файлов, провалов 0"
+
+
 METHODS = [
     ("M1", "перерисовка витрины", m1_site_redraw),
     ("M2", "перерисовка макета", m2_preview_redraw),
@@ -389,6 +423,7 @@ METHODS = [
     ("M9", "перерисовка примеров", m9_examples_redraw),
     # Номер способа двузначный — это нормально: список растёт, а не переписывается.
     ("M10", "примеры маршрутов ↔ независимый расчёт", m10_route_examples),
+    ("M11", "предполётная проверка файлов", m11_preflight),
 ]
 
 

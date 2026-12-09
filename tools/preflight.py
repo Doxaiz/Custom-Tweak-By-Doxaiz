@@ -570,6 +570,94 @@ def p12_html_links(pages: list[tuple[str, str]] | None = None) -> str:
     return f"{len(pages)} витрин, {anchors} внутренних ссылок: все ведут туда, куда обещают"
 
 
+# Числа, которые в текстах звучат как «сколько проверено». Каждая пара: что за число и как
+# оно написано в документе. Настоящее значение берётся у того, кто его знает: у проверок страниц
+# и у каталога, — а не у самих документов.
+NUMBER_CLAIMS = [
+    ("макет", r"(\d+)\s+провер\w*\s+(?:подробного\s+)?макета"),
+    ("витрина", r"(\d+)\s+провер\w*\s+витрины"),
+    ("карточки", r"(\d+)\s+карточ\w*"),
+]
+
+
+def checker_count(script: str, page: Path) -> int | None:
+    """Сколько проверок прошло — из ответа самой проверки, а не из документов."""
+    try:
+        done = subprocess.run(["node", str(TOOLS / script), str(page)], cwd=ROOT,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return None
+    if done.returncode != 0:
+        return None
+    found = re.search(r"пройдено (\d+)", done.stdout)
+    return int(found.group(1)) if found else None
+
+
+def actual_numbers() -> dict[str, int | None]:
+    cards = None
+    catalog_path = DOCS / "catalog.json"
+    if catalog_path.exists():
+        try:
+            cards = len(json.loads(read(catalog_path))["tweaks"])
+        except (KeyError, ValueError):
+            cards = None
+    return {
+        "макет": checker_count("check_ui_preview.js", DOCS / "pingforge-ui-preview.html"),
+        "витрина": checker_count("check_app_site.js", DOCS / "custom-tweak-by-doxaiz.html"),
+        "карточки": cards,
+    }
+
+
+def doc_numbers(documents: list[tuple[str, str]]) -> list[tuple[str, str, int]]:
+    claims = []
+    for name, text in documents:
+        for kind, pattern in NUMBER_CLAIMS:
+            for match in re.finditer(pattern, text):
+                claims.append((kind, name, int(match.group(1))))
+    return claims
+
+
+def number_problems(claims: list[tuple[str, str, int]], actual: dict[str, int | None]) -> list[str]:
+    problems = []
+    for kind, name, claimed in claims:
+        real = actual.get(kind)
+        if real is None:  # сверить не с чем — молчим, но и не подтверждаем
+            continue
+        if claimed != real:
+            problems.append(f"{name}: «{claimed}» — на самом деле {real} ({kind})")
+    return problems
+
+
+def p13_doc_numbers(claims: list[tuple[str, str, int]] | None = None,
+                    actual: dict[str, int | None] | None = None) -> str:
+    """Числа в текстах: «125 проверок подробного макета» и «все 47 карточек».
+
+    Найдено на живом месте: README обещал «123 проверки подробного макета и 77 проверок витрины»
+    и «все 47 карточек», а проверки страниц уже давали 125 и 89. Числа в прозе не обновлял никто,
+    потому что их никто не сверял; читатель видел выдуманное число, и это ровно тот случай,
+    которого быть не должно.
+    """
+    if claims is None:
+        documents = [(path.name, read(path)) for path in walk(DOCS, ".md")]
+        readme = ROOT / "README.md"
+        if readme.exists():
+            documents.append((readme.name, read(readme)))
+        claims = doc_numbers(documents)
+    if actual is None:
+        actual = actual_numbers()
+
+    problems = number_problems(claims, actual)
+    if problems:
+        raise Fail("числа в документах разошлись с настоящими: " + "; ".join(problems[:3]))
+
+    verified = sum(1 for kind, _, _ in claims if actual.get(kind) is not None)
+    skipped = len(claims) - verified
+    detail = f"проверено чисел в текстах: {verified} — все совпали с настоящими"
+    if skipped:
+        detail += f"; не сверено: {skipped} (нет node или jsdom — эти числа не подтверждены)"
+    return detail
+
+
 CHECKS = [
     ("P1", "Python компилируется", p1_python),
     ("P2", "JavaScript проходит node --check", p2_javascript),
@@ -583,6 +671,7 @@ CHECKS = [
     ("P10", "имена переносятся на Windows", p10_windows_names),
     ("P11", "все проекты в решении", p11_projects),
     ("P12", "якоря в витринах", p12_html_links),
+    ("P13", "числа в текстах", p13_doc_numbers),
 ]
 
 
@@ -617,6 +706,8 @@ def selftest() -> int:
     cases.append(("P10", "в имя попал символ, запрещённый Windows", None, None,
                   lambda: p10_windows_names(["docs/что?то.md"])))
     solution = read(ROOT / "PingForge.slnx")
+    cases.append(("P13", "в README обещано чужое число проверок", None, None,
+                  lambda: p13_doc_numbers([("макет", "README.md", 123)], {"макет": 125, "витрина": 89, "карточки": 47})))
     cases.append(("P12", "якорь ведёт в никуда", None, None,
                   lambda: p12_html_links([("проба.html", '<a href="#нет-такого">x</a>')])))
     cases.append(("P12", "ссылка ведёт на несуществующий файл", None, None,
