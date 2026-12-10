@@ -709,6 +709,59 @@ def p14_tool_owners() -> str:
     return detail
 
 
+# Проверки страниц и примеров: каждая обязана отказаться от пустого входа.
+CHECKERS = [
+    ("check_app_site.js", ".html", "витрина"),
+    ("check_ui_preview.js", ".html", "макет"),
+    ("check_examples.js", ".md", "примеры"),
+]
+
+
+def blank_verdict(name: str, returncode: int, output: str) -> str:
+    """Проверка на пустом файле обязана не согласиться.
+
+    Если она говорит «проблем 0» на пустом документе, значит её условия выполняются сами
+    собой — и на настоящем файле она тоже ничего не проверяет. Это и есть тихая смерть
+    проверки: она остаётся в сборке, зеленеет и не смотрит ни на что.
+    """
+    if returncode != 0 and "проблем 0" not in output:
+        return "не проглотила"
+    raise Fail(f"{name}: на пустом файле сказала «всё хорошо» — такая проверка ничего не проверяет")
+
+
+def p15_blank_input() -> str:
+    try:
+        subprocess.run(["node", "--version"], capture_output=True, check=True)
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return "пропущено: node нет — пустой вход проверить нечем"
+
+    # Хвосты прошлых прогонов убираем: файл-проба в docs/ не должен пережить проверку.
+    for stale in DOCS.glob("_предполётная-проба-*"):
+        stale.unlink(missing_ok=True)
+
+    judged, crashed = [], []
+    for script, suffix, what in CHECKERS:
+        probe = DOCS / f"_предполётная-проба-{script.replace('.', '-')}{suffix}"
+        probe.write_text("", encoding="utf-8")
+        try:
+            done = subprocess.run(["node", str(TOOLS / script), str(probe)], cwd=ROOT,
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace")
+        finally:
+            probe.unlink(missing_ok=True)
+        blank_verdict(script, done.returncode, done.stdout)
+        if "проблем" in done.stdout:
+            judged.append(what)
+        else:
+            crashed.append(what)
+
+    detail = f"{len(CHECKERS)} проверки отказались от пустого входа"
+    if judged:
+        detail += f" (осудили: {', '.join(judged)})"
+    if crashed:
+        detail += f" (упали, но не согласились: {', '.join(crashed)})"
+    return detail
+
+
 CHECKS = [
     ("P1", "Python компилируется", p1_python),
     ("P2", "JavaScript проходит node --check", p2_javascript),
@@ -724,6 +777,7 @@ CHECKS = [
     ("P12", "якоря в витринах", p12_html_links),
     ("P13", "числа в текстах", p13_doc_numbers),
     ("P14", "у каждого инструмента есть хозяин", p14_tool_owners),
+    ("P15", "проверки не глотают пустоту", p15_blank_input),
 ]
 
 
@@ -767,6 +821,8 @@ def selftest() -> int:
                   lambda: p10_windows_names(["docs/что?то.md"])))
     solution = read(ROOT / "PingForge.slnx")
     cases.append(("P14", "инструмент никто не запускает", None, None, selftest_orphan_tool))
+    cases.append(("P15", "проверка согласилась с пустым файлом", None, None,
+                  lambda: blank_verdict("проба.js", 0, "=== пройдено 12, проблем 0 ===")))
     cases.append(("P13", "в README обещано чужое число проверок", None, None,
                   lambda: p13_doc_numbers([("макет", "README.md", 123)], {"макет": 125, "витрина": 89, "карточки": 47})))
     cases.append(("P12", "якорь ведёт в никуда", None, None,

@@ -148,6 +148,22 @@ public sealed class ExamplesAndVerificationTests
     }
 
     [Fact]
+    public void Проверка_не_соглашается_с_пустым_файлом()
+    {
+        // Проверка, которая на пустом документе говорит «проблем 0», проверяет саму себя,
+        // а не документ. Такую смерть не видно: шаг в сборке остаётся, зелёный, и не смотрит
+        // ни на что. tools/preflight.py (P15) требует от каждой проверки отказа от пустоты.
+        string preflight = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "preflight.py"));
+
+        Assert.Contains("def p15_blank_input", preflight, StringComparison.Ordinal);
+        Assert.Contains("def blank_verdict", preflight, StringComparison.Ordinal);
+        foreach (string checker in new[] { "check_app_site.js", "check_ui_preview.js", "check_examples.js" })
+        {
+            Assert.Contains(checker, preflight, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void Каждый_инструмент_кто_то_запускает()
     {
         // Инструмент, который никто не запускает, — это проверка, которой не существует.
