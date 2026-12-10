@@ -148,6 +148,21 @@ public sealed class ExamplesAndVerificationTests
     }
 
     [Fact]
+    public void Проверка_витрины_смотрит_на_названия_и_цвета()
+    {
+        // Обе проверки появились после того, как нашлось: страница с подменённым названием твика
+        // и с цветом мимо темы проходила проверку витрины с результатом «89 пройдено». Ловил это
+        // только независимый метод в tools/verify_all.py — то есть при поломке самой проверки
+        // страницу не проверил бы никто.
+        string checker = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "check_app_site.js"));
+
+        Assert.Contains("названия всех карточек взяты из каталога", checker, StringComparison.Ordinal);
+        Assert.Contains("catalog.tweaks.map(t => t.titleRu)", checker, StringComparison.Ordinal);
+        Assert.Contains("в разметке нет цветов мимо темы", checker, StringComparison.Ordinal);
+        Assert.Contains("tokenColors", checker, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Проверка_не_соглашается_с_пустым_файлом()
     {
         // Проверка, которая на пустом документе говорит «проблем 0», проверяет саму себя,
