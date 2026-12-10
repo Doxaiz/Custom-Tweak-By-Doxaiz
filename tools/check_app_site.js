@@ -83,6 +83,21 @@ const rootEnd = css.indexOf('}', css.indexOf(':root'));
 const strayColors = [...new Set((css.slice(rootEnd + 1).match(/#[0-9a-fA-F]{6}\b/g) || []))];
 check('в стилях нет цветов по месту — только токены темы', strayColors.length === 0, strayColors.join(', '));
 
+// То же самое, но для разметки: цвет можно вписать прямо в атрибут style, и тогда правило для
+// стилей его не увидит. Найдено живьём: страница с «style=\"color:#123456\"» проходила проверку
+// с результатом «89 проверок пройдено».
+//
+// В графиках цвет стоит презентационным атрибутом (`stroke="#4ade80"`): там var() не работает,
+// это не CSS. Поэтому правило мягче и честнее: в разметке разрешены только те цвета, которые
+// объявлены токенами в :root. Чужой цвет — ошибка, тот же токен — не выдумка.
+const tokenColors = new Set(((css.slice(css.indexOf(':root'), rootEnd).match(/#[0-9a-fA-F]{6}\b/g)) || [])
+  .map((v) => v.toLowerCase()));
+const markupOnly = html.replace(/<style[\s\S]*?<\/style>/gi, '');
+const markupColors = [...new Set((markupOnly.match(/#[0-9a-fA-F]{6}\b/g) || []))];
+const foreignColors = markupColors.filter((v) => !tokenColors.has(v.toLowerCase()));
+check('в разметке нет цветов мимо темы: каждый цвет — токен из :root',
+  foreignColors.length === 0, foreignColors.join(', '));
+
 // ── контраст ─────────────────────────────────────────────────────────────────────────────────
 // «Читаемо» — это число, а не впечатление. Считаем по WCAG 2.1 ровно для тех пар, которые
 // человек видит постоянно: основной текст, подписи и тёмные буквы на цветных кнопках.
@@ -212,6 +227,17 @@ check('по умолчанию включено 23 (только рекомен�
   `${cards.filter(c => c.querySelector('.sw input').checked).length}`);
 check('у каждой карточки есть вердикт словами',
   cards.every(c => /включать|по желанию|осторожно|не советуем/.test(text(c.querySelector('.v')))));
+// Названия карточек сверяются с каталогом: страница рисуется из него, и придуманного названия
+// в ней быть не может. Раньше это ловил только независимый метод в tools/verify_all.py —
+// то есть при поломке этой проверки страницу не проверял никто.
+const cardTitles = cards.map(c => text(c.querySelector('.tw-title')));
+const catalogTitles = catalog.tweaks.map(t => t.titleRu);
+const strangers = cardTitles.filter(t => !catalogTitles.includes(t));
+const missing = catalogTitles.filter(t => !cardTitles.includes(t));
+check('названия всех карточек взяты из каталога, придуманных нет',
+  strangers.length === 0 && missing.length === 0,
+  `лишние: ${strangers.join(', ') || '—'}; пропали: ${missing.join(', ') || '—'}`);
+
 check('подкатегории подписаны',
   ['Пинг и сеть', 'Скорость', 'ФПС и кадры', 'Задержка ввода', 'Система']
     .every(t => text(tweaks).includes(t)));
