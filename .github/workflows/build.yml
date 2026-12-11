@@ -20,6 +20,10 @@ on:
 
 permissions:
   contents: write
+  # Нужно ровно для одного: если живая проверка упала, рассказать о причине комментарием
+  # в pull request. Аннотации GitHub обрезает (10 на шаг, 50 на прогон), а журнал прогона
+  # не всегда под рукой — проверка обязана объяснить себя там, где её прочтут.
+  pull-requests: write
 
 jobs:
   build:
@@ -795,7 +799,19 @@ jobs:
             } elseif ($svc.Status -ne 'Running') {
               Start-Service PingForge -ErrorAction SilentlyContinue
             }
-            (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+            # Если служба не поднялась, отчёт обязан назвать её состояние и её собственные слова:
+            # «ждём истекло» без этого не говорит разбирающемуся человеку ничего.
+            try {
+              (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+            } catch {
+              $svcNow = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+              $state = if ($svcNow) { $svcNow.Status.ToString() } else { 'служба не установлена' }
+              $svcLog = Join-Path $env:ProgramData 'PingForge\service.log'
+              $tailLog = if (Test-Path $svcLog) {
+                (@(Get-Content $svcLog | Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 8) -join ' | ') -replace '%','%25' -replace "`r",''
+              } else { "журнала нет: $svcLog" }
+              throw "служба не перешла в Running за 90 с — состояние «$state»; последние строки журнала: $tailLog"
+            }
             Start-Sleep -Seconds 4
 
             $code = 1
@@ -819,7 +835,16 @@ jobs:
               Write-Host "::error $ann::routing-live tail: $last"
               throw "EngineSmoke exit $code"
             }
-            if ($routeLine -notmatch '6/7') { throw 'line [6/7] missing from smoke output' }
+            if ($routeLine -notmatch '6/7') {
+              # Проверка обязана показать, что она видела сама, иначе «строки нет» — загадка.
+              $six = (($out -split "`n" | Where-Object { $_ -match '\[6/' }) -join ' | ').Trim()
+              $six = $six -replace '%','%25' -replace "`r",''
+              $tailAll = (($out -split "`n" | Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 10) -join ' | ') -replace '%','%25' -replace "`r",''
+              Write-Host "::error $ann::routing-live tail: $tailAll"
+              throw "в выводе утилиты нет строки [6/7] (узлы маршрутизации); строки [6/…]: «$six»; полный вывод: test-results/routing-live.log"
+            }
+            $nodesAnswer = ($routeLine -replace '^.*\[6/7\]\s*', '').Trim()
+            Write-Host "::notice $ann::routing-live узлы маршрутизации: $nodesAnswer"
 
             $uninstaller = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz\Uninstall.exe'
             if (Test-Path $uninstaller) { Start-Process $uninstaller -ArgumentList '/S' -Wait | Out-Null }
@@ -881,8 +906,21 @@ jobs:
           $smoke = "${{ runner.temp }}/art/bin/PingForge.EngineSmoke/release/PingForge.EngineSmoke.exe"
           if (-not (Test-Path $setup)) { throw "no setup file: $setup" }
           if (-not (Test-Path $smoke)) { throw "no smoke file: $smoke" }
-          & tools\u-live-checks.ps1 -SetupPath $setup -SmokePath $smoke
-          if ($LASTEXITCODE -ne 0) { throw "U live checks exit $LASTEXITCODE" }
+          New-Item -ItemType Directory -Force test-results | Out-Null
+          # Скрипт может не дойти даже до своего журнала (например, не разберётся синтаксис).
+          # Тогда причина осталась бы только в журнале прогона, а его читают не всегда —
+          # поэтому исключение кладём рядом, в test-results, откуда его заберёт отчёт о провале.
+          $uCode = 1
+          try {
+            & tools\u-live-checks.ps1 -SetupPath $setup -SmokePath $smoke
+            $uCode = $LASTEXITCODE
+          } catch {
+            $uCode = 1
+            $reason = "Шаг U не смог даже запуститься: $($_.Exception.Message)"
+            Write-Host "::error $reason"
+            Set-Content -Path test-results\u-step-error.txt -Value $reason -Encoding utf8
+          }
+          if ($uCode -ne 0) { throw "U live checks exit $uCode" }
 
       - name: T - uninstall leaves nothing and update keeps state (live)
         shell: pwsh
@@ -1045,6 +1083,53 @@ jobs:
             Write-Host "::error $ann::T failed: $(($_.Exception.Message -replace '[\r\n]+',' ') -replace '%','%25')"
             exit 1
           }
+
+      # Урок, повторяющийся в этом проекте четвёртый раз: проверка, которая не может объяснить,
+      # что она видела, хуже отсутствующей. Аннотации GitHub обрезаются, а журнал прогона
+      # (и артефакт с ним) не всегда доступен читающему. Поэтому провал живой проверки
+      # рассказывает о себе комментарием в pull request: последние строки журналов, дословно.
+      - name: Провал живой проверки — рассказать в pull request
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $lines = New-Object System.Collections.Generic.List[string]
+          $lines.Add('### Живая проверка упала — вот что она видела сама')
+          $lines.Add('')
+          $lines.Add('Этот текст собран автоматически из журналов шага: проверка обязана называть причину,')
+          $lines.Add('а не заставлять читать двадцатиминутный прогон.')
+          # Берём ВСЕ журналы и раскладываем их по свежести: провалившийся шаг пишет последним,
+          # и выбирать «четыре самых больших» значит показать читателю чужие журналы вместо причины.
+          $logs = @(Get-ChildItem test-results -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in '.log', '.txt' } | Sort-Object LastWriteTime -Descending)
+          if ($logs.Count -eq 0) { $lines.Add(''); $lines.Add('Журналов шага нет: каталог `test-results` пуст.') }
+          if ($logs.Count -gt 0) {
+            $lines.Add('')
+            $lines.Add("Журналы в `test-results`, от свежего к старому: " + (@($logs | ForEach-Object { "$($_.Name) ($($_.Length) байт, $($_.LastWriteTime.ToString('HH:mm:ss')))" }) -join ', ') + '.')
+          }
+          foreach ($log in $logs) {
+            $tail = @(Get-Content $log.FullName -ErrorAction SilentlyContinue |
+              Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 10)
+            if ($tail.Count -eq 0) {
+              $lines.Add('')
+              $lines.Add("**``$($log.Name)``** — файл есть, но пуст ($($log.Length) байт).")
+              continue
+            }
+            $lines.Add('')
+            $lines.Add("**``$($log.Name)``** — последние $($tail.Count) непустых строк:")
+            $lines.Add('```')
+            foreach ($t in $tail) { $lines.Add(($t -replace "`r", '')) }
+            $lines.Add('```')
+          }
+          $text = ($lines -join "`n")
+          if ($text.Length -gt 60000) { $text = $text.Substring($text.Length - 60000) }
+          $file = Join-Path $env:RUNNER_TEMP 'failure-comment.md'
+          Set-Content -Path $file -Value $text -Encoding utf8
+          gh pr comment ${{ github.event.pull_request.number }} --body-file $file
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning::комментарий с причиной провала не отправился (gh exit $LASTEXITCODE)" }
 
       - name: Готовые .exe и контрольные суммы
         run: |

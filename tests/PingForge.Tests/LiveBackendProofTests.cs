@@ -240,6 +240,38 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void U_объясняет_себя_когда_служба_не_поднялась_или_молчит()
+    {
+        string script = Read("checked-u-live-checks.ps1");
+
+        // Урок, повторявшийся трижды: проверка, которая врёт о причине, хуже отсутствующей.
+        // Здесь закрыты оба места, где раньше отчёт говорил «не поднялась» и молчал о том,
+        // что видел сам: ожидание статуса и поиск фраз в журнале службы.
+        Assert.Contains("Get-ServiceDiagnosis", script, StringComparison.Ordinal);
+        Assert.Contains("последние строки журнала", script, StringComparison.Ordinal);
+        Assert.Contains("искал фразу", script, StringComparison.Ordinal);
+        Assert.Contains("Get-LogMiss", script, StringComparison.Ordinal);
+
+        // Цикл рестартов виден по событиям Windows, а не по состоянию «Running»:
+        // ноль событий 7031/7034 и есть доказательство, что база не роняла службу.
+        Assert.Contains("Service Control Manager", script, StringComparison.Ordinal);
+        Assert.Contains("нет событий 7031/7034 о ней", script, StringComparison.Ordinal);
+        Assert.Contains("Get-CrashCount $restartSince", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void B_показывает_что_видел_когда_служба_молчит_или_строки_нет()
+    {
+        string workflow = Read("checked-build.yml");
+
+        // «ждём истекло» и «строки [6/7] нет» — это загадки для того, кто будет разбирать прогон.
+        // Отчёт обязан назвать состояние службы, её журнал и то, что реально пришло от утилиты.
+        Assert.Contains("служба не перешла в Running за 90 с", workflow, StringComparison.Ordinal);
+        Assert.Contains("в выводе утилиты нет строки [6/7]", workflow, StringComparison.Ordinal);
+        Assert.Contains("routing-live узлы маршрутизации", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");

@@ -29,6 +29,44 @@ function Fail([string]$text) {
     Ann 'error' "FAIL: $text"
 }
 
+# Когда проверка не может решить, кто виноват, она обязана показать, что видела сама:
+# состояние службы, жив ли процесс, что в журнале и сколько раз Windows её перезапускала.
+# Иначе отчёт «служба не поднялась» ничего не говорит человеку, который будет это разбирать.
+function Get-ServiceDiagnosis([string]$why) {
+    $svc = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+    $state = if ($null -ne $svc) { $svc.Status.ToString() } else { 'не установлена' }
+    $procs = @(Get-Process -Name 'CustomTweakByDoxaiz.Service' -ErrorAction SilentlyContinue)
+    $alive = if ($procs.Count -gt 0) { "процесс жив ($($procs[0].Id))" } else { 'процесса нет' }
+    return "$why — состояние «$state», $alive; последние строки журнала: $(Get-LogTail)"
+}
+
+function Get-LogTail {
+    if (-not (Test-Path $serviceLog)) { return "журнала нет ($serviceLog)" }
+    $lines = @(Get-Content $serviceLog -ErrorAction SilentlyContinue | Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 8)
+    if ($lines.Count -eq 0) { return 'журнал пуст' }
+    return ($lines -join ' | ')
+}
+
+function Get-LogMiss([string]$phrase, [string]$why) {
+    $size = if (Test-Path $serviceLog) { (Get-Item $serviceLog).Length } else { 0 }
+    # ${why} в фигурных скобках не для красоты: "$why:" PowerShell читает как переменную со
+    # двоеточием (как $env:PATH) и падает на разборе файла. Проверка не запускается вообще,
+    # и виноватым выглядит не тот, кто виноват.
+    return "${why}: искал фразу «$phrase», не нашёл; журнал $size байт, последние строки: $(Get-LogTail)"
+}
+
+# Сколько раз Windows перезапускала службу после заданного момента. -1 — прочитать не удалось,
+# и тогда проверка честно говорит, что не знает, вместо того чтобы считать это успехом.
+function Get-CrashCount([datetime]$since) {
+    try {
+        $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = $since } -ErrorAction Stop |
+            Where-Object { $_.Message -match 'PingForge|Doxaiz' })
+        return $events.Count
+    } catch {
+        return -1
+    }
+}
+
 function Stop-EngineService {
     $svc = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if (-not $svc) { return }
@@ -64,7 +102,11 @@ try {
 
     $install = Start-Process $SetupPath -ArgumentList '/S' -Wait -PassThru
     if ($install.ExitCode -ne 0) { throw "установщик вернул код $($install.ExitCode)" }
-    (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+    try {
+        (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+    } catch {
+        throw (Get-ServiceDiagnosis 'служба не поднялась за 90 с после установки')
+    }
 
     for ($i = 0; $i -lt 60 -and -not (Test-Path $dbPath); $i++) { Start-Sleep -Seconds 1 }
     if (-not (Test-Path $dbPath)) { throw "база не появилась после установки: $dbPath" }
@@ -90,16 +132,35 @@ try {
     Ann 'notice' 'U заголовок базы испорчен: 4096 байт мусора'
 
     # 3) Служба обязана подняться сама: повреждённый файл — не повод падать в цикле рестартов.
+    $restartSince = Get-Date
     sc.exe start $serviceName | Out-Null
-    (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+    $started = $true
+    try {
+        (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+    } catch {
+        $started = $false
+        Fail (Get-ServiceDiagnosis 'служба не поднялась за 90 с после порчи базы')
+    }
     Start-Sleep -Seconds 6
     $svc = Get-Service -Name $serviceName
-    if ($svc.Status -ne 'Running') { Fail "служба не работает после порчи базы: $($svc.Status)" }
+    if ($started -and $svc.Status -ne 'Running') { Fail "служба не работает после порчи базы: состояние «$($svc.Status)»" }
+
+    # Цикл рестартов виден не по состоянию «Running», а по событиям Windows: 7031/7034 —
+    # «служба неожиданно завершилась, восстановление запустило её снова». Ноль таких событий
+    # и есть доказательство, что испорченная база не роняла службу.
+    $crashes = Get-CrashCount $restartSince
+    if ($crashes -lt 0) {
+        Ann 'warning' 'U перезапуски Windows прочитать не удалось (журнал System недоступен) — это не провал'
+    } elseif ($crashes -eq 0) {
+        Ann 'notice' 'U служба не падала после порчи базы: в журнале System нет событий 7031/7034 о ней'
+    } else {
+        Ann 'warning' "U Windows перезапускала службу $crashes раз(а) после порчи базы — событий 7031/7034 столько"
+    }
 
     $log = if (Test-Path $serviceLog) { Get-Content $serviceLog -Raw } else { '' }
-    if ($log -notmatch 'База: файл был повреждён') { Fail 'в журнале службы нет строки о повреждённой базе' }
-    if ($log -notmatch 'заменён резервной копией') { Fail 'служба не сказала, что взяла резервную копию' }
-    if ($log -match 'Начал с чистой базы') { Fail 'копия была, но служба начала с чистой базы' }
+    if ($log -notmatch 'База: файл был повреждён') { Fail (Get-LogMiss 'База: файл был повреждён' 'служба не сказала, что база была повреждена') }
+    if ($log -notmatch 'заменён резервной копией') { Fail (Get-LogMiss 'заменён резервной копией' 'служба не сказала, что взяла резервную копию') }
+    if ($log -match 'Начал с чистой базы') { Fail (Get-LogMiss 'Начал с чистой базы' 'копия была, но служба начала с чистой базы') }
 
     $corrupt = @(Get-ChildItem $dataDir -Filter 'pingforge.db.corrupt-*' -ErrorAction SilentlyContinue)
     if ($corrupt.Count -eq 0) {
@@ -113,7 +174,7 @@ try {
     $pingOut = & $SmokePath 2>&1 | Out-String
     $pingCode = $LASTEXITCODE
     Write-Host $pingOut
-    if ($pingCode -ne 0) { Fail "служба не отвечает после восстановления: exit=$pingCode" }
+    if ($pingCode -ne 0) { Fail (Get-ServiceDiagnosis "служба не отвечает после восстановления: exit=$pingCode") }
 
     Remove-All
     if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) { Fail 'служба осталась после уборки' }

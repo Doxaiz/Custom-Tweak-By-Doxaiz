@@ -55,6 +55,7 @@
     <None Include="..\..\src\PingForge.Tweaks.Windows\PowerShellNicPropertyPort.cs" Link="checked-PowerShellNicPropertyPort.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\tools\c7-live-checks.ps1" Link="checked-c7-live-checks.ps1" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\tools\games-live-checks.ps1" Link="checked-games-live-checks.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\tools\u-live-checks.ps1" Link="checked-u-live-checks.ps1" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.Service.Windows\PipeAclFactory.cs" Link="checked-PipeAclFactory.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.Service.Windows\PipeClientInspector.cs" Link="checked-PipeClientInspector.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.Service.Host\ServiceProgram.cs" Link="checked-ServiceProgram.cs" CopyToOutputDirectory="PreserveNewest" />
