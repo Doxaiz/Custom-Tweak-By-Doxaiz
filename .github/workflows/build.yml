@@ -906,8 +906,21 @@ jobs:
           $smoke = "${{ runner.temp }}/art/bin/PingForge.EngineSmoke/release/PingForge.EngineSmoke.exe"
           if (-not (Test-Path $setup)) { throw "no setup file: $setup" }
           if (-not (Test-Path $smoke)) { throw "no smoke file: $smoke" }
-          & tools\u-live-checks.ps1 -SetupPath $setup -SmokePath $smoke
-          if ($LASTEXITCODE -ne 0) { throw "U live checks exit $LASTEXITCODE" }
+          New-Item -ItemType Directory -Force test-results | Out-Null
+          # Скрипт может не дойти даже до своего журнала (например, не разберётся синтаксис).
+          # Тогда причина осталась бы только в журнале прогона, а его читают не всегда —
+          # поэтому исключение кладём рядом, в test-results, откуда его заберёт отчёт о провале.
+          $uCode = 1
+          try {
+            & tools\u-live-checks.ps1 -SetupPath $setup -SmokePath $smoke
+            $uCode = $LASTEXITCODE
+          } catch {
+            $uCode = 1
+            $reason = "Шаг U не смог даже запуститься: $($_.Exception.Message)"
+            Write-Host "::error $reason"
+            Set-Content -Path test-results\u-step-error.txt -Value $reason -Encoding utf8
+          }
+          if ($uCode -ne 0) { throw "U live checks exit $uCode" }
 
       - name: T - uninstall leaves nothing and update keeps state (live)
         shell: pwsh
@@ -1090,8 +1103,8 @@ jobs:
           $lines.Add('а не заставлять читать двадцатиминутный прогон.')
           # Берём ВСЕ журналы и раскладываем их по свежести: провалившийся шаг пишет последним,
           # и выбирать «четыре самых больших» значит показать читателю чужие журналы вместо причины.
-          $logs = @(Get-ChildItem test-results -Filter *.log -ErrorAction SilentlyContinue |
-            Where-Object { $_.Length -gt 0 } | Sort-Object LastWriteTime -Descending)
+          $logs = @(Get-ChildItem test-results -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in '.log', '.txt' } | Sort-Object LastWriteTime -Descending)
           if ($logs.Count -eq 0) { $lines.Add(''); $lines.Add('Журналов шага нет: каталог `test-results` пуст.') }
           if ($logs.Count -gt 0) {
             $lines.Add('')
@@ -1100,6 +1113,11 @@ jobs:
           foreach ($log in $logs) {
             $tail = @(Get-Content $log.FullName -ErrorAction SilentlyContinue |
               Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 10)
+            if ($tail.Count -eq 0) {
+              $lines.Add('')
+              $lines.Add("**``$($log.Name)``** — файл есть, но пуст ($($log.Length) байт).")
+              continue
+            }
             $lines.Add('')
             $lines.Add("**``$($log.Name)``** — последние $($tail.Count) непустых строк:")
             $lines.Add('```')
