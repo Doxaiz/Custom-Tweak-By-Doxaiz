@@ -272,7 +272,11 @@ public sealed class LiveBackendProofTests
         Assert.Contains("0 событий 7031/7034 в журнале System", script, StringComparison.Ordinal);
         // «Событий не нашлось» — это ноль, а не отказ чтения: без этой ветки доказательство
         // «служба не падала» молча не появлялось, хотя событий действительно не было.
-        Assert.Contains("NoMatchingEventsFoundException", script, StringComparison.Ordinal);
+        Assert.Contains("Get-WinEvent -LogName 'System' -MaxEvents 1", script, StringComparison.Ordinal);
+        Assert.Contains("if (-not $readable) { return -1 }", script, StringComparison.Ordinal);
+        // Диагностика не имеет права уронить проверку: счёт не получился — это «не знаю»,
+        // а не провал шага.
+        Assert.Contains("try { $crashes = Get-CrashCount $restartSince }", script, StringComparison.Ordinal);
         Assert.Contains("копия базы снята до применения твиков", script, StringComparison.Ordinal);
     }
 
