@@ -758,9 +758,89 @@ public static class PingForgeInput
 
     # 13) Кнопка «Измерить пути» — это и есть поиск лучших маршрутов: служба находит игру, добавляет
     #     временные маршруты через найденные узлы, меряет каждый путь двумя сериями вперемешку и
-    #     снимает их. На сборочной машине игры нет, поэтому честный исход — отказ до любых изменений.
+    #     снимает их. Сначала узел создаёт себе сама проверка (13а), потом шаг повторяется без узла:
+    #     так видно и работу с настоящим шлюзом, и честный отказ, когда узлов нет вовсе.
     $measureBefore = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         ForEach-Object { "$($_.DestinationPrefix)|$($_.NextHop)|$($_.InterfaceIndex)" } | Sort-Object)
+    # 13а) Своими руками создаём то, чего на сборочной машине нет: узел маршрутизации.
+    #      До этого шаг упирался в честный отказ «в настройках нет ни одного узла» и до самого
+    #      замера не доходил. Узел берётся настоящий — шлюз по умолчанию из таблицы маршрутов,
+    #      а не выдуманный адрес; настройки возвращаются побайтно, что бы ни случилось.
+    $settingsPath = Join-Path $env:ProgramData 'PingForge\settings.json'
+    $settingsDir = Split-Path -Parent $settingsPath
+    $settingsExisted = Test-Path -LiteralPath $settingsPath
+    $settingsBytes = if ($settingsExisted) { [System.IO.File]::ReadAllBytes($settingsPath) } else { $null }
+    $gateway = $null
+    try {
+        $defaultRoute = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+            Where-Object { $_.NextHop -and $_.NextHop -ne '0.0.0.0' } |
+            Sort-Object RouteMetric | Select-Object -First 1
+        if ($defaultRoute) { $gateway = [string]$defaultRoute.NextHop }
+    } catch { Write-Host "шлюз не прочитался: $($_.Exception.Message)" }
+
+    if ($gateway) {
+        try {
+            if (-not (Test-Path -LiteralPath $settingsDir)) { New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null }
+            $settings = $null
+            if ($settingsExisted) {
+                try { $settings = [System.IO.File]::ReadAllText($settingsPath) | ConvertFrom-Json } catch { $settings = $null }
+            }
+            if ($null -eq $settings) { $settings = [pscustomobject]@{} }
+            $node = [pscustomobject]@{ Address = $gateway; Name = 'Шлюз проверки'; SourceRu = 'проверка C7: настоящий шлюз системы по умолчанию' }
+            $settings | Add-Member -NotePropertyName 'RoutingNodes' -NotePropertyValue @($node) -Force
+            $settings | Add-Member -NotePropertyName 'RoutingDefaultNode' -NotePropertyValue $gateway -Force
+            $json = $settings | ConvertTo-Json -Depth 12
+            [System.IO.File]::WriteAllText($settingsPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+
+            # Проверяем собственный файл до замера: если «RoutingNodes» уйдёт объектом вместо
+            # списка, служба честно скажет «нет ни одного узла» — и в доказательствах окажется
+            # ложь «узел создан». Это ловим здесь, а не по кривому отказу службы.
+            $written = $null
+            try { $written = [System.IO.File]::ReadAllText($settingsPath) | ConvertFrom-Json } catch { $written = $null }
+            if ($null -eq $written -or -not $written.RoutingNodes -or @($written.RoutingNodes).Count -lt 1) {
+                Note-Failure 'узел записан, но списка RoutingNodes в файле нет — замер не состоится'
+            }
+            Add-Proof "Измерение путей: проверка сама создала себе узел — настоящий шлюз системы $gateway (взят из таблицы маршрутов, не выдуман)."
+
+            $own = Run-SmokeCapture @('--route-measure') 'Admin --route-measure (с узлом, созданным проверкой)'
+            $ownText = [string]$own.Output
+            $ownLine = ($ownText -split "`n" | Where-Object { $_ -match 'Замер путей|ОТКАЗ' } | Select-Object -First 1)
+            if (-not $ownLine) { $ownLine = ($ownText -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) }
+            if ($own.Code -eq 0) {
+                Add-Proof "Измерение путей с узлом: служба замерила пути через настоящий шлюз и сняла временные маршруты — $ownLine"
+            } elseif ($ownText -match '(?i)нет ни одного узла') {
+                Note-Failure "узел есть в файле, но служба его не увидела: $ownLine"
+            } elseif ($ownText -match '(?i)игра не найдена|нечего измерять|не нашл|отказ') {
+                Add-Proof "Измерение путей с узлом: узел принят, дальше служба отказалась до любых изменений — причина названа службой: $ownLine"
+            } else {
+                Note-Failure "измерение путей с узлом завершилось непонятно (exit=$($own.Code)): $ownText"
+            }
+        } catch {
+            Note-Failure "узел для замера создать не удалось: $($_.Exception.Message)"
+        } finally {
+            # Возврат побайтно: настройки — чужие данные, и «почти как было» здесь не годится.
+            try {
+                if ($settingsExisted) {
+                    [System.IO.File]::WriteAllBytes($settingsPath, $settingsBytes)
+                } elseif (Test-Path -LiteralPath $settingsPath) {
+                    Remove-Item -LiteralPath $settingsPath -Force
+                }
+                $left = if (Test-Path -LiteralPath $settingsPath) {
+                    Select-String -LiteralPath $settingsPath -Pattern $gateway -SimpleMatch -ErrorAction SilentlyContinue
+                } else { $null }
+                if ($left) {
+                    Note-Failure 'настройки не вернулись: в файле остался узел, созданный проверкой'
+                } else {
+                    Add-Proof "Измерение путей: настройки возвращены как были — узла, созданного проверкой, в файле нет."
+                }
+            } catch {
+                Note-Failure "настройки вернуть не удалось: $($_.Exception.Message)"
+            }
+        }
+    } else {
+        Note-Failure 'шлюз по умолчанию не найден — узел для замера создать не из чего'
+    }
+
     $measure = Run-SmokeCapture @('--route-measure') 'Admin --route-measure (измерение путей)'
     $measureText = [string]$measure.Output
     if ($measure.Code -eq 0) {

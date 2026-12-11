@@ -210,6 +210,12 @@ public sealed class LiveBackendProofTests
         // Отказ обязан быть честным, а таблица маршрутов — прежней.
         Assert.Contains("причина названа службой", script, StringComparison.Ordinal);
         Assert.Contains("временных маршрутов не осталось", script, StringComparison.Ordinal);
+
+        // Шаг обязан сам создать себе узел — иначе на сборочной машине он навсегда упирается
+        // в «в настройках нет ни одного узла» и до настоящего замера не доходит.
+        Assert.Contains("проверка сама создала себе узел", script, StringComparison.Ordinal);
+        Assert.Contains("настройки возвращены как были", script, StringComparison.Ordinal);
+        Assert.Contains("RoutingNodes", script, StringComparison.Ordinal);
     }
 
     [Fact]
