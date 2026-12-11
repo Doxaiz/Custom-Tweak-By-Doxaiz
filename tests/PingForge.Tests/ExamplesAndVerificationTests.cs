@@ -163,6 +163,41 @@ public sealed class ExamplesAndVerificationTests
     }
 
     [Fact]
+    public void Проверки_берут_числа_у_каталога()
+    {
+        // «cards.length === 47» выглядит как проверка, но это утверждение о каталоге, сделанное
+        // мимо каталога: после правки каталога оно врёт или падает с чужим сообщением.
+        // tools/preflight.py (P16) запрещает такие копии; здесь — независимая сверка того же.
+        string root = RepoRoot();
+        using var catalog = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "docs", "catalog.json")));
+        var forbidden = new List<int>
+        {
+            catalog.RootElement.GetProperty("tweakCount").GetInt32(),
+            catalog.RootElement.GetProperty("routes").GetProperty("gameCount").GetInt32(),
+            catalog.RootElement.GetProperty("verdicts").GetProperty("recommendCount").GetInt32(),
+        }.Where(value => value > 10).ToList();
+        Assert.NotEmpty(forbidden);
+
+        var files = Directory.GetFiles(Path.Combine(root, "tools"), "*.js")
+            .Concat(Directory.GetFiles(Path.Combine(root, "tools"), "*.py"))
+            .Where(path => Path.GetFileName(path).StartsWith("check_", StringComparison.Ordinal)
+                           || Path.GetFileName(path).StartsWith("render_", StringComparison.Ordinal)
+                           || Path.GetFileName(path).StartsWith("browser_", StringComparison.Ordinal));
+
+        var found = new List<string>();
+        foreach (string file in files)
+        {
+            foreach (Match match in Regex.Matches(File.ReadAllText(file), "(?:===|==|>=|<=|>|<)\\s*(\\d+)\\b"))
+            {
+                int value = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                if (forbidden.Contains(value)) found.Add($"{Path.GetFileName(file)}: {value}");
+            }
+        }
+
+        Assert.True(found.Count == 0, "числа каталога вписаны копией: " + string.Join(", ", found));
+    }
+
+    [Fact]
     public void Проверка_не_соглашается_с_пустым_файлом()
     {
         // Проверка, которая на пустом документе говорит «проблем 0», проверяет саму себя,

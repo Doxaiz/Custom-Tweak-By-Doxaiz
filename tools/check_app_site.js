@@ -220,10 +220,11 @@ check('сказано, что именно сделала программа, а
 // ── твики ─────────────────────────────────────────────────────────────────────────────────────
 const tweaks = d.getElementById('page-tweaks');
 const cards = [...tweaks.querySelectorAll('.tw')];
-check('карточек твиков 47', cards.length === 47, `${cards.length}`);
+check(`карточек твиков ${catalog.tweakCount}`,
+  cards.length === catalog.tweakCount, `${cards.length}`);
 check('у каждой карточки живой ползунок включения', cards.every(c => c.querySelector('.sw input')));
-check('по умолчанию включено 23 (только рекомендованные)',
-  cards.filter(c => c.querySelector('.sw input').checked).length === 23,
+check(`по умолчанию включено ${catalog.verdicts.recommendCount} (только рекомендованные)`,
+  cards.filter(c => c.querySelector('.sw input').checked).length === catalog.verdicts.recommendCount,
   `${cards.filter(c => c.querySelector('.sw input').checked).length}`);
 check('у каждой карточки есть вердикт словами',
   cards.every(c => /включать|по желанию|осторожно|не советуем/.test(text(c.querySelector('.v')))));
@@ -310,9 +311,13 @@ check('сказано, что твик не пишется молча',
 
 // ── маршрут, журнал, трей, настройки, автор ───────────────────────────────────────────────────
 const routes = d.getElementById('page-routes');
-check('в справочнике 22 игры', routes.querySelectorAll('.tbl tbody tr').length >= 22,
+// Числа берутся из каталога, а не вписываются копией: вписанное число врёт после первой правки
+// каталога, а сообщение проверки при этом выглядит как правда.
+check(`в справочнике ${catalog.routes.gameCount} игры`,
+  routes.querySelectorAll('.tbl tbody tr').length >= catalog.routes.gameCount,
   `${routes.querySelectorAll('.tbl tbody tr').length}`);
-check('в справочнике 5 DNS-чипов', routes.querySelectorAll('.cards .chip.card').length === 5,
+check(`в справочнике ${catalog.routes.dns.length} DNS-чипов`,
+  routes.querySelectorAll('.cards .chip.card').length === catalog.routes.dns.length,
   `${routes.querySelectorAll('.cards .chip.card').length}`);
 check('честно сказано, что бесплатных способов четыре',
   /Бесплатных и безопасных способов — четыре/.test(text(routes)));
