@@ -23,6 +23,15 @@ function Ann([string]$level, [string]$text) {
     Write-Host "::$level file=tools/u-live-checks.ps1,line=1::$safe"
 }
 
+# Доказательства этого шага уходят в тот же файл, который читает шаг релиза: живая проверка,
+# о которой на странице выпуска не сказано ни слова, для читателя не существует.
+$script:uProof = New-Object System.Collections.Generic.List[string]
+
+function Add-Proof([string]$text) {
+    $script:uProof.Add($text)
+    Write-Host "PROOF: $text"
+}
+
 function Fail([string]$text) {
     $script:failures += $text
     Write-Host "FAIL: $text"
@@ -122,6 +131,7 @@ try {
         Fail 'резервная копия перед применением не появилась'
     } else {
         Ann 'notice' "U копия перед применением есть: $($backups[0].Name)"
+        Add-Proof "U: копия базы снята до применения твиков — $($backups[0].Name)"
     }
 
     # 2) Портим заголовок базы — так выглядит сбой питания или вмешательство антивируса.
@@ -153,6 +163,7 @@ try {
         Ann 'warning' 'U перезапуски Windows прочитать не удалось (журнал System недоступен) — это не провал'
     } elseif ($crashes -eq 0) {
         Ann 'notice' 'U служба не падала после порчи базы: в журнале System нет событий 7031/7034 о ней'
+        Add-Proof 'U: служба поднялась с испорченной базой сама и не падала — Windows не перезапускала её ни разу (0 событий 7031/7034 в журнале System)'
     } else {
         Ann 'warning' "U Windows перезапускала службу $crashes раз(а) после порчи базы — событий 7031/7034 столько"
     }
@@ -167,6 +178,7 @@ try {
         Fail 'испорченный файл не сохранён рядом'
     } else {
         Ann 'notice' "U испорченный файл сохранён: $($corrupt[0].Name)"
+        Add-Proof "U: испорченный файл не затёрт, а отложен рядом — $($corrupt[0].Name)"
     }
     if (-not (Test-Path $dbPath)) { Fail 'база не восстановлена на место' }
 
@@ -175,6 +187,7 @@ try {
     $pingCode = $LASTEXITCODE
     Write-Host $pingOut
     if ($pingCode -ne 0) { Fail (Get-ServiceDiagnosis "служба не отвечает после восстановления: exit=$pingCode") }
+    else { Add-Proof 'U: служба снова отвечает по каналу после восстановления базы из резервной копии' }
 
     Remove-All
     if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) { Fail 'служба осталась после уборки' }
@@ -188,6 +201,16 @@ if ($failures.Count -gt 0) {
     Ann 'error' "U итог: провалов $($failures.Count)"
     exit 1
 }
+
+# Файл доказательств пишет шаг C7 (перезаписью). Здесь — дописывание: оба шага рассказывают
+# об одном прогоне, и стирать чужое доказательство ради своего нельзя.
+try {
+    if ($script:uProof.Count -gt 0) {
+        $proofPath = Join-Path 'test-results' 'live-proof.md'
+        Add-Content -Path $proofPath -Value $script:uProof -Encoding utf8
+        Write-Host "Доказательств шага U дописано: $($script:uProof.Count) → $proofPath"
+    }
+} finally { }
 
 Ann 'notice' 'U OK: копия до применения, повреждённая база заменена копией, файл сохранён, служба отвечает'
 exit 0

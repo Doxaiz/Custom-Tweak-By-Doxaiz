@@ -260,6 +260,20 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void U_отдаёт_свои_доказательства_на_страницу_выпуска()
+    {
+        string script = Read("checked-u-live-checks.ps1");
+
+        // Живая проверка, о которой на странице релиза не сказано ни слова, для читателя
+        // не существует. Шаг C7 пишет файл доказательств перезаписью, поэтому U дописывает —
+        // иначе одно доказательство стирало бы другое.
+        Assert.Contains("live-proof.md", script, StringComparison.Ordinal);
+        Assert.Contains("Add-Content", script, StringComparison.Ordinal);
+        Assert.Contains("0 событий 7031/7034 в журнале System", script, StringComparison.Ordinal);
+        Assert.Contains("копия базы снята до применения твиков", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void B_показывает_что_видел_когда_служба_молчит_или_строки_нет()
     {
         string workflow = Read("checked-build.yml");
