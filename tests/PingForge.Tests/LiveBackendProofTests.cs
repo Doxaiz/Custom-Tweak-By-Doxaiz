@@ -198,6 +198,20 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void G1_соединяет_udp_розетку_и_сообщает_её_состояние()
+    {
+        string script = Read("checked-games-live-checks.ps1");
+
+        // Найдено на живом прогоне: Fortnite «не назван» при живом потоке. У несоединённой
+        // UDP-розетки в таблице соединений Windows нет удалённого адреса вовсе — службе видеть
+        // нечего, а проверка писала «служба не назвала игру», то есть винила не того.
+        Assert.Contains("$udp.Connect($Target, $Port)", script, StringComparison.Ordinal);
+        Assert.Contains("эмулятор не отправил ни одного пакета", script, StringComparison.Ordinal);
+        Assert.Contains("-Marker $udpMarker", script, StringComparison.Ordinal);
+        Assert.Contains("состояние отправки: $udpState", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void C7_измеряет_пути_и_снимает_временные_маршруты()
     {
         string script = Read("checked-c7-live-checks.ps1");
