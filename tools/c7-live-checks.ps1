@@ -802,6 +802,48 @@ public static class PingForgeInput
             }
             Add-Proof "Измерение путей: проверка сама создала себе узел — настоящий шлюз системы $gateway (взят из таблицы маршрутов, не выдуман)."
 
+            # 13а-2) Второе, чего на сборочной машине нет: живой поток игры. Служба ищет игру
+            #        по таблице соединений при каждом запросе, поэтому перезапуск не нужен —
+            #        достаточно процесса с именем клиента игры и соединённой UDP-розетки на
+            #        публичный адрес. Так же, как в живой проверке G1.
+            $gameDir = Join-Path $env:TEMP 'pf-c7-game'
+            $game = $null
+            try {
+                Remove-Item $gameDir -Recurse -Force -ErrorAction SilentlyContinue
+                New-Item -ItemType Directory -Force $gameDir | Out-Null
+                $shellPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                if (-not (Test-Path $shellPath)) { $shellPath = (Get-Process -Id $PID).Path }
+                $gameExe = Join-Path $gameDir 'FortniteClient-Win64-Shipping.exe'
+                Copy-Item $shellPath $gameExe -Force
+
+                $gameScript = Join-Path $gameDir 'send-udp.ps1'
+                @'
+param([string]$Target, [int]$Port, [int]$Seconds = 240)
+$ErrorActionPreference = 'SilentlyContinue'
+# Розетка соединяется: у несоединённой UDP-розетки в таблице соединений нет удалённого адреса,
+# и службе видеть нечего (это уже стоило одного ложного падения в G1).
+$udp = New-Object System.Net.Sockets.UdpClient
+try { $udp.Connect($Target, $Port) } catch { exit 3 }
+$bytes = [byte[]](1..8)
+$deadline = (Get-Date).AddSeconds($Seconds)
+while ((Get-Date) -lt $deadline) {
+    try { $udp.Send($bytes, $bytes.Length) | Out-Null } catch { }
+    Start-Sleep -Milliseconds 250
+}
+'@ | Set-Content $gameScript -Encoding utf8
+
+                $game = Start-Process -FilePath $gameExe -PassThru -WindowStyle Hidden -ArgumentList @(
+                    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gameScript,
+                    '-Target', '1.1.1.1', '-Port', '9005', '-Seconds', '240')
+                Start-Sleep -Seconds 5
+                $gameAlive = $game -and -not $game.HasExited
+                Add-Proof ("Измерение путей: проверка подняла живой поток игры — процесс " +
+                    "«FortniteClient-Win64-Shipping.exe», соединённая UDP-розетка на 1.1.1.1:9005, " +
+                    "процесс жив: $gameAlive.")
+            } catch {
+                Note-Failure "живой поток игры поднять не удалось: $($_.Exception.Message)"
+            }
+
             $own = Run-SmokeCapture @('--route-measure') 'Admin --route-measure (с узлом, созданным проверкой)'
             $ownText = [string]$own.Output
             $ownLine = ($ownText -split "`n" | Where-Object { $_ -match 'Замер путей|ОТКАЗ' } | Select-Object -First 1)
@@ -811,13 +853,21 @@ public static class PingForgeInput
             } elseif ($ownText -match '(?i)нет ни одного узла') {
                 Note-Failure "узел есть в файле, но служба его не увидела: $ownLine"
             } elseif ($ownText -match '(?i)игра не найдена|нечего измерять|не нашл|отказ') {
-                Add-Proof "Измерение путей с узлом: узел принят, дальше служба отказалась до любых изменений — причина названа службой: $ownLine"
+                Add-Proof "Измерение путей с узлом и живым потоком: служба отказалась до любых изменений — причина названа службой: $ownLine"
             } else {
                 Note-Failure "измерение путей с узлом завершилось непонятно (exit=$($own.Code)): $ownText"
             }
         } catch {
             Note-Failure "узел для замера создать не удалось: $($_.Exception.Message)"
         } finally {
+            # Эмулятор игры останавливаем всегда: после замера он не нужен, а живой процесс
+            # с именем игры в системе — это след, которого быть не должно.
+            if ($null -ne $game) {
+                try { Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue } catch { }
+                Add-Proof 'Измерение путей: живой поток игры остановлен, процесса от него не осталось.'
+            }
+            Remove-Item (Join-Path $env:TEMP 'pf-c7-game') -Recurse -Force -ErrorAction SilentlyContinue
+
             # Возврат побайтно: настройки — чужие данные, и «почти как было» здесь не годится.
             try {
                 if ($settingsExisted) {

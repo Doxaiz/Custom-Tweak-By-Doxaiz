@@ -231,6 +231,12 @@ public sealed class LiveBackendProofTests
         Assert.Contains("проверка сама создала себе узел", script, StringComparison.Ordinal);
         Assert.Contains("настройки возвращены как были", script, StringComparison.Ordinal);
         Assert.Contains("RoutingNodes", script, StringComparison.Ordinal);
+
+        // И живой поток игры: без него служба честно отвечает «игра не найдена», и настоящий
+        // замер путей не случается ни разу. Имя процесса — настоящее имя клиента игры.
+        Assert.Contains("FortniteClient-Win64-Shipping.exe", script, StringComparison.Ordinal);
+        Assert.Contains("проверка подняла живой поток игры", script, StringComparison.Ordinal);
+        Assert.Contains("живой поток игры остановлен", script, StringComparison.Ordinal);
     }
 
     [Fact]
