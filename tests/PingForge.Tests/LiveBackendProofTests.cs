@@ -270,6 +270,9 @@ public sealed class LiveBackendProofTests
         Assert.Contains("live-proof.md", script, StringComparison.Ordinal);
         Assert.Contains("Add-Content", script, StringComparison.Ordinal);
         Assert.Contains("0 событий 7031/7034 в журнале System", script, StringComparison.Ordinal);
+        // «Событий не нашлось» — это ноль, а не отказ чтения: без этой ветки доказательство
+        // «служба не падала» молча не появлялось, хотя событий действительно не было.
+        Assert.Contains("NoMatchingEventsFoundException", script, StringComparison.Ordinal);
         Assert.Contains("копия базы снята до применения твиков", script, StringComparison.Ordinal);
     }
 

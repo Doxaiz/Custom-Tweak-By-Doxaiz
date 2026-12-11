@@ -67,10 +67,16 @@ function Get-LogMiss([string]$phrase, [string]$why) {
 # Сколько раз Windows перезапускала службу после заданного момента. -1 — прочитать не удалось,
 # и тогда проверка честно говорит, что не знает, вместо того чтобы считать это успехом.
 function Get-CrashCount([datetime]$since) {
+    $filter = @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = $since }
     try {
-        $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = $since } -ErrorAction Stop |
+        $events = @(Get-WinEvent -FilterHashtable $filter -ErrorAction Stop |
             Where-Object { $_.Message -match 'PingForge|Doxaiz' })
         return $events.Count
+    } catch [System.Diagnostics.Eventing.Reader.NoMatchingEventsFoundException] {
+        # «Ни одного события не нашлось» — это и есть ноль. Прошлый прогон валил этот ответ
+        # в «прочитать не удалось», и доказательство «служба не падала» не попадало в отчёт:
+        # «не падала» и «не знаю» — разные вещи, и путать их нельзя.
+        return 0
     } catch {
         return -1
     }
