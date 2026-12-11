@@ -762,6 +762,62 @@ def p15_blank_input() -> str:
     return detail
 
 
+def catalog_counts() -> dict[str, int]:
+    """Числа, которые знает каталог: их проверки обязаны брать у него, а не вписывать копией."""
+    path = DOCS / "catalog.json"
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(read(path))
+    except ValueError:
+        return {}
+    counts: dict[str, int] = {}
+    candidates = {
+        "твиков": data.get("tweakCount"),
+        "игр": (data.get("routes") or {}).get("gameCount"),
+        "рекомендованных": (data.get("verdicts") or {}).get("recommendCount"),
+    }
+    for name, value in candidates.items():
+        if isinstance(value, int):
+            counts[name] = value
+    return counts
+
+
+def copied_count_problems(sources: list[tuple[str, str]], counts: dict[str, int]) -> list[str]:
+    """Поиск чисел каталога, вписанных в проверки копией.
+
+    Смысл: `cards.length === 47` выглядит как проверка, а на самом деле это утверждение о каталоге,
+    сделанное мимо каталога. После правки каталога такая проверка либо врёт, либо падает с чужим
+    сообщением. Порог «больше десяти» отсекает мелкие структурные размеры (пять пунктов трея,
+    четыре пресета) — это факты страницы, а не каталога, и они законно живут в проверке.
+    """
+    forbidden = {value for value in counts.values() if value > 10}
+    problems = []
+    for name, text in sources:
+        for match in re.finditer(r"(?:===|==|>=|<=|>|<)\s*(\d+)\b", text):
+            if int(match.group(1)) not in forbidden:
+                continue
+            line = text.count("\n", 0, match.start()) + 1
+            problems.append(f"{name}:{line} — сравнение с числом {match.group(1)} вписано копией каталога")
+    return problems
+
+
+def p16_copied_counts(sources: list[tuple[str, str]] | None = None) -> str:
+    counts = catalog_counts()
+    if not counts:
+        raise Fail("нет docs/catalog.json — сверить числа не с чем")
+    if sources is None:
+        names = [path for path in walk(TOOLS, ".js") + walk(TOOLS, ".py")
+                 if path.name.startswith(("check_", "render_", "browser_"))]
+        sources = [(path.name, read(path)) for path in names]
+
+    problems = copied_count_problems(sources, counts)
+    if problems:
+        raise Fail("; ".join(problems[:3]))
+    values = ", ".join(f"{name}: {value}" for name, value in sorted(counts.items()))
+    return f"{len(sources)} проверок и генераторов берут числа у каталога ({values}) — вписанных копий нет"
+
+
 CHECKS = [
     ("P1", "Python компилируется", p1_python),
     ("P2", "JavaScript проходит node --check", p2_javascript),
@@ -778,6 +834,7 @@ CHECKS = [
     ("P13", "числа в текстах", p13_doc_numbers),
     ("P14", "у каждого инструмента есть хозяин", p14_tool_owners),
     ("P15", "проверки не глотают пустоту", p15_blank_input),
+    ("P16", "числа берутся у каталога", p16_copied_counts),
 ]
 
 
@@ -821,6 +878,8 @@ def selftest() -> int:
                   lambda: p10_windows_names(["docs/что?то.md"])))
     solution = read(ROOT / "PingForge.slnx")
     cases.append(("P14", "инструмент никто не запускает", None, None, selftest_orphan_tool))
+    cases.append(("P16", "в проверку вписали число каталога копией", None, None,
+                  lambda: p16_copied_counts([("проба.js", f"if (cards.length === {catalog_counts()['твиков']}) {{}}")])))
     cases.append(("P15", "проверка согласилась с пустым файлом", None, None,
                   lambda: blank_verdict("проба.js", 0, "=== пройдено 12, проблем 0 ===")))
     cases.append(("P13", "в README обещано чужое число проверок", None, None,

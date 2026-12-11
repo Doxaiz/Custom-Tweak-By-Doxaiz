@@ -123,17 +123,18 @@ setTimeout(async () => {
 
   // ── подкатегории и массовый выбор ─────────────────────────────────────────────────────────
   const focusLinks = [...d.querySelectorAll('.focusbar a')];
-  check('плиток подкатегорий 5: пинг, скорость, фпс, ввод, система', focusLinks.length === 5, `${focusLinks.length}`);
+  check(`плиток подкатегорий ${CATALOG.focusCounts.length}: пинг, скорость, фпс, ввод, система`,
+    focusLinks.length === CATALOG.focusCounts.length, `${focusLinks.length}`);
   check('каждая плитка подкатегории ведёт на существующий заголовок',
     focusLinks.every(a => !!d.querySelector(a.getAttribute('href'))));
   check('заголовки подкатегорий пронумерованы якорями focus-*',
-    d.querySelectorAll('#tweaks [id^="focus-"]').length === 5,
+    d.querySelectorAll('#tweaks [id^="focus-"]').length === CATALOG.focusCounts.length,
     `${d.querySelectorAll('#tweaks [id^="focus-"]').length}`);
 
   const pickCounter = d.getElementById('pickCount');
-  check('кнопка «только рекомендуемое» оставляет 23 включённых', (() => {
+  check(`кнопка «только рекомендуемое» оставляет ${CATALOG.verdicts.recommendCount} включённых`, (() => {
     d.getElementById('pickRecommended').click();
-    return toggles.filter(t => t.checked).length === 23;
+    return toggles.filter(t => t.checked).length === CATALOG.verdicts.recommendCount;
   })(), `${toggles.filter(t => t.checked).length}`);
   check('кнопка «включить все» включает все твики', (() => {
     d.getElementById('pickAll').click();
@@ -205,17 +206,17 @@ setTimeout(async () => {
 
   const routeTables = [...d.querySelectorAll('#routing table')];
   check('справочник маршрутов: три таблицы (игры, DNS, способы)', routeTables.length >= 3, `${routeTables.length}`);
-  check('в справочнике 22 игры', (() => {
+  check(`в справочнике ${CATALOG.routes.gameCount} игры`, (() => {
     const first = routeTables.find(t => /Игра/.test(t.querySelector('thead').textContent));
-    return first && first.querySelectorAll('tbody tr').length === 22;
+    return first && first.querySelectorAll('tbody tr').length === CATALOG.routes.gameCount;
   })(), 'строк: ' + (routeTables[0] ? routeTables[0].querySelectorAll('tbody tr').length : 0));
-  check('в справочнике 5 бесплатных DNS', (() => {
+  check(`в справочнике ${CATALOG.routes.dns.length} бесплатных DNS`, (() => {
     const t = routeTables.find(x => /Резолвер/.test(x.querySelector('thead').textContent));
-    return t && t.querySelectorAll('tbody tr').length === 5;
+    return t && t.querySelectorAll('tbody tr').length === CATALOG.routes.dns.length;
   })());
-  check('в справочнике 8 способов сократить путь', (() => {
+  check(`в справочнике ${CATALOG.routes.pathKinds.length} способов сократить путь`, (() => {
     const t = routeTables.find(x => /Способ/.test(x.querySelector('thead').textContent));
-    return t && t.querySelectorAll('tbody tr').length === 8;
+    return t && t.querySelectorAll('tbody tr').length === CATALOG.routes.pathKinds.length;
   })());
   check('сказано, что бесплатных и безопасных способов четыре (а не «пять», как было ошибочно)',
     /бесплатных и безопасных способов — 4/i.test(d.getElementById('routing').textContent) &&
