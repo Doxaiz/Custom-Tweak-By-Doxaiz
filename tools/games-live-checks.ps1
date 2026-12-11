@@ -103,15 +103,28 @@ exit 3
 
 $udpScript = Join-Path $work 'send-udp.ps1'
 @'
-param([string]$Target, [int]$Port, [int]$Seconds = 150)
+param([string]$Target, [int]$Port, [string]$Marker, [int]$Seconds = 150)
 $ErrorActionPreference = 'SilentlyContinue'
+
+# Розетка обязательно connect-ится: у несоединённой UDP-розетки в таблице соединений Windows нет
+# удалённого адреса вовсе, и службе видеть нечего — получалось «игра не определена» при живом
+# потоке. Настоящая игра свою розетку соединяет; теперь эмулятор делает то же самое.
 $udp = New-Object System.Net.Sockets.UdpClient
+try { $udp.Connect($Target, $Port) } catch { Set-Content -Path $Marker -Value "connect failed: $($_.Exception.Message)" -Encoding utf8; exit 3 }
+
 $bytes = [byte[]](1..8)
 $deadline = (Get-Date).AddSeconds($Seconds)
+$sent = 0
+$lastError = ''
 while ((Get-Date) -lt $deadline) {
-    try { $udp.Send($bytes, $bytes.Length, $Target, $Port) | Out-Null } catch { }
+    try {
+        $udp.Send($bytes, $bytes.Length) | Out-Null
+        $sent++
+        if ($sent -eq 1) { Set-Content -Path $Marker -Value "sent $Target`:$Port" -Encoding utf8 }
+    } catch { $lastError = $_.Exception.Message }
     Start-Sleep -Milliseconds 250
 }
+Set-Content -Path $Marker -Value "done sent=$sent lastError=$lastError" -Encoding utf8
 '@ | Set-Content $udpScript -Encoding utf8
 
 function Wait-Marker([string]$path, [int]$seconds) {
@@ -119,7 +132,10 @@ function Wait-Marker([string]$path, [int]$seconds) {
     while ((Get-Date) -lt $deadline) {
         if (Test-Path $path) {
             $text = (Get-Content $path -Raw).Trim()
-            if ($text.StartsWith('connected') -or $text.StartsWith('failed')) { return $text }
+            # Ждём любой осмысленный ответ эмулятора. Раньше здесь были только «connected» и «failed»,
+            # и маркер UDP («sent …») не считался ответом: проверка ждала 15 секунд впустую и потом
+            # винила эмулятор в том, что он не отправил пакеты, — при живом потоке и названной игре.
+            if ($text -match '^(connected|connect failed|failed|sent|done)') { return $text }
         }
         Start-Sleep -Milliseconds 500
     }
@@ -253,11 +269,24 @@ Start-Sleep -Seconds 2
 
 # ── 3. Fortnite: настоящий UDP-поток на игровой порт ─────────────────────────────────────────
 # UDP-ответ не нужен: служба узнаёт собеседника из событий сетевого стека, как у настоящей игры.
+$udpMarker = Join-Path $work 'udp.marker'
+Remove-Item $udpMarker -Force -ErrorAction SilentlyContinue
 $fortnite = Start-Process -FilePath $fortniteExe -PassThru -WindowStyle Hidden -ArgumentList @(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $udpScript,
-    '-Target', $UdpTarget, '-Port', $UdpPort, '-Seconds', $HoldSeconds)
+    '-Target', $UdpTarget, '-Port', $UdpPort, '-Marker', $udpMarker, '-Seconds', $HoldSeconds)
 
 Write-Host "UDP-поток Fortnite: $UdpTarget`:$UdpPort"
+$udpState = Wait-Marker $udpMarker 15
+Write-Host "Состояние эмулятора Fortnite: $udpState"
+Ann 'notice' "G эмулятор Fortnite: состояние «$udpState»"
+if ($udpState -match '^(connect failed|failed)') {
+    # Вот здесь виноват эмулятор, а не служба: розетка не соединилась или отправка не пошла.
+    $failures += "Fortnite: эмулятор не смог отправить пакеты ($udpState)"
+} elseif (-not $udpState) {
+    # Пустой маркер — не приговор: служба могла увидеть поток раньше, чем эмулятор успел записать
+    # свой след. Судим по ответу службы, а не по нашей же записи.
+    Ann 'warning' 'G эмулятор Fortnite не оставил маркера за 15 с — сужу по ответу службы'
+}
 
 # Служба узнаёт UDP-собеседника из событий сетевого стека, и на загруженной машине это занимает
 # больше одной попытки: прогон 44235325818 увидел живой поток, но игра ещё не была названа —
@@ -265,7 +294,7 @@ Write-Host "UDP-поток Fortnite: $UdpTarget`:$UdpPort"
 # ниже по-прежнему расхождение, а не «пропущено».
 $fortniteResult = $null
 $tried = 0
-for ($attempt = 1; $attempt -le 8; $attempt++) {
+for ($attempt = 1; $attempt -le 12; $attempt++) {
     Start-Sleep -Seconds 3
     $fortniteResult = Invoke-RealtimeCheck "Fortnite, UDP на $UdpTarget`:$UdpPort" -Quiet
     $tried = $attempt
@@ -278,7 +307,8 @@ for ($attempt = 1; $attempt -le 8; $attempt++) {
 Write-Host "── Fortnite, UDP на $UdpTarget`:$UdpPort"
 Ann 'notice' "G Fortnite — игра «$($fortniteResult.Game)», адрес «$($fortniteResult.Endpoint)», попыток: $tried"
 if ($fortniteResult.Game -ne 'Fortnite') {
-    $failures += "Fortnite не назван: игра «$($fortniteResult.Game)», адрес «$($fortniteResult.Endpoint)»"
+    $alive = if ($fortnite -and -not $fortnite.HasExited) { 'эмулятор жив' } else { 'эмулятор уже завершился' }
+    $failures += "Fortnite не назван за $tried попыток: игра «$($fortniteResult.Game)», адрес «$($fortniteResult.Endpoint)», $alive, состояние отправки: $udpState"
 } elseif ($fortniteResult.Endpoint -notmatch ":$UdpPort$") {
     $failures += "Fortnite назван, но адрес не тот: «$($fortniteResult.Endpoint)» вместо порта $UdpPort"
 } else {
