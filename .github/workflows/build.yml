@@ -1088,12 +1088,18 @@ jobs:
           $lines.Add('')
           $lines.Add('Этот текст собран автоматически из журналов шага: проверка обязана называть причину,')
           $lines.Add('а не заставлять читать двадцатиминутный прогон.')
-          $logs = @(Get-ChildItem test-results -Filter *.log -ErrorAction SilentlyContinue)
-          $logs = @($logs | Where-Object { $_.Length -gt 0 } | Sort-Object Length -Descending | Select-Object -First 4)
+          # Берём ВСЕ журналы и раскладываем их по свежести: провалившийся шаг пишет последним,
+          # и выбирать «четыре самых больших» значит показать читателю чужие журналы вместо причины.
+          $logs = @(Get-ChildItem test-results -Filter *.log -ErrorAction SilentlyContinue |
+            Where-Object { $_.Length -gt 0 } | Sort-Object LastWriteTime -Descending)
           if ($logs.Count -eq 0) { $lines.Add(''); $lines.Add('Журналов шага нет: каталог `test-results` пуст.') }
+          if ($logs.Count -gt 0) {
+            $lines.Add('')
+            $lines.Add("Журналы в `test-results`, от свежего к старому: " + (@($logs | ForEach-Object { "$($_.Name) ($($_.Length) байт, $($_.LastWriteTime.ToString('HH:mm:ss')))" }) -join ', ') + '.')
+          }
           foreach ($log in $logs) {
             $tail = @(Get-Content $log.FullName -ErrorAction SilentlyContinue |
-              Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 12)
+              Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 10)
             $lines.Add('')
             $lines.Add("**``$($log.Name)``** — последние $($tail.Count) непустых строк:")
             $lines.Add('```')
