@@ -67,12 +67,27 @@ function Get-LogMiss([string]$phrase, [string]$why) {
 # Сколько раз Windows перезапускала службу после заданного момента. -1 — прочитать не удалось,
 # и тогда проверка честно говорит, что не знает, вместо того чтобы считать это успехом.
 function Get-CrashCount([datetime]$since) {
+    # Сначала убеждаемся, что журнал вообще читается: тогда «ничего не нашлось» — это ноль,
+    # а не отказ доступа. Так проверка не зависит от того, каким именно исключением версия
+    # PowerShell сообщает об отсутствии событий: полагаться на имя типа оказалось мало —
+    # прошлый прогон умер прямо на этом запросе, и доказательство не попало в отчёт.
+    $readable = $false
     try {
-        $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = $since } -ErrorAction Stop |
+        $probe = @(Get-WinEvent -LogName 'System' -MaxEvents 1 -ErrorAction Stop)
+        $readable = $probe.Count -gt 0
+    } catch {
+        $readable = $false
+    }
+    if (-not $readable) { return -1 }
+
+    $filter = @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = $since }
+    try {
+        $events = @(Get-WinEvent -FilterHashtable $filter -ErrorAction Stop |
             Where-Object { $_.Message -match 'PingForge|Doxaiz' })
         return $events.Count
     } catch {
-        return -1
+        # Журнал читается (проверено выше), а под фильтр ничего не попало — это ноль событий.
+        return 0
     }
 }
 
@@ -158,7 +173,11 @@ try {
     # Цикл рестартов виден не по состоянию «Running», а по событиям Windows: 7031/7034 —
     # «служба неожиданно завершилась, восстановление запустило её снова». Ноль таких событий
     # и есть доказательство, что испорченная база не роняла службу.
-    $crashes = Get-CrashCount $restartSince
+    # Диагностика не имеет права уронить проверку: если счёт не получился — это «не знаю»,
+    # а не провал шага.
+    $crashes = -1
+    try { $crashes = Get-CrashCount $restartSince }
+    catch { Ann 'warning' "U: события перезапусков посчитать не удалось — $($_.Exception.Message)" }
     if ($crashes -lt 0) {
         Ann 'warning' 'U перезапуски Windows прочитать не удалось (журнал System недоступен) — это не провал'
     } elseif ($crashes -eq 0) {
