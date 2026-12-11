@@ -353,15 +353,39 @@ def p5_csharp() -> str:
     return f"{len(files)} файлов C#: скобки сходятся, имена уникальны в своих классах"
 
 
-def p6_powershell() -> str:
-    files = walk(TOOLS, ".ps1") + walk(ROOT / "scripts", ".ps1")
+# PowerShell читает "$why:" как переменную со двоеточием (как $env:PATH) и падает на разборе
+# файла — скрипт не запускается вообще, а виноватым выглядит не тот, кто виноват. Ровно это
+# случилось с шагом U: проверка не дошла даже до своего журнала. Правильные области действия
+# (env, script, global, using, local, private) написаны так же, поэтому их пропускаем.
+PS_SCOPES = {"env", "script", "global", "using", "local", "private"}
+
+
+def p6_powershell(files=None) -> str:
+    if files is None:
+        files = walk(TOOLS, ".ps1") + walk(ROOT / "scripts", ".ps1")
+    else:
+        # Самопроверка подаёт пары «имя — текст»: портить настоящий скрипт нельзя, он нужен целым.
+        files = [(name, text) for name, text in files]
     for path in files:
-        text = read(path)
-        balance(strip_powershell(text), path.name)
+        if isinstance(path, tuple):
+            name, text = path
+        else:
+            name, text = path.name, read(path)
+        balance(strip_powershell(text), name)
         for number, line in enumerate(text.splitlines(), start=1):
             if line.count("'") % 2 == 1 and "@'" not in line and "'@" not in line:
-                raise Fail(f"{path.name}:{number}: незакрытая одинарная кавычка")
-    return f"{len(files)} скриптов PowerShell: скобки и кавычки сходятся"
+                raise Fail(f"{name}:{number}: незакрытая одинарная кавычка")
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            for match in re.finditer(r"\$([A-Za-z_][A-Za-z0-9_]*):", line):
+                if match.group(1).lower() in PS_SCOPES:
+                    continue
+                raise Fail(
+                    f"{name}:{number}: «${match.group(1)}:» — PowerShell прочтёт это как "
+                    f"переменную со двоеточием и не разберёт файл; напишите ${{match.group(1)}}: или "
+                    "разделите знаком, который не двоеточие")
+    return f"{len(files)} скриптов PowerShell: скобки, кавычки и переменные с двоеточием в порядке"
 
 
 def p7_workflow() -> str:
@@ -886,6 +910,10 @@ def selftest() -> int:
                   lambda: p13_doc_numbers([("макет", "README.md", 123)], {"макет": 125, "витрина": 89, "карточки": 47})))
     cases.append(("P12", "якорь ведёт в никуда", None, None,
                   lambda: p12_html_links([("проба.html", '<a href="#нет-такого">x</a>')])))
+    # P6 теперь ловит и «$имя:» внутри строки: PowerShell прочтёт это как переменную со двоеточием
+    # и не разберёт файл целиком. Ровно на этом упал шаг U — проверка не запустилась вообще.
+    cases.append(("P6", "в PowerShell «$имя:» вместо «${имя}:»", None, None,
+                  lambda: p6_powershell([("проба.ps1", 'return "$why: искал фразу"\n')])))
     cases.append(("P12", "ссылка ведёт на несуществующий файл", None, None,
                   lambda: p12_html_links([("проба.html", '<a href="нет-такого.md">x</a>')])))
     cases.append(("P11", "в решении проект, которого нет", ROOT / "PingForge.slnx",

@@ -49,7 +49,10 @@ function Get-LogTail {
 
 function Get-LogMiss([string]$phrase, [string]$why) {
     $size = if (Test-Path $serviceLog) { (Get-Item $serviceLog).Length } else { 0 }
-    return "$why: искал фразу «$phrase», не нашёл; журнал $size байт, последние строки: $(Get-LogTail)"
+    # ${why} в фигурных скобках не для красоты: "$why:" PowerShell читает как переменную со
+    # двоеточием (как $env:PATH) и падает на разборе файла. Проверка не запускается вообще,
+    # и виноватым выглядит не тот, кто виноват.
+    return "${why}: искал фразу «$phrase», не нашёл; журнал $size байт, последние строки: $(Get-LogTail)"
 }
 
 # Сколько раз Windows перезапускала службу после заданного момента. -1 — прочитать не удалось,
