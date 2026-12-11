@@ -795,7 +795,19 @@ jobs:
             } elseif ($svc.Status -ne 'Running') {
               Start-Service PingForge -ErrorAction SilentlyContinue
             }
-            (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+            # Если служба не поднялась, отчёт обязан назвать её состояние и её собственные слова:
+            # «ждём истекло» без этого не говорит разбирающемуся человеку ничего.
+            try {
+              (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+            } catch {
+              $svcNow = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+              $state = if ($svcNow) { $svcNow.Status.ToString() } else { 'служба не установлена' }
+              $svcLog = Join-Path $env:ProgramData 'PingForge\service.log'
+              $tailLog = if (Test-Path $svcLog) {
+                (@(Get-Content $svcLog | Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 8) -join ' | ') -replace '%','%25' -replace "`r",''
+              } else { "журнала нет: $svcLog" }
+              throw "служба не перешла в Running за 90 с — состояние «$state»; последние строки журнала: $tailLog"
+            }
             Start-Sleep -Seconds 4
 
             $code = 1
@@ -819,7 +831,16 @@ jobs:
               Write-Host "::error $ann::routing-live tail: $last"
               throw "EngineSmoke exit $code"
             }
-            if ($routeLine -notmatch '6/7') { throw 'line [6/7] missing from smoke output' }
+            if ($routeLine -notmatch '6/7') {
+              # Проверка обязана показать, что она видела сама, иначе «строки нет» — загадка.
+              $six = (($out -split "`n" | Where-Object { $_ -match '\[6/' }) -join ' | ').Trim()
+              $six = $six -replace '%','%25' -replace "`r",''
+              $tailAll = (($out -split "`n" | Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 10) -join ' | ') -replace '%','%25' -replace "`r",''
+              Write-Host "::error $ann::routing-live tail: $tailAll"
+              throw "в выводе утилиты нет строки [6/7] (узлы маршрутизации); строки [6/…]: «$six»; полный вывод: test-results/routing-live.log"
+            }
+            $nodesAnswer = ($routeLine -replace '^.*\[6/7\]\s*', '').Trim()
+            Write-Host "::notice $ann::routing-live узлы маршрутизации: $nodesAnswer"
 
             $uninstaller = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz\Uninstall.exe'
             if (Test-Path $uninstaller) { Start-Process $uninstaller -ArgumentList '/S' -Wait | Out-Null }
