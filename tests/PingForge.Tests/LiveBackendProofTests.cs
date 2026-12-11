@@ -206,7 +206,8 @@ public sealed class LiveBackendProofTests
         // UDP-розетки в таблице соединений Windows нет удалённого адреса вовсе — службе видеть
         // нечего, а проверка писала «служба не назвала игру», то есть винила не того.
         Assert.Contains("$udp.Connect($Target, $Port)", script, StringComparison.Ordinal);
-        Assert.Contains("эмулятор не отправил ни одного пакета", script, StringComparison.Ordinal);
+        Assert.Contains("эмулятор не смог отправить пакеты", script, StringComparison.Ordinal);
+        Assert.Contains("не оставил маркера за 15 с", script, StringComparison.Ordinal);
         Assert.Contains("-Marker $udpMarker", script, StringComparison.Ordinal);
         Assert.Contains("состояние отправки: $udpState", script, StringComparison.Ordinal);
     }

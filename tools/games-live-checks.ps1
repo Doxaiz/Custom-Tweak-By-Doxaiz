@@ -132,7 +132,10 @@ function Wait-Marker([string]$path, [int]$seconds) {
     while ((Get-Date) -lt $deadline) {
         if (Test-Path $path) {
             $text = (Get-Content $path -Raw).Trim()
-            if ($text.StartsWith('connected') -or $text.StartsWith('failed')) { return $text }
+            # Ждём любой осмысленный ответ эмулятора. Раньше здесь были только «connected» и «failed»,
+            # и маркер UDP («sent …») не считался ответом: проверка ждала 15 секунд впустую и потом
+            # винила эмулятор в том, что он не отправил пакеты, — при живом потоке и названной игре.
+            if ($text -match '^(connected|connect failed|failed|sent|done)') { return $text }
         }
         Start-Sleep -Milliseconds 500
     }
@@ -275,10 +278,14 @@ $fortnite = Start-Process -FilePath $fortniteExe -PassThru -WindowStyle Hidden -
 Write-Host "UDP-поток Fortnite: $UdpTarget`:$UdpPort"
 $udpState = Wait-Marker $udpMarker 15
 Write-Host "Состояние эмулятора Fortnite: $udpState"
-if ($udpState -notmatch '^sent|^done') {
-    # Здесь честная причина: пакеты не ушли или розетка не соединилась. Тогда «игра не названа» —
-    # это наша вина, а не службы, и в отчёте должно быть именно так.
-    $failures += "Fortnite: эмулятор не отправил ни одного пакета ($udpState)"
+Ann 'notice' "G эмулятор Fortnite: состояние «$udpState»"
+if ($udpState -match '^(connect failed|failed)') {
+    # Вот здесь виноват эмулятор, а не служба: розетка не соединилась или отправка не пошла.
+    $failures += "Fortnite: эмулятор не смог отправить пакеты ($udpState)"
+} elseif (-not $udpState) {
+    # Пустой маркер — не приговор: служба могла увидеть поток раньше, чем эмулятор успел записать
+    # свой след. Судим по ответу службы, а не по нашей же записи.
+    Ann 'warning' 'G эмулятор Fortnite не оставил маркера за 15 с — сужу по ответу службы'
 }
 
 # Служба узнаёт UDP-собеседника из событий сетевого стека, и на загруженной машине это занимает
