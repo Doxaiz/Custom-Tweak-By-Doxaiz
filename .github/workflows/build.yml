@@ -845,6 +845,10 @@ jobs:
             }
             $nodesAnswer = ($routeLine -replace '^.*\[6/7\]\s*', '').Trim()
             Write-Host "::notice $ann::routing-live узлы маршрутизации: $nodesAnswer"
+            # И строка доказательства для страницы выпуска: она отвечает на вопрос «что служба
+            # сказала про узлы», а не «сколько раз её дёрнули».
+            $proofPath = Join-Path (Get-Location) 'test-results/live-proof.md'
+            "B: узлы маршрутизации через службу — $nodesAnswer" | Add-Content -Path $proofPath -Encoding utf8
 
             $uninstaller = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz\Uninstall.exe'
             if (Test-Path $uninstaller) { Start-Process $uninstaller -ArgumentList '/S' -Wait | Out-Null }
