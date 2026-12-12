@@ -293,6 +293,25 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void T_отдаёт_свои_доказательства_и_провал_называет_упавший_шаг()
+    {
+        string workflow = Read("checked-build.yml");
+
+        // «Удаление не оставляет следов» и «обновление сохраняет данные» — самые дорогие
+        // обещания программы. Если они живут только в журнале прогона, для читателя выпуска
+        // их не существует: T дописывает доказательства в тот же файл, что C7 и U.
+        Assert.Contains("T: удаление без выбора вернуло отказ", workflow, StringComparison.Ordinal);
+        Assert.Contains("T: установка поверх работающей службы сохранила настройки", workflow, StringComparison.Ordinal);
+        Assert.Contains("T: обновление поверх подтверждённой стабильной версии", workflow, StringComparison.Ordinal);
+        Assert.Contains("Доказательств шага T дописано", workflow, StringComparison.Ordinal);
+
+        // Комментарий о провале обязан называть шаг, а не заставлять угадывать его по имени
+        // файла журнала: имя читается из API прогона.
+        Assert.Contains("Упавшие шаги: ", workflow, StringComparison.Ordinal);
+        Assert.Contains("select(.conclusion==\"failure\") | .name", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");

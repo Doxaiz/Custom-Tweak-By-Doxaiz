@@ -968,6 +968,14 @@ jobs:
             $mainPipe = 'PingForge.Engine.v1'
             $roPipe = 'PingForge.Engine.ReadOnly.v1'
 
+            # Доказательства шага T тоже уходят на страницу выпуска: иначе «удаление не оставляет
+            # следов» и «обновление сохраняет данные» остаются словами в журнале прогона.
+            $script:tProof = New-Object System.Collections.Generic.List[string]
+            function Add-Proof([string]$text) {
+                $script:tProof.Add($text)
+                Write-Host "PROOF: $text"
+            }
+
             function Purge-All {
                 Get-Service PingForge -ErrorAction SilentlyContinue | ForEach-Object {
                     sc.exe stop PingForge | Out-Null; Start-Sleep -Seconds 2
@@ -1009,6 +1017,8 @@ jobs:
             if (Get-Service PingForge -ErrorAction SilentlyContinue) { throw 'T: service left behind' }
             if (Test-Path $dataDir) { throw 'T: data left behind after -RemoveData' }
             if (Test-Path $installDir) { throw 'T: install dir left behind' }
+            Add-Proof "T: удаление без выбора вернуло отказ (код $refusalCode) и не тронуло службу — применённые изменения не пропадают молча"
+            Add-Proof 'T: удаление с откатом убрало службу, каталог установки и данные — следов не осталось'
             Write-Host "::notice $ann::T-cycleA OK: applied tweak -> refusal -> rollback + clean removal"
 
             # ── цикл B: установка поверх работающей службы (требование 3) ─────────────────────
@@ -1041,6 +1051,8 @@ jobs:
             $rb = Query-Engine $mainPipe 'rollback'
             Write-Host "::notice $ann::T rollback-from-old-snapshot ok=$($rb.ok) msg=$(Clean-Answer $rb.messageRu)"
             if (-not $rb -or -not $rb.ok) { throw 'T: rollback from pre-update snapshot failed' }
+            Add-Proof "T: установка поверх работающей службы сохранила настройки (хэш settings.json совпал) и журнал, база не уменьшилась ($dbBefore → $dbAfter байт), версия службы стала $svcVersion"
+            Add-Proof 'T: откат из снапшота, снятого до обновления, работает'
             Write-Host "::notice $ann::T-cycleB OK: over-install kept settings/journal/snapshot, version updated, rollback works"
 
             # ── цикл C: апгрейд поверх ПОСЛЕДНЕЙ подтверждённой стабильной версии ────────────
@@ -1070,12 +1082,26 @@ jobs:
                 if (-not $journal3 -or -not $journal3.ok) { throw "T: journal from $($baseRelease.tag_name) unreadable after upgrade" }
                 $rb3 = Query-Engine $mainPipe 'rollback'
                 if (-not $rb3 -or -not $rb3.ok) { throw "T: rollback of $($baseRelease.tag_name)-era snapshot failed" }
+                Add-Proof "T: обновление поверх подтверждённой стабильной версии $($baseRelease.tag_name) — служба ответила версией $v3, журнал от прежней версии цел, откат работает"
                 Write-Host "::notice $ann::T-cycleC OK: $($baseRelease.tag_name) -> $version, journal kept, rollback works"
             } catch {
                 Write-Host "::notice $ann::T baseline-release stage did not run: $(Clean-Answer $_.Exception.Message)"
             }
 
             Purge-All
+
+            # Файл доказательств по очереди дополняют C7, U и T: каждый рассказывает о своём,
+            # и никто не стирает чужое.
+            try {
+                if ($script:tProof.Count -gt 0) {
+                    $proofPath = Join-Path 'test-results' 'live-proof.md'
+                    Add-Content -Path $proofPath -Value $script:tProof -Encoding utf8
+                    Write-Host "Доказательств шага T дописано: $($script:tProof.Count) → $proofPath"
+                }
+            } catch {
+                Write-Host "proof file note: $($_.Exception.Message)"
+            }
+
             Stop-Transcript -ErrorAction SilentlyContinue | Out-Null
             Write-Host "::notice $ann::T-live OK: uninstall asks and reverts, update keeps everything"
           } catch {
@@ -1101,6 +1127,15 @@ jobs:
           $lines.Add('')
           $lines.Add('Этот текст собран автоматически из журналов шага: проверка обязана называть причину,')
           $lines.Add('а не заставлять читать двадцатиминутный прогон.')
+          # Что именно упало: имя шага читается из API, а не угадывается по имени файла журнала.
+          try {
+            $jobId = gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs" --jq '.jobs[0].id'
+            $failed = @(gh api "repos/${{ github.repository }}/actions/jobs/$jobId" --jq '.steps[] | select(.conclusion=="failure") | .name')
+            if ($failed.Count -gt 0) {
+              $lines.Add('')
+              $lines.Add('Упавшие шаги: ' + ($failed -join '; ') + '.')
+            }
+          } catch { }
           # Берём ВСЕ журналы и раскладываем их по свежести: провалившийся шаг пишет последним,
           # и выбирать «четыре самых больших» значит показать читателю чужие журналы вместо причины.
           $logs = @(Get-ChildItem test-results -ErrorAction SilentlyContinue |
