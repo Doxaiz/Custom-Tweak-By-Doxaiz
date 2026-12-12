@@ -1168,6 +1168,32 @@ jobs:
             foreach ($t in $tail) { $lines.Add(($t -replace "`r", '')) }
             $lines.Add('```')
           }
+          # Имена упавших автотестов: аннотации GitHub обрезаются (10 на шаг, 50 на прогон),
+          # и в прошлый раз именно из-за этого пришлось читать прогон глазами. TRX лежит рядом,
+          # поэтому причина называется здесь же — вместе с журналами шагов.
+          $trx = @(Get-ChildItem test-results -Filter *.trx -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1)
+          if ($trx.Count -gt 0) {
+            try {
+              [xml]$doc = Get-Content $trx[0].FullName -Raw
+              $failedTests = @($doc.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Failed' })
+              if ($failedTests.Count -gt 0) {
+                $lines.Add('')
+                $lines.Add("**Упавших автотестов: $($failedTests.Count)**")
+                foreach ($t in ($failedTests | Select-Object -First 10)) {
+                  $first = ''
+                  $err = $t.Output.ErrorInfo
+                  if ($err -and $err.Message) { $first = (@($err.Message -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1) -join '').Trim() }
+                  $lines.Add("")
+                  $lines.Add("- ``$($t.testName)``")
+                  if ($first) { $lines.Add("  $first") }
+                }
+              }
+            } catch {
+              $lines.Add('')
+              $lines.Add("TRX прочитать не удалось: $($_.Exception.Message)")
+            }
+          }
+
           $text = ($lines -join "`n")
           if ($text.Length -gt 60000) { $text = $text.Substring($text.Length - 60000) }
           $file = Join-Path $env:RUNNER_TEMP 'failure-comment.md'
