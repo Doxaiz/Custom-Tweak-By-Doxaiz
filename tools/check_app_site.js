@@ -17,6 +17,16 @@ const { JSDOM } = require('jsdom');
 const FILE = process.argv[2] || 'docs/custom-tweak-by-doxaiz.html';
 const html = fs.readFileSync(FILE, 'utf8');
 
+// Числа пресетов берутся из catalog.json, который лежит рядом со страницей: вписанная цифра
+// («19 / 5 / 23») врёт после первой же правки каталога — на этом уже обжигались.
+const catalog = JSON.parse(fs.readFileSync(path.join(path.dirname(FILE), 'catalog.json'), 'utf8'));
+const presetSize = (name) => (catalog.presets.find((p) => p.preset === name) || { tweakCount: -1 }).tweakCount;
+const lowSize = presetSize('LowLatencyGaming');
+const speedSize = presetSize('MaxThroughput');
+const fpsSize = presetSize('FpsAndResponsiveness');
+const unionSize = new Set(['LowLatencyGaming', 'MaxThroughput', 'FpsAndResponsiveness']
+  .flatMap((name) => (catalog.presets.find((p) => p.preset === name) || { tweakCodes: [] }).tweakCodes)).size;
+
 let ok = 0;
 const problems = [];
 const check = (name, condition, detail) => {
@@ -29,6 +39,94 @@ const w = dom.window;
 const d = w.document;
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 const css = html.slice(html.indexOf('<style>') + 7, html.indexOf('</style>'));
+
+// ── единый вид экранов ───────────────────────────────────────────────────────────────────────
+// Заголовок — не украшение, по нему экран узнаётся. Однажды четыре экрана из семи остались
+// с голым <h1> без линии и плашки — и окно выглядело собранным из двух разных программ.
+const pageHeads = [...d.querySelectorAll('section.page')].map((page) => ({
+  id: page.id,
+  head: page.querySelector('.page-head'),
+  h1: page.querySelector('.page-head > h1'),
+}));
+check('у всех семи экранов одинаковый заголовок .page-head с h1 внутри',
+  pageHeads.length === 7 && pageHeads.every((p) => p.head && p.h1),
+  pageHeads.filter((p) => !p.head || !p.h1).map((p) => p.id).join(', '));
+check('у каждого заголовка есть плашка справа',
+  pageHeads.every((p) => p.head && p.head.querySelector('.chip')),
+  pageHeads.filter((p) => !(p.head && p.head.querySelector('.chip'))).map((p) => p.id).join(', '));
+
+// ── палитра ──────────────────────────────────────────────────────────────────────────────────
+// Страница — макет программы, поэтому цвета берутся из темы (App.xaml), а не выбираются по вкусу.
+// Раньше витрина жила в своей палитре: акцент был циановым, тогда как в программе он зелёный, —
+// и рядом с настоящим окном страница выглядела «похожей», а не той же самой.
+const appXaml = fs.readFileSync(path.join(path.dirname(FILE), '..', 'src', 'PingForge.App', 'App.xaml'), 'utf8');
+const themeColor = (key) => {
+  const m = appXaml.match(new RegExp(`<Color x:Key="${key}">(#[0-9A-Fa-f]{6})</Color>`));
+  return m ? m[1].toLowerCase() : null;
+};
+const cssVar = (name) => {
+  const m = css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`));
+  return m ? m[1].toLowerCase() : null;
+};
+const palettePairs = [['bg', 'BgColor'], ['panel', 'PanelColor'], ['card', 'PanelColor'], ['line', 'LineColor'],
+  ['text', 'TextColor'], ['muted', 'MutedColor'], ['dim', 'DimColor'], ['accent', 'AccentColor'],
+  ['accent2', 'Accent2Color'], ['warn', 'WarnColor'], ['bad', 'DangerColor']];
+const paletteMismatch = palettePairs.filter(([variable, key]) => cssVar(variable) !== themeColor(key))
+  .map(([variable, key]) => `--${variable}=${cssVar(variable)} ≠ ${key}=${themeColor(key)}`);
+check('цвета витрины совпадают с темой программы (App.xaml)', paletteMismatch.length === 0,
+  paletteMismatch.join('; '));
+
+// ── цвета по месту ───────────────────────────────────────────────────────────────────────────
+// В теме программы есть правило: цвет живёт в одном месте, иначе в окне оказывается пять почти
+// одинаковых тёмных. Здесь то же самое: после блока :root в стилях не остаётся ни одного #RRGGBB.
+const rootEnd = css.indexOf('}', css.indexOf(':root'));
+const strayColors = [...new Set((css.slice(rootEnd + 1).match(/#[0-9a-fA-F]{6}\b/g) || []))];
+check('в стилях нет цветов по месту — только токены темы', strayColors.length === 0, strayColors.join(', '));
+
+// То же самое, но для разметки: цвет можно вписать прямо в атрибут style, и тогда правило для
+// стилей его не увидит. Найдено живьём: страница с «style=\"color:#123456\"» проходила проверку
+// с результатом «89 проверок пройдено».
+//
+// В графиках цвет стоит презентационным атрибутом (`stroke="#4ade80"`): там var() не работает,
+// это не CSS. Поэтому правило мягче и честнее: в разметке разрешены только те цвета, которые
+// объявлены токенами в :root. Чужой цвет — ошибка, тот же токен — не выдумка.
+const tokenColors = new Set(((css.slice(css.indexOf(':root'), rootEnd).match(/#[0-9a-fA-F]{6}\b/g)) || [])
+  .map((v) => v.toLowerCase()));
+const markupOnly = html.replace(/<style[\s\S]*?<\/style>/gi, '');
+const markupColors = [...new Set((markupOnly.match(/#[0-9a-fA-F]{6}\b/g) || []))];
+const foreignColors = markupColors.filter((v) => !tokenColors.has(v.toLowerCase()));
+check('в разметке нет цветов мимо темы: каждый цвет — токен из :root',
+  foreignColors.length === 0, foreignColors.join(', '));
+
+// ── контраст ─────────────────────────────────────────────────────────────────────────────────
+// «Читаемо» — это число, а не впечатление. Считаем по WCAG 2.1 ровно для тех пар, которые
+// человек видит постоянно: основной текст, подписи и тёмные буквы на цветных кнопках.
+const channel = (v) => {
+  const c = v / 255;
+  return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+};
+const luminance = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+};
+const contrast = (a, b) => {
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+};
+// Буквы на цветных кнопках берутся из токена --ink: искать их в разметке кнопки больше не нужно.
+const ink = cssVar('ink');
+const contrastPairs = [
+  ['основной текст на фоне', cssVar('text'), cssVar('bg')],
+  ['текст на панели', cssVar('text'), cssVar('panel')],
+  ['подписи на панели', cssVar('muted'), cssVar('panel')],
+  ['приглушённый текст на панели', cssVar('dim'), cssVar('panel')],
+  ['тёмные буквы на зелёной кнопке', ink, cssVar('accent')],
+  ['тёмные буквы на голубой кнопке', ink, cssVar('accent2')],
+];
+const weakPairs = contrastPairs
+  .filter(([, fg, bg]) => !fg || !bg || contrast(fg, bg) < 4.5)
+  .map(([name, fg, bg]) => `${name}: ${fg && bg ? contrast(fg, bg).toFixed(2) : '?'}:1`);
+check('контраст текста и подписей не ниже 4,5:1 (WCAG 2.1)', weakPairs.length === 0, weakPairs.join('; '));
 
 // ── шапка окна ────────────────────────────────────────────────────────────────────────────────
 check('заголовок страницы — название программы', /Custom Tweak By Doxaiz/.test(d.title), d.title);
@@ -122,13 +220,25 @@ check('сказано, что именно сделала программа, а
 // ── твики ─────────────────────────────────────────────────────────────────────────────────────
 const tweaks = d.getElementById('page-tweaks');
 const cards = [...tweaks.querySelectorAll('.tw')];
-check('карточек твиков 47', cards.length === 47, `${cards.length}`);
+check(`карточек твиков ${catalog.tweakCount}`,
+  cards.length === catalog.tweakCount, `${cards.length}`);
 check('у каждой карточки живой ползунок включения', cards.every(c => c.querySelector('.sw input')));
-check('по умолчанию включено 23 (только рекомендованные)',
-  cards.filter(c => c.querySelector('.sw input').checked).length === 23,
+check(`по умолчанию включено ${catalog.verdicts.recommendCount} (только рекомендованные)`,
+  cards.filter(c => c.querySelector('.sw input').checked).length === catalog.verdicts.recommendCount,
   `${cards.filter(c => c.querySelector('.sw input').checked).length}`);
 check('у каждой карточки есть вердикт словами',
   cards.every(c => /включать|по желанию|осторожно|не советуем/.test(text(c.querySelector('.v')))));
+// Названия карточек сверяются с каталогом: страница рисуется из него, и придуманного названия
+// в ней быть не может. Раньше это ловил только независимый метод в tools/verify_all.py —
+// то есть при поломке этой проверки страницу не проверял никто.
+const cardTitles = cards.map(c => text(c.querySelector('.tw-title')));
+const catalogTitles = catalog.tweaks.map(t => t.titleRu);
+const strangers = cardTitles.filter(t => !catalogTitles.includes(t));
+const missing = catalogTitles.filter(t => !cardTitles.includes(t));
+check('названия всех карточек взяты из каталога, придуманных нет',
+  strangers.length === 0 && missing.length === 0,
+  `лишние: ${strangers.join(', ') || '—'}; пропали: ${missing.join(', ') || '—'}`);
+
 check('подкатегории подписаны',
   ['Пинг и сеть', 'Скорость', 'ФПС и кадры', 'Задержка ввода', 'Система']
     .every(t => text(tweaks).includes(t)));
@@ -138,8 +248,9 @@ const presetLabels = [...tweaks.querySelectorAll('label.seg')].filter(l => /^(В
 check('пресетов четыре, и в каждом подписано число твиков',
   presetLabels.length === 4 && presetLabels.every(l => /\d/.test(text(l.querySelector('.count')))),
   presetLabels.map(text).join(' | '));
-check('числа в пресетах совпадают с каталогом: 47 / 19 / 5 / 23',
-  ['47', '19', '5', '23'].every((n, i) => text(presetLabels[i].querySelector('.count')) === n),
+check(`числа в пресетах совпадают с каталогом: ${catalog.tweakCount} / ${lowSize} / ${speedSize} / ${fpsSize}`,
+  [String(catalog.tweakCount), String(lowSize), String(speedSize), String(fpsSize)]
+    .every((n, i) => text(presetLabels[i].querySelector('.count')) === n),
   presetLabels.map(l => text(l.querySelector('.count'))).join('/'));
 check('у каждого пресета есть радиокнопка, и по умолчанию выбран показ всего',
   presetLabels.every(l => d.getElementById(l.getAttribute('for'))) && d.getElementById('ps-all').checked);
@@ -155,12 +266,12 @@ const countWith = (token) => cards.filter(c => presetTokens(c).includes(token)).
 const gluedCards = cards.filter(c => presetTokens(c).length === 0 && /in-[a-z]*in-/.test(c.className || ''));
 check('классы пресетов на карточках не склеены («in-lowin-fps» — ошибка)', gluedCards.length === 0,
   `склеено ${gluedCards.length}`);
-check('состав пресетов считается по токенам классов: 19 / 5 / 23',
-  countWith('in-low') === 19 && countWith('in-speed') === 5 && countWith('in-fps') === 23,
+check(`состав пресетов считается по токенам классов: ${lowSize} / ${speedSize} / ${fpsSize}`,
+  countWith('in-low') === lowSize && countWith('in-speed') === speedSize && countWith('in-fps') === fpsSize,
   `low ${countWith('in-low')}, speed ${countWith('in-speed')}, fps ${countWith('in-fps')}`);
 
-check('карточки помечены составом пресетов (34 твика входят хотя бы в один)',
-  cards.filter(c => /in-low|in-speed|in-fps/.test(c.className)).length === 34,
+check(`карточки помечены составом пресетов (${unionSize} твиков входят хотя бы в один)`,
+  cards.filter(c => /in-low|in-speed|in-fps/.test(c.className)).length === unionSize,
   `${cards.filter(c => /in-low|in-speed|in-fps/.test(c.className)).length}`);
 check('клик по пресету «Низкий пинг» переключает режим показа', (() => {
   presetLabels.find(l => /Низкий пинг/.test(text(l))).click();
@@ -200,14 +311,39 @@ check('сказано, что твик не пишется молча',
 
 // ── маршрут, журнал, трей, настройки, автор ───────────────────────────────────────────────────
 const routes = d.getElementById('page-routes');
-check('в справочнике 22 игры', routes.querySelectorAll('.tbl tbody tr').length >= 22,
+// Числа берутся из каталога, а не вписываются копией: вписанное число врёт после первой правки
+// каталога, а сообщение проверки при этом выглядит как правда.
+check(`в справочнике ${catalog.routes.gameCount} игры`,
+  routes.querySelectorAll('.tbl tbody tr').length >= catalog.routes.gameCount,
   `${routes.querySelectorAll('.tbl tbody tr').length}`);
-check('в справочнике 5 DNS-чипов', routes.querySelectorAll('.cards .chip.card').length === 5,
+check(`в справочнике ${catalog.routes.dns.length} DNS-чипов`,
+  routes.querySelectorAll('.cards .chip.card').length === catalog.routes.dns.length,
   `${routes.querySelectorAll('.cards .chip.card').length}`);
 check('честно сказано, что бесплатных способов четыре',
   /Бесплатных и безопасных способов — четыре/.test(text(routes)));
 check('сказано, что роутер программа не настраивает',
   /Настройки роутера программа не меняет/.test(text(routes)));
+
+// Плитки считаются из справочника, а не вписаны руками: вписанная цифра врёт после первой правки.
+const routeTiles = [...routes.querySelectorAll('.tile')];
+const tileValue = (i) => (routeTiles[i] ? text(routeTiles[i].querySelector('b')) : '');
+const freePaths = catalog.routes.pathKinds.filter((k) => k.isFree).length;
+check(`плитки маршрута считаются по справочнику: ${catalog.routes.games.length} / ${catalog.routes.dns.length} / `
+  + `${catalog.routes.pathKinds.length} / ${freePaths}`,
+  routeTiles.length === 4 &&
+    tileValue(0) === String(catalog.routes.games.length) &&
+    tileValue(1) === String(catalog.routes.dns.length) &&
+    tileValue(2) === String(catalog.routes.pathKinds.length) &&
+    tileValue(3) === String(freePaths),
+  routeTiles.map((t) => text(t.querySelector('b'))).join('/'));
+
+// Оформление, которое легко потерять при правках: перенос заголовков, отступ якоря,
+// видимое кольцо фокуса и печатная версия — без них страница читается хуже, а с клавиатуры ездить нельзя.
+const styleText = [...d.querySelectorAll('style')].map((el) => el.textContent).join('\n');
+check('заголовки переносятся по-человечески (text-wrap: balance)', /h1,\s*h2,\s*h3[^{]*\{[^}]*text-wrap:\s*balance/.test(styleText));
+check('якорь не прячется под липкой полосой (scroll-margin-top)', /scroll-margin-top:\s*\d+px/.test(styleText));
+check('с клавиатуры видно, где фокус (focus-visible на ссылках и метках)', /a:focus-visible/.test(styleText) && /nav label:focus-within/.test(styleText));
+check('есть печатная версия без меню', /@media print\s*\{/.test(styleText));
 
 const journal = d.getElementById('page-journal');
 check('в журнале есть большая кнопка возврата всех изменений',
@@ -264,6 +400,14 @@ check('про макет сказано один раз и мелко, в под
   /макет интерфейса/i.test(text(d.querySelector('.foot'))));
 check('запрещённых обещаний нет',
   !/пинг 0|нулевой пинг|мгновенный пинг|мгновенный отклик|гарантированн|обходит блокировк/i.test(allText));
+
+// Главная кнопка — не «запустить оптимизацию вообще», а «найти игру и следить за ней».
+// Это обещание должно стоять рядом с кнопкой: иначе человек думает, что игру надо указывать вручную.
+const heroNote = text(d.querySelector('.hero .auto-note'));
+check('под кнопкой сказано, что игру программа находит сама и следит за ней',
+  /ищет запущенную игру сама/i.test(heroNote) && /следит/i.test(heroNote), heroNote.slice(0, 80));
+check('интервал контроля назван числом из каталога',
+  new RegExp(`каждые ${catalog.realtime.monitorIntervalSeconds} с`).test(heroNote), heroNote.slice(0, 80));
 
 const words = allText.split(/\s+/).length;
 check('страница остаётся компактной: не больше 4000 слов текста', words <= 4000, `${words} слов`);

@@ -1,0 +1,486 @@
+{
+  "aboutRu": "Сценарии выбора маршрута: двенадцать наборов кандидатов, на которых видно, как программа решает, куда идти. Числа задержек, разброса и потерь — входные данные примера, а expected посчитан независимой реализацией формулы (tools/route_oracle.py) и сверяется с настоящим кодом тестом RouteScenarioProofTests.",
+  "weightNoteRu": "Веса и пороги взяты из docs/catalog.json (раздел routing) и совпадают с RouteScoreWeights.Default/RouteEligibilityThresholds в коде — это проверяет отдельный тест.",
+  "scenarios": [
+    {
+      "id": "прямой-быстрее-релея",
+      "titleRu": "Прямой путь быстрее релея",
+      "whyRu": "Обычный случай: релей добавляет плечо, и задержка растёт. Программа обязана остаться на прямом пути, а не «оптимизировать» ради красивой надписи.",
+      "mode": "SingleBestPop",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 24,
+          "jitterMs": 2,
+          "lossPercent": 0,
+          "hops": 11
+        },
+        {
+          "pathId": "relay-msk",
+          "nameRu": "Релей Москва",
+          "relay": true,
+          "relayNodeId": "relay-msk",
+          "loadPercent": 40,
+          "rttMs": 31,
+          "jitterMs": 3,
+          "lossPercent": 0,
+          "hops": 9
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "direct",
+        "reason": "direct",
+        "whyRu": "прямое подключение оказалось лучшим",
+        "scores": {
+          "direct": 31.0,
+          "relay-msk": 38.7
+        }
+      }
+    },
+    {
+      "id": "релей-короче",
+      "titleRu": "Релей заметно короче прямого пути",
+      "whyRu": "Прямой путь идёт через перегруженный узел провайдера: задержка 48 мс и разброс 6 мс. Через релей 33 мс — выигрыш больше порога, маршрут выбирается.",
+      "mode": "SingleBestPop",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 48,
+          "jitterMs": 6,
+          "lossPercent": 1,
+          "hops": 13
+        },
+        {
+          "pathId": "relay-spb",
+          "nameRu": "Релей Санкт-Петербург",
+          "relay": true,
+          "relayNodeId": "relay-spb",
+          "loadPercent": 55,
+          "rttMs": 33,
+          "jitterMs": 3,
+          "lossPercent": 0,
+          "hops": 8
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "relay-spb",
+        "reason": "relay",
+        "whyRu": "релей выигрывает 21.75 балла относительно прямого пути",
+        "scores": {
+          "direct": 62.3,
+          "relay-spb": 40.55
+        }
+      }
+    },
+    {
+      "id": "выигрыш-в-пределах-погрешности",
+      "titleRu": "Релей выигрывает меньше одного балла",
+      "whyRu": "Разница 0,9 балла меньше порога 1,0: это погрешность измерения. Программа говорит «остаёмся на прямом» и не выдаёт это за выигрыш.",
+      "mode": "SingleBestPop",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 30,
+          "jitterMs": 2,
+          "lossPercent": 0,
+          "hops": 10
+        },
+        {
+          "pathId": "relay-near",
+          "nameRu": "Ближний релей",
+          "relay": true,
+          "relayNodeId": "relay-near",
+          "loadPercent": 50,
+          "rttMs": 29.5,
+          "jitterMs": 2,
+          "lossPercent": 0,
+          "hops": 9
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "direct",
+        "reason": "relay-not-worthwhile",
+        "whyRu": "релей выигрывает 0.90 балла — меньше порога 1.00, остаёмся на прямом пути",
+        "scores": {
+          "direct": 36.6,
+          "relay-near": 35.7
+        }
+      }
+    },
+    {
+      "id": "прямой-непригоден-по-задержке",
+      "titleRu": "Прямой путь непригоден по задержке",
+      "whyRu": "300 мс выше допустимых 250 — такой путь не сравнивается с другими, а отбрасывается. Остаётся релей.",
+      "mode": "SingleBestPop",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 300,
+          "jitterMs": 5,
+          "lossPercent": 2,
+          "hops": 15
+        },
+        {
+          "pathId": "relay-ams",
+          "nameRu": "Релей Амстердам",
+          "relay": true,
+          "relayNodeId": "relay-ams",
+          "loadPercent": 61,
+          "rttMs": 41,
+          "jitterMs": 4,
+          "lossPercent": 1,
+          "hops": 10
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "relay-ams",
+        "reason": "relay",
+        "whyRu": "прямой путь непригоден, выбран релей",
+        "scores": {
+          "direct": null,
+          "relay-ams": 51.65
+        }
+      }
+    },
+    {
+      "id": "прямой-непригоден-по-потерям",
+      "titleRu": "Прямой путь непригоден по потерям",
+      "whyRu": "7 % потерь выше порога 5 %: играть на таком канале нельзя, и программа не ставит его первым только потому, что задержка меньше.",
+      "mode": "SingleBestPop",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 22,
+          "jitterMs": 8,
+          "lossPercent": 7,
+          "hops": 12
+        },
+        {
+          "pathId": "relay-fra",
+          "nameRu": "Релей Франкфурт",
+          "relay": true,
+          "relayNodeId": "relay-fra",
+          "loadPercent": 45,
+          "rttMs": 38,
+          "jitterMs": 5,
+          "lossPercent": 0,
+          "hops": 9
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "relay-fra",
+        "reason": "relay",
+        "whyRu": "прямой путь непригоден, выбран релей",
+        "scores": {
+          "direct": null,
+          "relay-fra": 48.7
+        }
+      }
+    },
+    {
+      "id": "все-непригодны",
+      "titleRu": "Ни один маршрут не прошёл проверку",
+      "whyRu": "Разброс 45 и 42 мс выше порога 40. Честный ответ — «маршрута нет», а не выбор худшего из плохих.",
+      "mode": "SingleBestPop",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 60,
+          "jitterMs": 45,
+          "lossPercent": 2,
+          "hops": 12
+        },
+        {
+          "pathId": "relay-ams",
+          "nameRu": "Релей Амстердам",
+          "relay": true,
+          "relayNodeId": "relay-ams",
+          "loadPercent": 50,
+          "rttMs": 55,
+          "jitterMs": 42,
+          "lossPercent": 1,
+          "hops": 10
+        }
+      ],
+      "expected": {
+        "hasRoute": false,
+        "selectedPathId": null,
+        "reason": "none",
+        "whyRu": "ни один маршрут не прошёл проверку пригодности",
+        "scores": {
+          "direct": null,
+          "relay-ams": null
+        }
+      }
+    },
+    {
+      "id": "только-напрямую-релей-лучше",
+      "titleRu": "Режим «только напрямую», хотя релей лучше",
+      "whyRu": "Пользователь запретил релей. Даже когда релей выигрывает, программа идёт напрямую — настройка важнее оптимизации.",
+      "mode": "DirectOnly",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 48,
+          "jitterMs": 6,
+          "lossPercent": 1,
+          "hops": 13
+        },
+        {
+          "pathId": "relay-spb",
+          "nameRu": "Релей Санкт-Петербург",
+          "relay": true,
+          "relayNodeId": "relay-spb",
+          "loadPercent": 30,
+          "rttMs": 33,
+          "jitterMs": 3,
+          "lossPercent": 0,
+          "hops": 8
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "direct",
+        "reason": "direct",
+        "whyRu": "режим «только напрямую»: используется прямое подключение",
+        "scores": {
+          "direct": 62.3,
+          "relay-spb": 40.3
+        }
+      }
+    },
+    {
+      "id": "только-напрямую-непригоден",
+      "titleRu": "Режим «только напрямую», а прямой непригоден",
+      "whyRu": "Прямой путь превысил порог задержки, релей запрещён настройкой. Итог — «маршрута нет», без подмены режима.",
+      "mode": "DirectOnly",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 300,
+          "jitterMs": 5,
+          "lossPercent": 1,
+          "hops": 15
+        },
+        {
+          "pathId": "relay-ams",
+          "nameRu": "Релей Амстердам",
+          "relay": true,
+          "relayNodeId": "relay-ams",
+          "loadPercent": 40,
+          "rttMs": 41,
+          "jitterMs": 4,
+          "lossPercent": 0,
+          "hops": 10
+        }
+      ],
+      "expected": {
+        "hasRoute": false,
+        "selectedPathId": null,
+        "reason": "none",
+        "whyRu": "прямой путь непригоден, а релей запрещён режимом «только напрямую»",
+        "scores": {
+          "direct": null,
+          "relay-ams": 50.6
+        }
+      }
+    },
+    {
+      "id": "дублирование-дороже-выигрыша",
+      "titleRu": "Дублирование пакетов дороже выигрыша",
+      "whyRu": "В режиме дублирования трафик вырастает примерно вдвое — это 20 баллов штрафа. Релей выигрывает 10 мс, но проигрывает по баллам, и программа остаётся на прямом пути.",
+      "mode": "MultipathRedundantFec",
+      "maxAcceptedExtraTrafficPercent": 100,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 40,
+          "jitterMs": 3,
+          "lossPercent": 0,
+          "hops": 11
+        },
+        {
+          "pathId": "relay-fra",
+          "nameRu": "Релей Франкфурт",
+          "relay": true,
+          "relayNodeId": "relay-fra",
+          "loadPercent": 75,
+          "rttMs": 30,
+          "jitterMs": 3,
+          "lossPercent": 0,
+          "hops": 9
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "direct",
+        "reason": "direct",
+        "whyRu": "прямое подключение оказалось лучшим",
+        "scores": {
+          "direct": 48.5,
+          "relay-fra": 58.95
+        }
+      }
+    },
+    {
+      "id": "дублирование-запрещено-настройкой",
+      "titleRu": "Дублирование не разрешено настройкой",
+      "whyRu": "Предел дополнительного трафика 50 %, а дублирование просит 100 % — значит, штраф не считается и релей снова выигрывает.",
+      "mode": "MultipathRedundantFec",
+      "maxAcceptedExtraTrafficPercent": 50,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 40,
+          "jitterMs": 3,
+          "lossPercent": 0,
+          "hops": 11
+        },
+        {
+          "pathId": "relay-fra",
+          "nameRu": "Релей Франкфурт",
+          "relay": true,
+          "relayNodeId": "relay-fra",
+          "loadPercent": 75,
+          "rttMs": 30,
+          "jitterMs": 3,
+          "lossPercent": 0,
+          "hops": 9
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "relay-fra",
+        "reason": "relay",
+        "whyRu": "релей выигрывает 9.55 балла относительно прямого пути",
+        "scores": {
+          "direct": 48.5,
+          "relay-fra": 38.95
+        }
+      }
+    },
+    {
+      "id": "лучший-не-первый-в-списке",
+      "titleRu": "Лучший маршрут — не первый в списке",
+      "whyRu": "Три кандидата: программа перебирает все и выбирает второй релей, потому что у него меньше балл. Порядок в списке ничего не решает.",
+      "mode": "SingleBestPop",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 50,
+          "jitterMs": 5,
+          "lossPercent": 1,
+          "hops": 13
+        },
+        {
+          "pathId": "relay-ams",
+          "nameRu": "Релей Амстердам",
+          "relay": true,
+          "relayNodeId": "relay-ams",
+          "loadPercent": 52,
+          "rttMs": 45,
+          "jitterMs": 4,
+          "lossPercent": 0,
+          "hops": 10
+        },
+        {
+          "pathId": "relay-hel",
+          "nameRu": "Релей Хельсинки",
+          "relay": true,
+          "relayNodeId": "relay-hel",
+          "loadPercent": 35,
+          "rttMs": 34,
+          "jitterMs": 3,
+          "lossPercent": 0,
+          "hops": 9
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "relay-hel",
+        "reason": "relay",
+        "whyRu": "релей выигрывает 21.10 балла относительно прямого пути",
+        "scores": {
+          "direct": 62.8,
+          "relay-ams": 54.7,
+          "relay-hel": 41.7
+        }
+      }
+    },
+    {
+      "id": "загруженный-узел-почти-догнал",
+      "titleRu": "Загруженный узел почти догнал прямой путь",
+      "whyRu": "У релея задержка меньше на 2 мс, но загрузка 95 % добавляет 2,25 балла. Выигрыш получается в пределах порога — остаёмся на прямом пути.",
+      "mode": "SingleBestPop",
+      "maxAcceptedExtraTrafficPercent": 0,
+      "candidates": [
+        {
+          "pathId": "direct",
+          "nameRu": "Прямое подключение",
+          "relay": false,
+          "rttMs": 30,
+          "jitterMs": 2,
+          "lossPercent": 0,
+          "hops": 10
+        },
+        {
+          "pathId": "relay-busy",
+          "nameRu": "Загруженный релей",
+          "relay": true,
+          "relayNodeId": "relay-busy",
+          "loadPercent": 95,
+          "rttMs": 28,
+          "jitterMs": 2,
+          "lossPercent": 0,
+          "hops": 9
+        }
+      ],
+      "expected": {
+        "hasRoute": true,
+        "selectedPathId": "direct",
+        "reason": "relay-not-worthwhile",
+        "whyRu": "релей выигрывает 0.15 балла — меньше порога 1.00, остаёмся на прямом пути",
+        "scores": {
+          "direct": 36.6,
+          "relay-busy": 36.45
+        }
+      }
+    }
+  ]
+}

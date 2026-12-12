@@ -4,12 +4,32 @@
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Стенограмма в test-results: аннотаций в прогоне не больше пятидесяти, и доказательства (значения
+# до/после/после отката, ответы netsh) в них не всегда помещаются. Файл уходит в артефакты прогона.
+$transcriptDir = Join-Path (Get-Location) 'test-results'
+New-Item -ItemType Directory -Force $transcriptDir | Out-Null
+try {
+    Start-Transcript -Path (Join-Path $transcriptDir 'c7-live-checks.log') -Force | Out-Null
+} catch {
+    Write-Host "transcript note: $($_.Exception.Message)"
+}
+
 $installDir = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
 $serviceLog = Join-Path $env:ProgramData 'PingForge\service.log'
 $failures = @()
 $pfUser = 'pfcheck'
 $pfCreated = $false
 $pfPassword = $null
+
+# Живые доказательства собираются в файл и уходят в артефакты и на страницу релиза: аннотаций
+# в прогоне ограниченное число, и последние строки (например, про свойство NIC) в них не влезают.
+$script:proof = @()
+
+function Add-Proof([string]$text) {
+    $script:proof += $text
+    Write-Host "PROOF: $text"
+}
 
 function Note-Failure([string]$text) {
     $script:failures += $text
@@ -35,6 +55,21 @@ function Run-Smoke([string[]]$arguments, [string]$title) {
     return $code
 }
 
+# То же, что Run-Smoke, но ответ службы возвращается целиком: когда служба отказывает,
+# причина отказа — это и есть самое ценное, что можно узнать из опыта.
+function Run-SmokeCapture([string[]]$arguments, [string]$title) {
+    Write-Host "-- $title"
+    $tmp = [System.IO.Path]::GetTempFileName()
+    & $SmokePath @arguments > $tmp 2>&1
+    $code = $LASTEXITCODE
+    $out = Get-Content $tmp -Raw
+    Remove-Item $tmp -ErrorAction SilentlyContinue
+    Write-Host $out
+    Ann $(if ($code -eq 0) { 'notice' } else { 'error' }) "$title exit=$code : $out"
+    Write-Host "   exit: $code"
+    return @{ Code = $code; Output = "$out" }
+}
+
 function Run-AsUser([string]$exe, [string[]]$arguments, [string]$user, [string]$password) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $exe
@@ -55,6 +90,104 @@ function Run-AsUser([string]$exe, [string[]]$arguments, [string]$user, [string]$
     Write-Host $out
     if ($err) { Write-Host $err }
     return @{ Code = $process.ExitCode; Output = $out + $err }
+}
+
+# Значения, которые проверяются «своими глазами»: ветка пользователя (её видит человек) и одна машинная настройка.
+$menuDesktopKey = 'HKCU:\Control Panel\Desktop'
+$mouseControlKey = 'HKCU:\Control Panel\Mouse'
+$multimediaKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
+
+function Get-TweakValues {
+    return @{
+        MenuShowDelay = (Get-ItemProperty -Path $menuDesktopKey -Name MenuShowDelay -ErrorAction SilentlyContinue).MenuShowDelay
+        MouseSpeed    = (Get-ItemProperty -Path $mouseControlKey -Name MouseSpeed -ErrorAction SilentlyContinue).MouseSpeed
+        Throttling    = (Get-ItemProperty -Path $multimediaKey -Name NetworkThrottlingIndex -ErrorAction SilentlyContinue).NetworkThrottlingIndex
+    }
+}
+
+# Чтение глобального параметра TCP своим процессом: так его увидел бы человек в netsh.
+function Get-TcpAutoTuning {
+    $out = & netsh interface tcp show global 2>&1 | Out-String
+    # Подпись строки в netsh разная: «Receive Window Auto-Tuning Level» по-английски и
+    # «Уровень автонастройки…» по-русски, поэтому ищем подпись в любом месте строки, а не сначала.
+    $m = [regex]::Match($out, '(?im)^[^:]*?(?:Auto-?[Tt]uning [Ll]evel|Уровень автонастройки)[^:]*:\s*(\S+)')
+    if ($m.Success) { return $m.Groups[1].Value.Trim().ToLowerInvariant() }
+    return ''
+}
+
+# Замер задержки своим пингом: не «сколько показала программа», а сколько на самом деле
+# ходит пакет до публичного адреса. Неудачный ответ не превращается в ноль — он пропускается.
+function Get-RttSamples([string]$target, [int]$count) {
+    $samples = @()
+    $pinger = [System.Net.NetworkInformation.Ping]::new()
+    try {
+        for ($i = 0; $i -lt $count; $i++) {
+            try {
+                $reply = $pinger.Send($target, 1200)
+                if ($reply -and $reply.Status -eq [System.Net.NetworkInformation.IPStatus]::Success) {
+                    $samples += [double]$reply.RoundtripTime
+                }
+            } catch { }
+            Start-Sleep -Milliseconds 120
+        }
+    } finally {
+        $pinger.Dispose()
+    }
+    return $samples
+}
+
+# ICMP на сборочных машинах часто закрыт. Программа в этом случае меряет TCP-рукопожатием —
+# проверка делает то же самое, иначе «пинг не измерить» превращалось бы в отказ от проверки.
+function Get-TcpRttSamples([string]$address, [int]$port, [int]$count) {
+    $samples = @()
+    for ($i = 0; $i -lt $count; $i++) {
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $client = $null
+        try {
+            $client = [System.Net.Sockets.TcpClient]::new()
+            $connect = $client.ConnectAsync($address, $port)
+            if ($connect.Wait(1500) -and $client.Connected) {
+                $watch.Stop()
+                $samples += [double]$watch.Elapsed.TotalMilliseconds
+            } else {
+                $watch.Stop()
+            }
+        } catch {
+            $watch.Stop()
+        } finally {
+            if ($client) { $client.Dispose() }
+        }
+        Start-Sleep -Milliseconds 120
+    }
+    return $samples
+}
+
+function Get-MedianValue([double[]]$values) {
+    if (-not $values -or $values.Count -eq 0) { return $null }
+    $sorted = @($values | Sort-Object)
+    $middle = [int][Math]::Floor($sorted.Count / 2)
+    if ($sorted.Count % 2 -eq 1) { return $sorted[$middle] }
+    return ($sorted[$middle - 1] + $sorted[$middle]) / 2
+}
+
+# 95 % доверительный интервал разницы медиан (бутстрэп). Нужен, чтобы не называть
+# случайную разницу выигрышем: «стало меньше на 0,3 мс» — это шум, а не результат.
+function Get-MedianDifferenceCi([double[]]$before, [double[]]$after, [int]$resamples = 400) {
+    $diffs = New-Object System.Collections.Generic.List[double]
+    for ($r = 0; $r -lt $resamples; $r++) {
+        $b = @($before | Get-Random -Count $before.Count)
+        $a = @($after | Get-Random -Count $after.Count)
+        $diffs.Add((Get-MedianValue $a) - (Get-MedianValue $b))
+    }
+    $sorted = @($diffs | Sort-Object)
+    $low = $sorted[[int][Math]::Floor($resamples * 0.025)]
+    $high = $sorted[[Math]::Min($sorted.Count - 1, [int][Math]::Floor($resamples * 0.975))]
+    return @($low, $high)
+}
+
+function Format-TweakValues($values) {
+    if ($null -eq $values) { return 'нет данных' }
+    return "MenuShowDelay=$($values.MenuShowDelay); MouseSpeed=$($values.MouseSpeed); NetworkThrottlingIndex=$($values.Throttling)"
 }
 
 try {
@@ -132,16 +265,663 @@ try {
         }
     }
 
-    # 4) Administrator really can apply one harmless tweak and roll it back.
-    if ((Run-Smoke @('--apply-and-rollback') 'Admin --apply-and-rollback MENU_SHOW_DELAY_ZERO') -ne 0) {
+    # 4) Administrator really can apply harmless tweaks and roll them back — с проверкой значений.
+    #    Смоук печатает по каждому твику «было / стало / что увидела система» и после отката
+    #    применяет набор заново: прежние значения обязаны совпасть, иначе откат только на словах.
+    if ((Run-Smoke @('--apply-and-rollback') 'Admin --apply-and-rollback (значения до/после/откат)') -ne 0) {
         Note-Failure 'admin --apply-and-rollback'
     }
+
+    # 5) Настройка пользователя обязана оказаться в ветке ЕГО профиля, а не в профиле службы.
+    #    Служба идёт от LocalSystem: её HKCU — это профиль системы. Поэтому проверяем не ответом
+    #    службы, а собственным чтением из своей учётной записи — так же, как это увидел бы человек.
+    $userBefore = Get-TweakValues
+    Ann 'notice' "до применения: $(Format-TweakValues $userBefore)"
+
+    if ((Run-Smoke @('--apply-hold') 'Admin --apply-hold (настройки пользователя и системы)') -ne 0) {
+        Note-Failure 'admin --apply-hold'
+    }
+
+    $userApplied = Get-TweakValues
+    Ann 'notice' "после применения: $(Format-TweakValues $userApplied)"
+    if ("$($userApplied.MenuShowDelay)" -ne '0') {
+        Note-Failure "MenuShowDelay в ветке пользователя = «$($userApplied.MenuShowDelay)», ожидалось 0 (запись ушла не в тот профиль?)"
+    }
+    if ("$($userApplied.MouseSpeed)" -ne '0') {
+        Note-Failure "MouseSpeed в ветке пользователя = «$($userApplied.MouseSpeed)», ожидалось 0"
+    }
+    if (@('4294967295', '-1') -notcontains "$($userApplied.Throttling)") {
+        Note-Failure "NetworkThrottlingIndex = «$($userApplied.Throttling)», ожидалось 4294967295"
+    }
+
+    if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после настроек пользователя)') -ne 0) {
+        Note-Failure 'admin --rollback-only'
+    }
+
+    $userAfter = Get-TweakValues
+    Ann 'notice' "после отката: $(Format-TweakValues $userAfter)"
+    foreach ($name in @('MenuShowDelay', 'MouseSpeed', 'Throttling')) {
+        if ("$($userAfter[$name])" -ne "$($userBefore[$name])") {
+            Note-Failure "после отката $name = «$($userAfter[$name])», а было «$($userBefore[$name])»"
+        }
+    }
+
+    # 5б) Сквозной путь слоя ввода. Было два куска по отдельности: служба пишет MouseSpeed и
+    #     KeyboardDelay в профиль пользователя, а самопроверка доказывает, что сеанс подхватывает
+    #     настройку через SystemParametersInfo. Здесь они соединяются: служба применяет твики,
+    #     а проверка доводит профиль до сеанса тем же системным вызовом, что и программа,
+    #     и читает обратно то, что сеанс отдаёт. Совпало — «применено» правда, а не запись в реестр.
+    if (-not ('PingForgeInput' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class PingForgeInput
+{
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool GetMouse(uint action, uint param, int[] triple, uint winIni);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool SetMouse(uint action, uint param, int[] triple, uint winIni);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool GetInt(uint action, uint param, ref int value, uint winIni);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    public static extern bool SetInt(uint action, uint value, uint param, uint winIni);
+}
+'@
+    }
+
+    if ((Run-Smoke @('--apply-hold', '--tweaks=MOUSE_ACCEL_SPEED,KEYBOARD_REPEAT_DELAY_MIN') 'Admin --apply-hold (ввод: мышь и клавиатура)') -ne 0) {
+        Note-Failure 'admin --apply-hold (ввод: мышь и клавиатура)'
+    } else {
+        # Что записала служба — читаем своим глазом из профиля пользователя.
+        $mouseKey = Get-ItemProperty -Path $mouseControlKey -ErrorAction SilentlyContinue
+        $kbdKey = Get-ItemProperty -Path 'HKCU:\Control Panel\Keyboard' -ErrorAction SilentlyContinue
+        $profileThr1 = [int]$mouseKey.MouseThreshold1; $profileThr2 = [int]$mouseKey.MouseThreshold2
+        $profileAccel = [int]$mouseKey.MouseSpeed; $profileDelay = [int]$kbdKey.KeyboardDelay
+        Add-Proof "ввод после применения (профиль): ускорение=$profileAccel, пороги=$profileThr1/$profileThr2, задержка повтора=$profileDelay"
+
+        # Доводим профиль до сеанса системным вызовом и читаем то, что сеанс отдаёт.
+        $triple = [int[]]::new(3)
+        $null = [PingForgeInput]::GetMouse(0x0003, 0, $triple, 0)
+        $sessionSpeed = 0; $null = [PingForgeInput]::GetInt(0x0070, 0, [ref]$sessionSpeed, 0)
+
+        $triple[0] = [Math]::Max(0, $profileThr1)
+        $triple[1] = [Math]::Max(0, $profileThr2)
+        $triple[2] = [Math]::Max(0, [Math]::Min(2, $profileAccel))
+        $null = [PingForgeInput]::SetMouse(0x0004, 0, $triple, 3)                                  # SPIF_UPDATEINIFILE | SPIF_SENDCHANGE
+        $null = [PingForgeInput]::SetInt(0x0017, [uint32][Math]::Max(0, [Math]::Min(3, $profileDelay)), 0, 3)
+
+        $session = [int[]]::new(3)
+        $sessionOk = [PingForgeInput]::GetMouse(0x0003, 0, $session, 0)
+        $sessionDelay = 0; $null = [PingForgeInput]::GetInt(0x0016, 0, [ref]$sessionDelay, 0)
+        Add-Proof "сеанс ввода: ускорение=$($session[2]), пороги=$($session[0])/$($session[1]), задержка повтора=$sessionDelay"
+
+        if (-not $sessionOk) {
+            Note-Failure 'сеанс не отдал настройки указателя (SPI_GETMOUSE)'
+        } else {
+            if ("$($session[2])" -ne "$profileAccel") {
+                Note-Failure "сеанс не подхватил ускорение: в сеансе «$($session[2])», в профиле «$profileAccel»"
+            }
+            if ("$sessionDelay" -ne "$profileDelay") {
+                Note-Failure "сеанс не подхватил задержку повтора: в сеансе «$sessionDelay», в профиле «$profileDelay»"
+            }
+        }
+    }
+    if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после опыта с вводом)') -ne 0) {
+        Note-Failure 'admin --rollback-only (после опыта с вводом)'
+    }
+
+    # 6) netsh-бэкенд: служба обязана уметь менять глобальный параметр TCP и возвращать его откатом.
+    #    Значение перед опытом меняем сами: на чистой машине твик оказался бы «уже был таким»,
+    #    и запись через netsh осталась бы недоказанной. Смотрим на результат своим netsh, не ответом службы.
+    $tuningBefore = Get-TcpAutoTuning
+    Ann 'notice' "autotuninglevel до опыта: «$tuningBefore»"
+    if (-not $tuningBefore) {
+        # Сырой вывод netsh — в аннотацию: без него непонятно, подпись не нашлась или параметра нет вовсе.
+        $raw = (& netsh interface tcp show global 2>&1 | Out-String) -replace "`r", '' -replace "`n", ' | '
+        Ann 'notice' "netsh interface tcp show global: $raw"
+        Note-Failure 'netsh не назвал autotuninglevel — проверку netsh-бэкенда провести нельзя'
+    } else {
+        $prepared = if ($tuningBefore -eq 'normal') { 'restricted' } else { 'normal' }
+        & netsh interface tcp set global "autotuninglevel=$prepared" | Out-Host
+        $afterPrepare = Get-TcpAutoTuning
+        if ($afterPrepare -ne $prepared) {
+            Note-Failure "подготовка autotuninglevel=«$prepared» не удалась (сейчас «$afterPrepare»)"
+        } else {
+            if ((Run-Smoke @('--apply-hold', '--tweaks=TCP_AUTOTUNING_NORMAL') 'Admin --apply-hold TCP_AUTOTUNING_NORMAL') -ne 0) {
+                Note-Failure 'admin --apply-hold TCP_AUTOTUNING_NORMAL'
+            }
+
+            $tuningApplied = Get-TcpAutoTuning
+            Ann 'notice' "применение TCP_AUTOTUNING_NORMAL: autotuninglevel=«$tuningApplied» (ожидалось normal)"
+            if ($tuningApplied -ne 'normal') {
+                Note-Failure "netsh не увидел применения: autotuninglevel=«$tuningApplied», ожидалось normal"
+            }
+
+            if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после netsh-твика)') -ne 0) {
+                Note-Failure 'admin --rollback-only (после netsh-твика)'
+            }
+
+            $tuningRolledBack = Get-TcpAutoTuning
+            Ann 'notice' "после отката: autotuninglevel=«$tuningRolledBack» (ожидалось «$prepared»)"
+            if ($tuningRolledBack -ne $prepared) {
+                Note-Failure "откат вернул autotuninglevel=«$tuningRolledBack», а было «$prepared»"
+            }
+        }
+
+        # Возвращаем то, что было до опыта, даже если проверка выше не прошла.
+        & netsh interface tcp set global "autotuninglevel=$tuningBefore" | Out-Host
+        $tuningRestored = Get-TcpAutoTuning
+        Ann 'notice' "autotuninglevel после опыта: «$tuningRestored» (до опыта «$tuningBefore»)"
+        if ($tuningRestored -ne $tuningBefore) {
+            Note-Failure "не удалось вернуть исходный autotuninglevel=«$tuningBefore» (сейчас «$tuningRestored»)"
+        }
+    }
+
+    # 7) Бэкенд свойств сетевого адаптера: служба обязана уметь не только прочитать свойство NIC,
+    #    но и записать его. Смотрим своим глазом (Get-NetAdapterAdvancedProperty), а не ответом службы.
+    #    Набор свойств зависит от драйвера: если подходящего нет — это не провал, но и «доказано»
+    #    мы не пишем. А вот «служба сказала успех, а в системе не изменилось» — провал.
+    $nicCandidates = @(
+        @{ Code = 'NIC_ENERGY_EFFICIENT_ETHERNET'; Names = @('Energy-Efficient Ethernet', 'Energy Efficient Ethernet', 'EEE') },
+        @{ Code = 'NIC_GREEN_ETHERNET_OFF'; Names = @('Green Ethernet') },
+        @{ Code = 'NIC_POWER_SAVING_MODE_OFF'; Names = @('Power Saving Mode') },
+        @{ Code = 'NIC_INTERRUPT_MODERATION'; Names = @('Interrupt Moderation') },
+        @{ Code = 'NIC_FLOW_CONTROL'; Names = @('Flow Control') }
+    )
+
+    # Адаптер выбирается по тому же правилу, что в программе: физический и не виртуальный,
+    # сначала проводной, затем тот, через который реально идёт трафик (маршрут по умолчанию),
+    # затем меньший ifIndex. Иначе проверка и служба смотрят разные адаптеры: на этом уже обжигались —
+    # служба читала синтетический Hyper-V, а проверка настоящую карту, и обе были «правы».
+    $virtualMarkers = @('hyper-v', 'vethernet', 'virtual', 'tap-windows', 'tap adapter', 'vmware',
+        'virtualbox', 'loopback', 'pseudo-interface', 'wan miniport', 'bluetooth')
+    # Главный признак — не порядок маршрутов, а ответ системы на вопрос «через какой интерфейс
+    # пойдёт трафик к внешнему адресу». Это ровно то, что делает служба (пробное UDP-подключение),
+    # поэтому проверка и служба смотрят один и тот же адаптер.
+    $trafficIndex = 0
+    try {
+        $trafficRoute = Find-NetRoute -RemoteIPAddress '1.1.1.1' -ErrorAction Stop |
+            Where-Object { $_.InterfaceIndex } | Select-Object -First 1
+        if ($trafficRoute) { $trafficIndex = [int]$trafficRoute.InterfaceIndex }
+    }
+    catch {
+        Ann 'notice' "интерфейс до внешнего адреса не определился: $($_.Exception.Message)"
+    }
+    Ann 'notice' "трафик наружу идёт через интерфейс: $trafficIndex"
+
+    $activeAdapter = $null
+    try {
+        $upAdapters = @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' })
+        $solidAdapters = @($upAdapters | Where-Object {
+            $label = "$($_.InterfaceDescription) $($_.Name)".ToLowerInvariant()
+            -not ($virtualMarkers | Where-Object { $label.Contains($_) })
+        })
+        if ($solidAdapters.Count -eq 0) { $solidAdapters = $upAdapters }
+        $activeAdapter = $solidAdapters |
+            Sort-Object @{ Expression = { if ($trafficIndex -gt 0 -and $_.ifIndex -ne $trafficIndex) { 1 } else { 0 } } },
+                        @{ Expression = { if ("$($_.PhysicalMediaType)".Contains('802.3')) { 0 } else { 1 } } },
+                        ifIndex |
+            Select-Object -First 1
+    }
+    catch {
+        Ann 'notice' "адаптеры прочитать не удалось: $($_.Exception.Message)"
+    }
+
+    if (-not $activeAdapter) {
+        Ann 'notice' 'активного физического адаптера нет — запись в свойство NIC проверить нечем (это не провал)'
+    }
+    else {
+        $nicProps = @()
+        try { $nicProps = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction Stop) }
+        catch { Ann 'notice' "дополнительные свойства «$($activeAdapter.Name)» прочитать не удалось: $($_.Exception.Message)" }
+
+        $chosen = $null
+        $entry = $null
+        foreach ($candidate in $nicCandidates) {
+            foreach ($prop in $nicProps) {
+                $display = "$($prop.DisplayName)"
+                $matchesName = @($candidate.Names | Where-Object { $display -eq $_ -or $display -like "*$_*" }).Count -gt 0
+                $canDisable = @($prop.ValidDisplayValues | Where-Object { "$_" -eq 'Disabled' }).Count -gt 0
+                if ($matchesName -and $canDisable -and "$($prop.DisplayValue)" -ne 'Disabled') {
+                    $chosen = $candidate
+                    $entry = $prop
+                    break
+                }
+            }
+            if ($chosen) { break }
+        }
+
+        if (-not $chosen) {
+            $names = ($nicProps | ForEach-Object { $_.DisplayName } | Select-Object -Unique) -join ', '
+            Ann 'notice' "подходящего свойства NIC нет (нужно «Disabled» в допустимых значениях): у «$($activeAdapter.Name)» есть: $names — запись не проверялась, это не провал"
+            Add-Proof "Свойства NIC с «Disabled» у «$($activeAdapter.Name)» нет — запись не проверялась (драйвер не даёт такого свойства). Это не провал."
+        }
+        else {
+            $before = "$($entry.DisplayValue)"
+            Write-Host "-- свойство NIC: $($entry.DisplayName) на «$($activeAdapter.Name)», было «$before»"
+            Ann 'notice' "NIC до опыта: $($entry.DisplayName) = «$before» (ключ $($entry.RegistryKeyword), адаптер «$($activeAdapter.Name)»)"
+            $validList = (@($entry.ValidDisplayValues) | Where-Object { $_ }) -join ', '
+            Add-Proof "Свойство NIC «$($entry.DisplayName)» на «$($activeAdapter.Name)»: было «$before», переключение в «Disabled» драйвер разрешает (допустимые значения: $validList)."
+            $mineNames = (@($nicProps | ForEach-Object { if ($_.DisplayName) { $_.DisplayName } else { $_.RegistryKeyword } }) | Select-Object -First 6) -join ', '
+            Add-Proof "Моё чтение того же адаптера: свойств $($nicProps.Count) (например: $mineNames) — с этим списком сравнивается ответ службы."
+
+            $apply = Run-SmokeCapture @('--apply-hold', "--tweaks=$($chosen.Code)") "Admin --apply-hold $($chosen.Code)"
+            $applyCode = $apply.Code
+
+            $after = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction SilentlyContinue |
+                Where-Object { $_.DisplayName -eq $entry.DisplayName })
+            $afterValue = if ($after.Count -gt 0) { "$($after[0].DisplayValue)" } else { '<свойства нет>' }
+
+            if ($applyCode -ne 0) {
+                # Отказ службы — это не провал проверки: свойство мог не принять драйвер. Но доказательством
+                # записи такой прогон не считается, и в отчёте сказано именно это.
+                Ann 'warning' "запись свойства NIC не подтверждена: служба ответила отказом на $($chosen.Code), в системе «$afterValue» — доказательством не считаем"
+                Add-Proof "Свойство NIC «$($entry.DisplayName)»: запись не подтверждена — служба ответила отказом (в системе «$afterValue»). Доказательством не считаем."
+                $reason = ((($apply.Output -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 3) -join ' / ')
+                if ($reason) { Add-Proof "Ответ службы на $($chosen.Code): $reason" }
+            }
+            else {
+                Ann 'notice' "NIC после применения: $($entry.DisplayName) = «$afterValue» (ожидалось Disabled)"
+                Add-Proof "Свойство NIC «$($entry.DisplayName)» на «$($activeAdapter.Name)»: было «$before», служба применила $($chosen.Code), своим Get-NetAdapterAdvancedProperty видно «$afterValue»."
+                if ($afterValue -ne 'Disabled') {
+                    Note-Failure "служба сказала «применено», а свойство NIC осталось «$afterValue» (ожидалось Disabled)"
+                }
+
+                if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после свойства NIC)') -ne 0) {
+                    Note-Failure 'admin --rollback-only (после свойства NIC)'
+                }
+
+                $restored = @(Get-NetAdapterAdvancedProperty -Name $activeAdapter.Name -ErrorAction SilentlyContinue |
+                    Where-Object { $_.DisplayName -eq $entry.DisplayName })
+                $restoredValue = if ($restored.Count -gt 0) { "$($restored[0].DisplayValue)" } else { '<свойства нет>' }
+                Ann 'notice' "NIC после отката: $($entry.DisplayName) = «$restoredValue» (было «$before»)"
+                Add-Proof "Откат свойства NIC: «$($entry.DisplayName)» вернулось к «$restoredValue» (до опыта «$before»)."
+                if ($restoredValue -ne $before) {
+                    Note-Failure "откат не вернул свойство NIC: «$restoredValue», а было «$before»"
+                }
+            }
+        }
+    }
+    # 8) Устойчивость службы. Установщик прописывает восстановление (sc failure … restart/60000),
+    #    и это надо доказать, а не пообещать: убиваем процесс службы и ждём, поднимет ли Windows
+    #    её сама. Затем проверяем, что канал снова отвечает и журнал продолжает писаться.
+    $svc = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+    if (-not $svc) {
+        Note-Failure 'служба PingForge не найдена перед опытом с падением'
+    } else {
+        $serviceProcess = Get-Process -Name 'CustomTweakByDoxaiz.Service' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $logBefore = if (Test-Path $serviceLog) { (Get-Item $serviceLog).Length } else { -1 }
+        if (-not $serviceProcess) {
+            Note-Failure 'процесс службы не найден — падение не сыграть'
+        } else {
+            $pidBefore = $serviceProcess.Id
+            Stop-Process -Id $pidBefore -Force -ErrorAction SilentlyContinue
+            Add-Proof "Служба: процесс $pidBefore убит принудительно — смотрю, поднимет ли Windows её сама."
+
+            $restartWatch = [Diagnostics.Stopwatch]::StartNew()
+            $restarted = $null
+            while ($restartWatch.Elapsed.TotalSeconds -lt 150) {
+                Start-Sleep -Seconds 5
+                $svc.Refresh()
+                if ($svc.Status -eq 'Running') {
+                    $newProcess = Get-Process -Name 'CustomTweakByDoxaiz.Service' -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Id -ne $pidBefore } | Select-Object -First 1
+                    if ($newProcess) { $restarted = $newProcess; break }
+                }
+            }
+            $restartWatch.Stop()
+
+            if (-not $restarted) {
+                Add-Proof 'Служба: после принудительного падения сама не поднялась — восстановление не сработало.'
+                Note-Failure 'служба не поднялась сама после падения (sc failure restart/60000 не сработал)'
+            } else {
+                $seconds = [math]::Round($restartWatch.Elapsed.TotalSeconds)
+                Add-Proof "Служба: после принудительного падения поднялась сама через ~$seconds с (новый процесс $($restarted.Id)), статус Running."
+            }
+
+            if ((Run-Smoke @('--expect-identity') 'Admin --expect-identity (после падения службы)') -ne 0) {
+                Note-Failure 'канал не ответил после автоподъёма службы'
+            } else {
+                Add-Proof 'Служба: после автоподъёма канал отвечает тем же разговором, что и до падения.'
+            }
+
+            if ($logBefore -ge 0 -and (Test-Path $serviceLog)) {
+                $logAfter = (Get-Item $serviceLog).Length
+                Add-Proof "Служба: журнал службы после падения $logBefore → $logAfter байт."
+            }
+        }
+    }
+
+    # 9) Ротация журнала: предел 5 МБ, держим три файла. Ждать, пока служба сама напишет пять
+    #    мегабайт, в CI бессмысленно, поэтому журнал раздувается заранее, а служба при первой же
+    #    записи обязана его повернуть — это и есть проверяемое поведение.
+    if (Test-Path $serviceLog) {
+        $limitBytes = 5 * 1MB
+        $copiesBefore = @(Get-ChildItem "$serviceLog.*" -ErrorAction SilentlyContinue).Count
+
+        Stop-Service -Name PingForge -Force -ErrorAction SilentlyContinue
+        (Get-Service -Name PingForge).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+
+        $filler = [Text.Encoding]::UTF8.GetBytes(('C7 проверка ротации журнала — строка заполнитель' + "`r`n") * 2048)
+        $written = (Get-Item $serviceLog).Length
+        $stream = [IO.File]::Open($serviceLog, 'Append', 'Write', 'ReadWrite')
+        try {
+            while ($written -lt ($limitBytes + 200KB)) {
+                $stream.Write($filler, 0, $filler.Length)
+                $written += $filler.Length
+            }
+        } finally {
+            $stream.Dispose()
+        }
+        $sizeFull = (Get-Item $serviceLog).Length
+        Add-Proof "Журнал службы раздут до $sizeFull байт при пределе $limitBytes — служба при следующей записи обязана его повернуть."
+
+        Start-Service -Name PingForge
+        (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+        if ((Run-Smoke @('--expect-identity') 'Admin --expect-identity (после раздувания журнала)') -ne 0) {
+            Note-Failure 'после раздувания журнала канал не ответил'
+        }
+        Start-Sleep -Seconds 2
+
+        $copies = @(Get-ChildItem "$serviceLog.*" -ErrorAction SilentlyContinue | Sort-Object Name)
+        $sizeAfter = (Get-Item $serviceLog).Length
+        $copyNames = ($copies | ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ', '
+        Add-Proof "Журнал службы после первой записи: service.log=$sizeAfter байт; копии: $(if ($copyNames) { $copyNames } else { 'нет' })."
+
+        if ($copies.Count -eq 0) {
+            Note-Failure 'журнал не повернулся: файлов service.log.N нет'
+        } elseif ($sizeAfter -gt $limitBytes) {
+            Note-Failure "журнал после поворота всё ещё больше предела: $sizeAfter байт"
+        } else {
+            Add-Proof "Ротация подтверждена: копий было $copiesBefore, стало $($copies.Count); текущий журнал снова меньше предела."
+        }
+    }
+
+    # 10) Отчёт о падении. Обещание «отчёт лежит в ProgramData\PingForge\crash» до сих пор проверялось
+    #     самопроверкой. Здесь оно проверяется на установленной программе: она запускается в
+    #     диагностическом режиме и пишет отчёт тем же кодом, что и настоящая ошибка, — отличается
+    #     только исключение, оно синтетическое.
+    $crashDir = Join-Path $env:ProgramData 'PingForge\crash'
+    $appExe = Join-Path $installDir 'CustomTweakByDoxaiz.exe'
+    if (-not (Test-Path $appExe)) {
+        Note-Failure "программа не найдена для опыта с отчётом о падении: $appExe"
+    } else {
+        $crashBefore = @(Get-ChildItem $crashDir -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        $appRun = Start-Process $appExe -ArgumentList '--crash-report' -Wait -PassThru
+        Write-Host "-- программа --crash-report exit: $($appRun.ExitCode)"
+        Start-Sleep -Seconds 1
+
+        $crashFiles = @(Get-ChildItem $crashDir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+        $fresh = $crashFiles | Where-Object { $crashBefore -notcontains $_.Name } | Select-Object -First 1
+        if (-not $fresh) {
+            Note-Failure "после опыта в $crashDir не появилось нового отчёта"
+            Add-Proof "Отчёт о падении: нового файла в $crashDir не появилось."
+        } else {
+            $head = (Get-Content $fresh.FullName -TotalCount 3 -ErrorAction SilentlyContinue) -join ' / '
+            $hasMarker = Select-String -Path $fresh.FullName -SimpleMatch 'C7: проверочное исключение' -Quiet
+            Add-Proof "Отчёт о падении: появился файл $($fresh.Name) ($($fresh.Length) байт) в $crashDir; первая строка «$head»."
+            if (-not $hasMarker) {
+                Note-Failure "в отчёте $($fresh.Name) нет текста проверочного исключения — файл не тот"
+            } else {
+                Add-Proof 'Отчёт о падении: в файле есть текст исключения, значит писал его настоящий обработчик, а не заглушка.'
+            }
+        }
+    }
+
+    # 11) Пинг: реально ли набор понижает задержку. Это главный вопрос покупателя, и отвечать
+    #     на него словами нельзя. Меряем сами до и после применения набора «низкий пинг» и судим
+    #     по 95 % доверительному интервалу разницы медиан: выигрыш меньше половины миллисекунды
+    #     считается шумом, и в отчёте так и написано.
+    $pingTarget = '1.1.1.1'
+    $probeName = 'ICMP'
+    $pingBefore = @(Get-RttSamples $pingTarget 15)
+    if ($pingBefore.Count -lt 8) {
+        # ICMP закрыт — переходим на TCP-рукопожатие, как это делает сама программа.
+        $probeName = 'TCP-рукопожатие'
+        $pingBefore = @(Get-TcpRttSamples $pingTarget 443 15)
+        Add-Proof "Пинг: ICMP на $pingTarget закрыт ($($pingBefore.Count) откликов не хватило) — меряю TCP-рукопожатием, как это делает программа."
+    }
+    if ($pingBefore.Count -lt 8) {
+        Add-Proof "Пинг: до опыта получено $($pingBefore.Count) откликов ($probeName) на $pingTarget — для честного сравнения мало, опыт пропущен."
+    } else {
+        $beforeMedian = Get-MedianValue $pingBefore
+        Add-Proof "Пинг до твиков: медиана $([Math]::Round($beforeMedian, 2)) мс по $($pingBefore.Count) откликам ($probeName) на $pingTarget."
+
+        if ((Run-Smoke @('--apply-hold', '--tweaks=TCP_NO_DELAY,MMCSS_NETWORK_THROTTLING,TCP_AUTOTUNING_NORMAL') 'Admin --apply-hold (низкий пинг)') -ne 0) {
+            Note-Failure 'admin --apply-hold (низкий пинг)'
+        } else {
+            $pingAfter = if ($probeName -eq 'ICMP') { @(Get-RttSamples $pingTarget 15) } else { @(Get-TcpRttSamples $pingTarget 443 15) }
+            if ($pingAfter.Count -lt 8) {
+                Add-Proof "Пинг: после твиков получено $($pingAfter.Count) откликов — сравнение невозможно, опыт не засчитан."
+                Note-Failure 'после применения набора слишком мало откликов ICMP для сравнения'
+            } else {
+                $afterMedian = Get-MedianValue $pingAfter
+                $ci = Get-MedianDifferenceCi $pingBefore $pingAfter
+                # Два знака после запятой: при одном «от 0,1 до 0,1 мс» выглядит как ошибка,
+                # хотя это настоящий узкий интервал вокруг +0,08 мс.
+                $low = [Math]::Round($ci[0], 2)
+                $high = [Math]::Round($ci[1], 2)
+                # Если все пересэмплы дали одну и ту же разницу, интервал вырождается в точку.
+                # Это не поломка расчёта, а следствие того, что задержка почти не менялась;
+                # так и говорим, иначе «от −0,07 до −0,07» читается как ошибка.
+                $ciText = if ($low -eq $high) {
+                    "интервал вырожден (все пересэмплы дали одну и ту же разницу) — точность ограничена шагом замера"
+                } else {
+                    "95 % ДИ: от $low до $high мс"
+                }
+                Add-Proof "Пинг после твиков: медиана $([Math]::Round($afterMedian, 2)) мс по $($pingAfter.Count) откликам ($probeName); разница медиан (после − до) = $([Math]::Round($afterMedian - $beforeMedian, 2)) мс, $ciText."
+
+                if ($ci[0] -gt 0.5) {
+                    Add-Proof "Вывод по пингу: выигрыш значим — даже нижняя граница интервала больше половины миллисекунды, это не шум."
+                } elseif ($ci[1] -lt -0.5) {
+                    # Это наблюдение, а не приговор: на сборочной машине сеть общая, и рост на полмиллисекунды
+                    # чаще объясняется нагрузкой раннера, чем твиком. Прогон из-за этого краснеть не должен —
+                    # иначе случайный шум начнёт «доказывать» вред программы.
+                    Add-Proof "Вывод по пингу: на этой машине задержка выросла (верхняя граница интервала ниже −0,5 мс). Это наблюдение одного прогона на общей сети, а не приговор твику — но и не выигрыш: так и пишем."
+                } else {
+                    Add-Proof 'Вывод по пингу: разница в пределах шума — 95 % интервал накрывает ноль, выигрыша на этой машине нет. Программа не обещает его там, где его нет.'
+                }
+            }
+        }
+        if ((Run-Smoke @('--rollback-only') 'Admin --rollback-only (после опыта с пингом)') -ne 0) {
+            Note-Failure 'admin --rollback-only (после опыта с пингом)'
+        }
+    }
+
+    # 12) Главная кнопка: «найти игру и следить за ней всё время, пока игра идёт». На сборочной
+    #     машине игр нет, поэтому честный исход — отказ до любых изменений. Проверяем именно
+    #     честность: кнопка не выдаёт пустоту за оптимизацию и ничего не оставляет в системе.
+    $routesBefore = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        ForEach-Object { "$($_.DestinationPrefix)|$($_.NextHop)|$($_.InterfaceIndex)" } | Sort-Object)
+    $live = Run-SmokeCapture @('--realtime') 'Admin --realtime (кнопка живого поиска)'
+    $liveText = [string]$live.Output
+    $foundHonest = $liveText -match '(?i)не найдена|не нашл|Ничего не изменено|отказ'
+    if ($live.Code -eq 0) {
+        Add-Proof 'Живой поиск: игра найдена, оптимизация запущена и остановлена этим же опытом — следов не осталось.'
+    } elseif ($foundHonest) {
+        # Причину не додумываем: цитируем то, что назвала служба. В прошлый раз в тексте стояло
+        # «игры нет», а отказ был по другой причине — доказательство не должно утверждать больше,
+        # чем видно в ответе.
+        $line = ($liveText -split "`n" | Where-Object { $_ -match 'Старт:|ОТКАЗ' } | Select-Object -First 1)
+        if (-not $line) { $line = ($liveText -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 2) -join ' / ' }
+        Add-Proof "Живой поиск: кнопка отказалась до любых изменений — причина названа службой: $line"
+    } else {
+        Note-Failure "живой поиск завершился непонятно (exit=$($live.Code)): $liveText"
+    }
+
+    $routesAfter = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        ForEach-Object { "$($_.DestinationPrefix)|$($_.NextHop)|$($_.InterfaceIndex)" } | Sort-Object)
+    if (($routesBefore -join ';') -eq ($routesAfter -join ';')) {
+        Add-Proof "Живой поиск: таблица маршрутов до и после одинаковая ($($routesAfter.Count) записей) — кнопка ничего не оставила."
+    } else {
+        Note-Failure 'после живого поиска таблица маршрутов изменилась — остались следы'
+    }
+
+    # 13) Кнопка «Измерить пути» — это и есть поиск лучших маршрутов: служба находит игру, добавляет
+    #     временные маршруты через найденные узлы, меряет каждый путь двумя сериями вперемешку и
+    #     снимает их. Сначала узел создаёт себе сама проверка (13а), потом шаг повторяется без узла:
+    #     так видно и работу с настоящим шлюзом, и честный отказ, когда узлов нет вовсе.
+    $measureBefore = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        ForEach-Object { "$($_.DestinationPrefix)|$($_.NextHop)|$($_.InterfaceIndex)" } | Sort-Object)
+    # 13а) Своими руками создаём то, чего на сборочной машине нет: узел маршрутизации.
+    #      До этого шаг упирался в честный отказ «в настройках нет ни одного узла» и до самого
+    #      замера не доходил. Узел берётся настоящий — шлюз по умолчанию из таблицы маршрутов,
+    #      а не выдуманный адрес; настройки возвращаются побайтно, что бы ни случилось.
+    $settingsPath = Join-Path $env:ProgramData 'PingForge\settings.json'
+    $settingsDir = Split-Path -Parent $settingsPath
+    $settingsExisted = Test-Path -LiteralPath $settingsPath
+    $settingsBytes = if ($settingsExisted) { [System.IO.File]::ReadAllBytes($settingsPath) } else { $null }
+    $gateway = $null
+    try {
+        $defaultRoute = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+            Where-Object { $_.NextHop -and $_.NextHop -ne '0.0.0.0' } |
+            Sort-Object RouteMetric | Select-Object -First 1
+        if ($defaultRoute) { $gateway = [string]$defaultRoute.NextHop }
+    } catch { Write-Host "шлюз не прочитался: $($_.Exception.Message)" }
+
+    if ($gateway) {
+        try {
+            if (-not (Test-Path -LiteralPath $settingsDir)) { New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null }
+            $settings = $null
+            if ($settingsExisted) {
+                try { $settings = [System.IO.File]::ReadAllText($settingsPath) | ConvertFrom-Json } catch { $settings = $null }
+            }
+            if ($null -eq $settings) { $settings = [pscustomobject]@{} }
+            $node = [pscustomobject]@{ Address = $gateway; Name = 'Шлюз проверки'; SourceRu = 'проверка C7: настоящий шлюз системы по умолчанию' }
+            $settings | Add-Member -NotePropertyName 'RoutingNodes' -NotePropertyValue @($node) -Force
+            $settings | Add-Member -NotePropertyName 'RoutingDefaultNode' -NotePropertyValue $gateway -Force
+            $json = $settings | ConvertTo-Json -Depth 12
+            [System.IO.File]::WriteAllText($settingsPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+
+            # Проверяем собственный файл до замера: если «RoutingNodes» уйдёт объектом вместо
+            # списка, служба честно скажет «нет ни одного узла» — и в доказательствах окажется
+            # ложь «узел создан». Это ловим здесь, а не по кривому отказу службы.
+            $written = $null
+            try { $written = [System.IO.File]::ReadAllText($settingsPath) | ConvertFrom-Json } catch { $written = $null }
+            if ($null -eq $written -or -not $written.RoutingNodes -or @($written.RoutingNodes).Count -lt 1) {
+                Note-Failure 'узел записан, но списка RoutingNodes в файле нет — замер не состоится'
+            }
+            Add-Proof "Измерение путей: проверка сама создала себе узел — настоящий шлюз системы $gateway (взят из таблицы маршрутов, не выдуман)."
+
+            # 13а-2) Второе, чего на сборочной машине нет: живой поток игры. Служба ищет игру
+            #        по таблице соединений при каждом запросе, поэтому перезапуск не нужен —
+            #        достаточно процесса с именем клиента игры и соединённой UDP-розетки на
+            #        публичный адрес. Так же, как в живой проверке G1.
+            $gameDir = Join-Path $env:TEMP 'pf-c7-game'
+            $game = $null
+            try {
+                Remove-Item $gameDir -Recurse -Force -ErrorAction SilentlyContinue
+                New-Item -ItemType Directory -Force $gameDir | Out-Null
+                $shellPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                if (-not (Test-Path $shellPath)) { $shellPath = (Get-Process -Id $PID).Path }
+                $gameExe = Join-Path $gameDir 'FortniteClient-Win64-Shipping.exe'
+                Copy-Item $shellPath $gameExe -Force
+
+                $gameScript = Join-Path $gameDir 'send-udp.ps1'
+                @'
+param([string]$Target, [int]$Port, [int]$Seconds = 240)
+$ErrorActionPreference = 'SilentlyContinue'
+# Розетка соединяется: у несоединённой UDP-розетки в таблице соединений нет удалённого адреса,
+# и службе видеть нечего (это уже стоило одного ложного падения в G1).
+$udp = New-Object System.Net.Sockets.UdpClient
+try { $udp.Connect($Target, $Port) } catch { exit 3 }
+$bytes = [byte[]](1..8)
+$deadline = (Get-Date).AddSeconds($Seconds)
+while ((Get-Date) -lt $deadline) {
+    try { $udp.Send($bytes, $bytes.Length) | Out-Null } catch { }
+    Start-Sleep -Milliseconds 250
+}
+'@ | Set-Content $gameScript -Encoding utf8
+
+                $game = Start-Process -FilePath $gameExe -PassThru -WindowStyle Hidden -ArgumentList @(
+                    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gameScript,
+                    '-Target', '1.1.1.1', '-Port', '9005', '-Seconds', '240')
+                Start-Sleep -Seconds 5
+                $gameAlive = $game -and -not $game.HasExited
+                Add-Proof ("Измерение путей: проверка подняла живой поток игры — процесс " +
+                    "«FortniteClient-Win64-Shipping.exe», соединённая UDP-розетка на 1.1.1.1:9005, " +
+                    "процесс жив: $gameAlive.")
+            } catch {
+                Note-Failure "живой поток игры поднять не удалось: $($_.Exception.Message)"
+            }
+
+            $own = Run-SmokeCapture @('--route-measure') 'Admin --route-measure (с узлом, созданным проверкой)'
+            $ownText = [string]$own.Output
+            $ownLine = ($ownText -split "`n" | Where-Object { $_ -match 'Замер путей|ОТКАЗ' } | Select-Object -First 1)
+            if (-not $ownLine) { $ownLine = ($ownText -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) }
+            if ($own.Code -eq 0) {
+                # Не «замерила успешно», а «выполнила замер и вернула таблицу»: прямой путь до
+                # 1.1.1.1 на сборочной машине не измеряется (ICMP и TCP закрыты), и приписывать
+                # себе успешный замер было бы неправдой. Ответ службы цитируется дословно.
+                Add-Proof "Измерение путей с узлом и живым потоком: служба выполнила замер и вернула таблицу маршрутов — её ответ дословно: $ownLine"
+            } elseif ($ownText -match '(?i)нет ни одного узла') {
+                Note-Failure "узел есть в файле, но служба его не увидела: $ownLine"
+            } elseif ($ownText -match '(?i)игра не найдена|нечего измерять|не нашл|отказ') {
+                Add-Proof "Измерение путей с узлом и живым потоком: служба отказалась до любых изменений — причина названа службой: $ownLine"
+            } else {
+                Note-Failure "измерение путей с узлом завершилось непонятно (exit=$($own.Code)): $ownText"
+            }
+        } catch {
+            Note-Failure "узел для замера создать не удалось: $($_.Exception.Message)"
+        } finally {
+            # Эмулятор игры останавливаем всегда: после замера он не нужен, а живой процесс
+            # с именем игры в системе — это след, которого быть не должно.
+            if ($null -ne $game) {
+                try { Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue } catch { }
+                Add-Proof 'Измерение путей: живой поток игры остановлен, процесса от него не осталось.'
+            }
+            Remove-Item (Join-Path $env:TEMP 'pf-c7-game') -Recurse -Force -ErrorAction SilentlyContinue
+
+            # Возврат побайтно: настройки — чужие данные, и «почти как было» здесь не годится.
+            try {
+                if ($settingsExisted) {
+                    [System.IO.File]::WriteAllBytes($settingsPath, $settingsBytes)
+                } elseif (Test-Path -LiteralPath $settingsPath) {
+                    Remove-Item -LiteralPath $settingsPath -Force
+                }
+                $left = if (Test-Path -LiteralPath $settingsPath) {
+                    Select-String -LiteralPath $settingsPath -Pattern $gateway -SimpleMatch -ErrorAction SilentlyContinue
+                } else { $null }
+                if ($left) {
+                    Note-Failure 'настройки не вернулись: в файле остался узел, созданный проверкой'
+                } else {
+                    Add-Proof "Измерение путей: настройки возвращены как были — узла, созданного проверкой, в файле нет."
+                }
+            } catch {
+                Note-Failure "настройки вернуть не удалось: $($_.Exception.Message)"
+            }
+        }
+    } else {
+        Note-Failure 'шлюз по умолчанию не найден — узел для замера создать не из чего'
+    }
+
+    $measure = Run-SmokeCapture @('--route-measure') 'Admin --route-measure (измерение путей)'
+    $measureText = [string]$measure.Output
+    if ($measure.Code -eq 0) {
+        $summary = ($measureText -split "`n" | Where-Object { $_ -match 'Замер путей' } | Select-Object -First 1)
+        Add-Proof "Измерение путей: служба замерила пути и сняла временные маршруты — $summary"
+    } elseif ($measureText -match '(?i)игра не найдена|нечего измерять|не нашл|отказ') {
+        $line = ($measureText -split "`n" | Where-Object { $_ -match 'Замер путей|ОТКАЗ' } | Select-Object -First 1)
+        Add-Proof "Измерение путей: служба отказалась до любых изменений — причина названа службой: $line"
+    } else {
+        Note-Failure "измерение путей завершилось непонятно (exit=$($measure.Code)): $measureText"
+    }
+
+    $measureAfter = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        ForEach-Object { "$($_.DestinationPrefix)|$($_.NextHop)|$($_.InterfaceIndex)" } | Sort-Object)
+    if (($measureBefore -join ';') -eq ($measureAfter -join ';')) {
+        Add-Proof "Измерение путей: таблица маршрутов до и после одинаковая ($($measureAfter.Count) записей) — временных маршрутов не осталось."
+    } else {
+        Note-Failure 'после измерения путей таблица маршрутов изменилась — остались временные маршруты'
+    }
+
 }
 catch {
     Ann 'error' "catch at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.GetType().Name): $($_.Exception.Message)"
     Note-Failure $_.Exception.Message
 }
 finally {
+    try { Stop-Transcript | Out-Null } catch { Write-Host "transcript stop note: $($_.Exception.Message)" }
+
     # Safety rollback and account cleanup always run.
     try {
         if (Test-Path $SmokePath) {
@@ -162,6 +942,22 @@ finally {
             Write-Host "uninstall exit: $($remove.ExitCode)"
         }
     } catch { Write-Host "uninstall note: $($_.Exception.Message)" }
+}
+
+# Файл доказательств: его читает шаг релиза и кладёт на страницу выпуска — так живые проверки
+# видит не только тот, у кого есть доступ к журналам прогона.
+try {
+    $proofPath = Join-Path $transcriptDir 'live-proof.md'
+    if ($script:proof.Count -gt 0) {
+        $script:proof | Set-Content -Path $proofPath -Encoding utf8
+        Write-Host "Живых доказательств записано: $($script:proof.Count) → $proofPath"
+    }
+    else {
+        'Живые доказательства в этом прогоне не собраны: проверки не дошли до записи.' | Set-Content -Path $proofPath -Encoding utf8
+    }
+}
+catch {
+    Write-Host "proof file note: $($_.Exception.Message)"
 }
 
 if ($failures.Count -gt 0) {

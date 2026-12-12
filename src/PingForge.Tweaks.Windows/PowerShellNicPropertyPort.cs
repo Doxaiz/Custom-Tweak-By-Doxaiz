@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -104,8 +105,11 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
             $"Get-NetAdapterAdvancedProperty -Name {Quote(adapter)} | Select-Object {SelectFields} | ConvertTo-Json -Compress",
             ct).ConfigureAwait(false);
 
-        if (!result.Succeeded)
+        if (!result.Succeeded || (string.IsNullOrWhiteSpace(result.StandardOutput) && !string.IsNullOrWhiteSpace(result.StandardError)))
         {
+            // PowerShell 5.1 на ошибке командлета не меняет код выхода: пустой вывод и текст ошибки —
+            // это «не прочитали», а не «драйвер не сообщает свойство». Путать их дорого: именно так
+            // живой прогон и спрятал расхождение между чтением администратора и ответом службы.
             return NicPropertySnapshot.Unsupported(
                 "Не удалось прочитать дополнительные свойства адаптера: " + FirstLine(result.StandardError, result.StandardOutput));
         }
@@ -113,8 +117,11 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
         AdvancedPropertyEntry? entry = FindProperty(result.StandardOutput, propertyKeyword);
         if (entry is null)
         {
+            // «Драйвер не сообщает свойство» и «мы прочитали не тот адаптер» звучат одинаково, а лечатся
+            // по-разному. Поэтому в ответе перечислено, что служба всё-таки увидела.
             return NicPropertySnapshot.Unsupported(
-                $"Драйвер адаптера не сообщает свойство «{propertyKeyword}» — менять нечего.");
+                $"Драйвер адаптера «{adapter}» не сообщает свойство «{propertyKeyword}» — менять нечего. "
+                + DescribeAvailableProperties(result.StandardOutput));
         }
 
         var snapshot = new NicPropertySnapshot(
@@ -152,7 +159,7 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
             $"Get-NetAdapterAdvancedProperty -Name {Quote(adapter)} | Select-Object {SelectFields} | ConvertTo-Json -Compress",
             ct).ConfigureAwait(false);
 
-        if (!readResult.Succeeded)
+        if (!readResult.Succeeded || (string.IsNullOrWhiteSpace(readResult.StandardOutput) && !string.IsNullOrWhiteSpace(readResult.StandardError)))
         {
             throw new InvalidOperationException(
                 "Не удалось прочитать дополнительные свойства адаптера: " + FirstLine(readResult.StandardError, readResult.StandardOutput));
@@ -161,7 +168,9 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
         AdvancedPropertyEntry? entry = FindProperty(readResult.StandardOutput, propertyKeyword);
         if (entry is null)
         {
-            throw new InvalidOperationException($"Драйвер адаптера не сообщает свойство «{propertyKeyword}».");
+            throw new InvalidOperationException(
+                $"Драйвер адаптера «{adapter}» не сообщает свойство «{propertyKeyword}». "
+                + DescribeAvailableProperties(readResult.StandardOutput));
         }
 
         if (entry.ValidDisplayValues.Count > 0 &&
@@ -201,11 +210,68 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
         return byGuid?.DisplayName ?? string.Empty;
     }
 
+    private static string DescribeAvailableProperties(string json)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return "Ответ на чтение свойств не разобрался как JSON — свойств служба не увидела.";
+        }
+
+        using (document)
+        {
+            var names = new List<string>();
+            foreach (JsonElement element in EnumerateObjects(document.RootElement))
+            {
+                string displayName = ReadString(element, "DisplayName");
+                string registryKeyword = ReadString(element, "RegistryKeyword");
+                string name = displayName.Length > 0 ? displayName : registryKeyword;
+                if (name.Length > 0)
+                {
+                    names.Add(name);
+                }
+            }
+
+            if (names.Count == 0)
+            {
+                return "Свойств у адаптера служба не увидела вовсе.";
+            }
+
+            string list = string.Join(", ", names.Take(6));
+            return names.Count > 6
+                ? $"Свойства, которые служба увидела: {list} и ещё {names.Count - 6}."
+                : $"Свойства, которые служба увидела: {list}.";
+        }
+    }
+
     private static AdvancedPropertyEntry? FindProperty(string json, string propertyKeyword)
     {
-        using JsonDocument document = JsonDocument.Parse(json);
+        // Драйвер (или сама оболочка) может ответить не JSON — например, предупреждением перед
+        // выводом. Раньше это исключение уходило наверх, и «свойство не прочитано» выглядело
+        // как ошибка программы, а не как «драйвер не сообщил параметр».
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
 
-        foreach (JsonElement element in EnumerateObjects(document.RootElement))
+        using (document)
+        {
+            return FindProperty(document.RootElement, propertyKeyword);
+        }
+    }
+
+    private static AdvancedPropertyEntry? FindProperty(JsonElement root, string propertyKeyword)
+    {
+        foreach (JsonElement element in EnumerateObjects(root))
         {
             string registryKeyword = ReadString(element, "RegistryKeyword");
             string displayName = ReadString(element, "DisplayName");
@@ -289,6 +355,16 @@ public sealed class PowerShellNicPropertyPort : INicPropertyPort
 /// </summary>
 public sealed class WindowsActiveAdapterResolver : IActiveAdapterResolver
 {
+    // Признаки виртуального адаптера. Живой прогон показал, зачем они нужны: на машине было два
+    // «Ethernet» с шлюзом по умолчанию, и служба выбрала синтетический адаптер Hyper-V — в нём
+    // 25 свойств драйвера и нет объединения прерываний, а настоящий физический адаптер рядом
+    // остался нетронутым. Оптимизировать надо канал, по которому реально идёт трафик.
+    private static readonly string[] VirtualMarkers =
+    {
+        "hyper-v", "vethernet", "virtual", "tap-windows", "tap adapter", "vmware", "virtualbox",
+        "loopback", "pseudo-interface", "wan miniport", "bluetooth",
+    };
+
     // Определение активного адаптера не требует PowerShell: имя подключения и GUID берём
     // из самого .NET (NetworkInterface), а описание — уже для показа пользователю.
     private TweakTarget? _cached;
@@ -316,10 +392,28 @@ public sealed class WindowsActiveAdapterResolver : IActiveAdapterResolver
             throw new InvalidOperationException("Не найден активный сетевой адаптер с шлюзом по умолчанию: оптимизировать нечего.");
         }
 
-        NetworkInterface selected = candidates
-            .OrderByDescending(IsWired)
-            .ThenBy(n => n.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue)
-            .First();
+        // Виртуальные адаптеры (Hyper-V, VPN, TAP) отбрасываем: их «шлюз» — это внутренняя сеть
+        // машины, а не путь до игрового сервера. Если физических нет вовсе — честно берём то, что есть.
+        List<NetworkInterface> physical = candidates
+            .Where(n => !IsVirtualAdapter(n.Description, n.Name))
+            .ToList();
+
+        IEnumerable<NetworkInterface> pool = physical.Count > 0 ? physical : candidates;
+
+        // Главный признак «активного» адаптера — не индекс и не тип, а адрес, с которого уходит
+        // трафик: пробное UDP-подключение ничего не отправляет, но операционная система сразу
+        // выбирает исходящий адрес. На живой машине это и была разница между «Ethernet 4»
+        // (25 свойств, без объединения прерываний) и «Ethernet 5», по которому шёл трафик.
+        IPAddress? outbound = ResolveOutboundAddress();
+        NetworkInterface? byTraffic = outbound is null
+            ? null
+            : pool.FirstOrDefault(nic => HasAddress(nic, outbound));
+
+        NetworkInterface selected = byTraffic
+            ?? pool
+                .OrderByDescending(IsWired)
+                .ThenBy(n => n.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue)
+                .First();
 
         string guid = selected.Id;
 
@@ -330,6 +424,41 @@ public sealed class WindowsActiveAdapterResolver : IActiveAdapterResolver
 
         return Task.FromResult(_cached);
     }
+
+    /// <summary>
+    /// Виртуальный ли адаптер — по описанию и имени подключения. Метод открыт, чтобы правило
+    /// проверялось тестом: живой прогон однажды показал, что «Ethernet» бывает и виртуальным.
+    /// </summary>
+    public static bool IsVirtualAdapter(string? description, string? name)
+    {
+        string haystack = $"{description} {name}".ToLowerInvariant();
+        return VirtualMarkers.Any(marker => haystack.Contains(marker, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Адрес, с которого операционная система отправила бы пакет наружу. UDP-подключение
+    /// пакетов не шлёт — оно только заставляет систему выбрать маршрут и исходящий адрес.
+    /// </summary>
+    private static IPAddress? ResolveOutboundAddress()
+    {
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            socket.Connect(new IPEndPoint(IPAddress.Parse("1.1.1.1"), 53));
+            return (socket.LocalEndPoint as IPEndPoint)?.Address;
+        }
+        catch (SocketException)
+        {
+            return null;
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
+    private static bool HasAddress(NetworkInterface nic, IPAddress address) =>
+        nic.GetIPProperties().UnicastAddresses.Any(u => u.Address.Equals(address));
 
     private static bool IsWired(NetworkInterface nic) =>
         nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet
