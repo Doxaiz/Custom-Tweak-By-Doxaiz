@@ -332,6 +332,12 @@ public sealed class LiveBackendProofTests
         // Пропуск — тоже ответ: если сеть раннера не пустила поток, это должно быть сказано,
         // а не выглядеть как молчаливое «всё хорошо».
         Assert.Contains("Это пропуск, а не успех", script, StringComparison.Ordinal);
+
+        // Minecraft назывался, но строка доказательства появлялась только в одном из четырёх
+        // исходов: на странице выпуска о нём была тишина. Теперь строка есть при любом исходе,
+        // где игра и адрес названы.
+        Assert.Contains("способ замера не назван (молчащий эмулятор)", script, StringComparison.Ordinal);
+        Assert.Contains("число дали пробы («$($result.Method)»), источник чисел проверяется самопроверкой", script, StringComparison.Ordinal);
     }
 
     [Fact]
