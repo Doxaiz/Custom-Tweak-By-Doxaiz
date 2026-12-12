@@ -318,6 +318,11 @@ public sealed class LiveBackendProofTests
         // Комментарий о провале обязан называть шаг, а не заставлять угадывать его по имени
         // файла журнала: имя читается из API прогона.
         Assert.Contains("Упавшие шаги: ", workflow, StringComparison.Ordinal);
+
+        // И упавшие автотесты по именам: аннотации GitHub обрезаются, и однажды причину
+        // пришлось вычитывать из прогона вручную. TRX лежит рядом — имя берётся оттуда.
+        Assert.Contains("UnitTestResult", workflow, StringComparison.Ordinal);
+        Assert.Contains("Упавших автотестов: ", workflow, StringComparison.Ordinal);
         Assert.Contains("select(.conclusion==\"failure\") | .name", workflow, StringComparison.Ordinal);
     }
 
