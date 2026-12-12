@@ -316,6 +316,25 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void B_и_G_отдают_доказательства_на_страницу_выпуска()
+    {
+        string workflow = Read("checked-build.yml");
+        string script = Read("checked-games-live-checks.ps1");
+
+        // «Служба называет игру по живому потоку» и «узлы маршрутизации» — обещания программы.
+        // Пока их подтверждение живёт только в журнале прогона, для читателя выпуска их нет.
+        Assert.Contains("B: узлы маршрутизации через службу — ", workflow, StringComparison.Ordinal);
+        Assert.Contains("G: Minecraft назван по живому потоку", script, StringComparison.Ordinal);
+        Assert.Contains("G: Fortnite назван по живому потоку", script, StringComparison.Ordinal);
+        Assert.Contains("G: игра не угадывается по имени процесса", script, StringComparison.Ordinal);
+        Assert.Contains("Доказательств шага G записано", script, StringComparison.Ordinal);
+
+        // Пропуск — тоже ответ: если сеть раннера не пустила поток, это должно быть сказано,
+        // а не выглядеть как молчаливое «всё хорошо».
+        Assert.Contains("Это пропуск, а не успех", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");

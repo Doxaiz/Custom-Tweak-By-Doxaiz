@@ -34,6 +34,15 @@ function Ann([string]$level, [string]$text) {
     Write-Host "::$level file=tools/games-live-checks.ps1,line=1::$safe"
 }
 
+# Доказательства шага G тоже уходят на страницу выпуска: «служба называет игру по живому потоку»
+# — это обещание программы, и читатель релиза должен видеть его подтверждение, а не верить на слово.
+$script:gProof = New-Object System.Collections.Generic.List[string]
+
+function Add-Proof([string]$text) {
+    $script:gProof.Add($text)
+    Write-Host "PROOF: $text"
+}
+
 function Stop-Emulator($process) {
     if ($null -eq $process) { return }
     try { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } catch { }
@@ -198,6 +207,7 @@ if (-not $mcState.StartsWith('connected')) {
     $mcSkipped = $true
     Ann 'warning' "G Minecraft: наружу на порт 25565 не пустили ($mcState) — эта часть пропущена, а не зачтена"
     Write-Host 'Пропуск: нет исходящего TCP на 25565. Так бывает в закрытых сетях раннера.'
+    Add-Proof "G: Minecraft проверить не удалось — сеть сборочной машины не пустила поток наружу на порт 25565 ($mcState). Это пропуск, а не успех"
 } else {
     Write-Host "Поток javaw.exe: $mcState"
     Start-Sleep -Seconds 3
@@ -235,6 +245,7 @@ if (-not $mcState.StartsWith('connected')) {
     } else {
         Write-Host "Способ замера: $($result.Method)"
         Ann 'notice' "G Minecraft OK (попыток $tries): $($result.Game) $($result.Endpoint); способ — $($result.Method) (iphlpapi читает соединение чужого процесса, пакетов не отправлено)"
+        Add-Proof "G: Minecraft назван по живому потоку — $($result.Game) $($result.Endpoint), способ замера: $($result.Method)"
     }
 }
 
@@ -260,6 +271,7 @@ if (-not $negState.StartsWith('connected')) {
         $failures += 'Minecraft назван по одному имени процесса, хотя порт чужой — это угадывание'
     } else {
         Ann 'notice' "G «не угадывает» OK: игра «$($result.Game)» (ожидалось: не Minecraft)"
+        Add-Proof "G: игра не угадывается по имени процесса — javaw.exe на постороннем порту 2222 служба не назвала Minecraft, а ответила «$($result.Game)»"
     }
 }
 
@@ -313,6 +325,7 @@ if ($fortniteResult.Game -ne 'Fortnite') {
     $failures += "Fortnite назван, но адрес не тот: «$($fortniteResult.Endpoint)» вместо порта $UdpPort"
 } else {
     Ann 'notice' "G Fortnite OK: $($fortniteResult.Game) $($fortniteResult.Endpoint)"
+    Add-Proof "G: Fortnite назван по живому потоку — $($fortniteResult.Game) $($fortniteResult.Endpoint), попыток: $tried"
 }
 
 Stop-Emulator $fortnite
@@ -329,6 +342,17 @@ if ($failures.Count -gt 0) {
         Ann 'error' "G расхождение: $failure"
     }
     exit 1
+}
+
+# Файл доказательств дополняют по очереди C7, U, T и G: каждый пишет о своём, чужое не стирается.
+try {
+    if ($script:gProof.Count -gt 0) {
+        $proofPath = Join-Path 'test-results' 'live-proof.md'
+        Add-Content -Path $proofPath -Value $script:gProof -Encoding utf8
+        Write-Host "Доказательств шага G записано: $($script:gProof.Count) → $proofPath"
+    }
+} catch {
+    Write-Host "proof file note: $($_.Exception.Message)"
 }
 
 Ann 'notice' 'G OK: служба называет игру по живому потоку и не угадывает её по одному имени процесса'
