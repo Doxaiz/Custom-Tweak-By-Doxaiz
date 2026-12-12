@@ -359,6 +359,13 @@ public sealed class LiveBackendProofTests
         // и сторож, склеенный через \n, падал бы от одной только разницы переводов строки.
         Assert.Contains("Это ограничение", workflow, StringComparison.Ordinal);
         Assert.Contains("машины, а не программы", workflow, StringComparison.Ordinal);
+
+        // Читатель должен понимать два слова, которые встречаются в доказательствах: «пропуск»
+        // (не смогли, причина рядом) и «проверить нечем» (сравнивать было не с чем). И знать,
+        // что релиз один: номер тот же, содержимое новое — судить по суммам, а не по версии.
+        Assert.Contains("Как читать доказательства", workflow, StringComparison.Ordinal);
+        Assert.Contains("Номер версии один, содержимое — разное", workflow, StringComparison.Ordinal);
+        Assert.Contains("сверяйте `SHA256SUMS.txt` из этого релиза", workflow, StringComparison.Ordinal);
     }
 
     [Fact]
