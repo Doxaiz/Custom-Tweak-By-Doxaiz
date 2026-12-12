@@ -208,6 +208,14 @@ try {
     if ($pingCode -ne 0) { Fail (Get-ServiceDiagnosis "служба не отвечает после восстановления: exit=$pingCode") }
     else { Add-Proof 'U: служба снова отвечает по каналу после восстановления базы из резервной копии' }
 
+    # Сколько программа занимает на диске — своим чтением, а не ответом службы: читателю выпуска
+    # полезно знать порядок, а не узнать однажды, что база выросла до сотен мегабайт.
+    $dbSize = if (Test-Path $dbPath) { (Get-Item $dbPath).Length } else { 0 }
+    $logSize = if (Test-Path $serviceLog) { (Get-Item $serviceLog).Length } else { 0 }
+    $backupCount = @(Get-ChildItem $dataDir -Filter 'pingforge.db.bak-*' -ErrorAction SilentlyContinue).Count
+    $jsonSize = if (Test-Path (Join-Path $dataDir 'settings.json')) { (Get-Item (Join-Path $dataDir 'settings.json')).Length } else { 0 }
+    Add-Proof "U: хранилище программы после работы — база $dbSize байт, копий базы $backupCount, настройки $jsonSize байт, журнал службы $logSize байт (это чтение файлов, а не ответ службы)"
+
     Remove-All
     if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) { Fail 'служба осталась после уборки' }
 } catch {

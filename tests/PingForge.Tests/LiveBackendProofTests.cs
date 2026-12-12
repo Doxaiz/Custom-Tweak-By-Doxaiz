@@ -278,6 +278,9 @@ public sealed class LiveBackendProofTests
         // а не провал шага.
         Assert.Contains("try { $crashes = Get-CrashCount $restartSince }", script, StringComparison.Ordinal);
         Assert.Contains("копия базы снята до применения твиков", script, StringComparison.Ordinal);
+
+        // Порядок занимаемого места — своим чтением файлов, а не ответом службы.
+        Assert.Contains("хранилище программы после работы", script, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -366,6 +369,12 @@ public sealed class LiveBackendProofTests
         Assert.Contains("Как читать доказательства", workflow, StringComparison.Ordinal);
         Assert.Contains("Номер версии один, содержимое — разное", workflow, StringComparison.Ordinal);
         Assert.Contains("сверяйте `SHA256SUMS.txt` из этого релиза", workflow, StringComparison.Ordinal);
+
+        // Программа и служба — разные процессы, и без прав администратора программа только читает.
+        // Это самое частое место непонимания, и оно должно быть объяснено на странице выпуска.
+        Assert.Contains("Что такое служба и почему она отдельно", workflow, StringComparison.Ordinal);
+        Assert.Contains("канал только для чтения", workflow, StringComparison.Ordinal);
+        Assert.Contains("Отказ приходит до любых", workflow, StringComparison.Ordinal);
     }
 
     [Fact]
