@@ -341,6 +341,27 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void Страница_выпуска_показывает_окно_и_объясняет_ограничения_сборочной_машины()
+    {
+        string workflow = Read("checked-build.yml");
+
+        // Снимок сделан самой программой на сборочной Windows: это единственное место, где
+        // читатель видит окно, не устанавливая ничего. Значит, он обязан доехать до релиза,
+        // а ссылка на него — работать.
+        Assert.Contains("releases/download/${{ github.ref_name }}/app-window.png", workflow, StringComparison.Ordinal);
+        Assert.Contains("dist/app-window.png", workflow, StringComparison.Ordinal);
+
+        // И честность про пределы сборочной машины: ICMP и TCP наружу там закрыты, поэтому
+        // в доказательствах бывают отказы. Молчать об этом значит выдавать предел машины
+        // за поведение программы.
+        Assert.Contains("Чего ждать от живых доказательств ниже", workflow, StringComparison.Ordinal);
+        // По кускам, а не одной строкой с переносом: на Windows файл приезжает с \r\n,
+        // и сторож, склеенный через \n, падал бы от одной только разницы переводов строки.
+        Assert.Contains("Это ограничение", workflow, StringComparison.Ordinal);
+        Assert.Contains("машины, а не программы", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");
