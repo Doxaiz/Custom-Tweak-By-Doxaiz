@@ -281,6 +281,9 @@ public sealed class LiveBackendProofTests
 
         // Порядок занимаемого места — своим чтением файлов, а не ответом службы.
         Assert.Contains("хранилище программы после работы", script, StringComparison.Ordinal);
+        // «Ноль байт» и «файла нет» — разные ответы: путать их значит врать читателю мелочью.
+        Assert.Contains("настройки: $settingsText", script, StringComparison.Ordinal);
+        Assert.Contains("'файла нет'", script, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -375,6 +378,11 @@ public sealed class LiveBackendProofTests
         Assert.Contains("Что такое служба и почему она отдельно", workflow, StringComparison.Ordinal);
         Assert.Contains("канал только для чтения", workflow, StringComparison.Ordinal);
         Assert.Contains("Отказ приходит до любых", workflow, StringComparison.Ordinal);
+
+        // И про откат: он возвращает своё и не переписывает чужое — это обещание, которое
+        // должно быть названо на странице, а не только в подсказке внутри программы.
+        Assert.Contains("вернуть всё как было", workflow, StringComparison.Ordinal);
+        Assert.Contains("Чужие настройки она не трогает", workflow, StringComparison.Ordinal);
     }
 
     [Fact]
