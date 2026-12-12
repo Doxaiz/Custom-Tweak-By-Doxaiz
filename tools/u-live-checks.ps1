@@ -213,8 +213,12 @@ try {
     $dbSize = if (Test-Path $dbPath) { (Get-Item $dbPath).Length } else { 0 }
     $logSize = if (Test-Path $serviceLog) { (Get-Item $serviceLog).Length } else { 0 }
     $backupCount = @(Get-ChildItem $dataDir -Filter 'pingforge.db.bak-*' -ErrorAction SilentlyContinue).Count
-    $jsonSize = if (Test-Path (Join-Path $dataDir 'settings.json')) { (Get-Item (Join-Path $dataDir 'settings.json')).Length } else { 0 }
-    Add-Proof "U: хранилище программы после работы — база $dbSize байт, копий базы $backupCount, настройки $jsonSize байт, журнал службы $logSize байт (это чтение файлов, а не ответ службы)"
+    # «Ноль байт» и «файла нет» — разные ответы, и путать их нельзя: пустой файл настроек
+    # и отсутствие файла значат для читателя совсем не одно и то же.
+    $settingsPath = Join-Path $dataDir 'settings.json'
+    $settingsText = if (Test-Path $settingsPath) { "$((Get-Item $settingsPath).Length) байт" } else { 'файла нет' }
+    $logText = if ($logSize -gt 0) { "$logSize байт" } else { 'файла нет' }
+    Add-Proof "U: хранилище программы после работы — база $dbSize байт, копий базы $backupCount, настройки: $settingsText, журнал службы: $logText (это чтение файлов, а не ответ службы)"
 
     Remove-All
     if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) { Fail 'служба осталась после уборки' }
