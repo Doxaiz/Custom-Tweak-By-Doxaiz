@@ -1085,7 +1085,12 @@ jobs:
                 Add-Proof "T: обновление поверх подтверждённой стабильной версии $($baseRelease.tag_name) — служба ответила версией $v3, журнал от прежней версии цел, откат работает"
                 Write-Host "::notice $ann::T-cycleC OK: $($baseRelease.tag_name) -> $version, journal kept, rollback works"
             } catch {
-                Write-Host "::notice $ann::T baseline-release stage did not run: $(Clean-Answer $_.Exception.Message)"
+                # Молчание здесь было бы неправдой: читатель страницы выпуска решил бы, что обновление
+                # поверх прежней версии проверено. Причина называется дословно — в этом проекте
+                # единственный релиз всегда текущий, и сравнивать бывает не с чем.
+                $reason = Clean-Answer $_.Exception.Message
+                Add-Proof "T: обновление поверх прежней версии проверить нечем — $reason"
+                Write-Host "::notice $ann::T baseline-release stage did not run: $reason"
             }
 
             Purge-All

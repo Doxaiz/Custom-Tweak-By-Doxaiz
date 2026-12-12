@@ -305,6 +305,10 @@ public sealed class LiveBackendProofTests
         Assert.Contains("T: обновление поверх подтверждённой стабильной версии", workflow, StringComparison.Ordinal);
         Assert.Contains("Доказательств шага T дописано", workflow, StringComparison.Ordinal);
 
+        // Если прежнего стабильного релиза нет, проверять обновление поверх него не на чем —
+        // и это должно быть сказано, а не скрыто молчанием.
+        Assert.Contains("T: обновление поверх прежней версии проверить нечем", workflow, StringComparison.Ordinal);
+
         // Комментарий о провале обязан называть шаг, а не заставлять угадывать его по имени
         // файла журнала: имя читается из API прогона.
         Assert.Contains("Упавшие шаги: ", workflow, StringComparison.Ordinal);
