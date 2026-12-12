@@ -355,7 +355,10 @@ public sealed class LiveBackendProofTests
         // в доказательствах бывают отказы. Молчать об этом значит выдавать предел машины
         // за поведение программы.
         Assert.Contains("Чего ждать от живых доказательств ниже", workflow, StringComparison.Ordinal);
-        Assert.Contains("Это ограничение\n            машины, а не программы", workflow, StringComparison.Ordinal);
+        // По кускам, а не одной строкой с переносом: на Windows файл приезжает с \r\n,
+        // и сторож, склеенный через \n, падал бы от одной только разницы переводов строки.
+        Assert.Contains("Это ограничение", workflow, StringComparison.Ordinal);
+        Assert.Contains("машины, а не программы", workflow, StringComparison.Ordinal);
     }
 
     [Fact]
