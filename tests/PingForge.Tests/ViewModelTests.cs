@@ -832,6 +832,52 @@ public class ViewModelTests
     }
 
     [Fact]
+    public void Карточка_твика_показывает_первое_предложение_а_остальное_прячет()
+    {
+        // Одна карточка (ограничение MMCSS) несла 45 слов и была вдвое выше соседних: список
+        // из 47 карточек читался как простыня. Теперь на карточке первое предложение, остаток —
+        // в «Подробнее». Текст не теряется: карточка и остаток вместе дают исходное описание.
+        var catalog = new TweakCatalog(new TweakPlatformPorts());
+        IReadOnlyList<TweakRowViewModel> rows = TweakRowFactory.BuildAll(catalog);
+
+        Assert.All(rows, row =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(row.ShortRu));
+            Assert.True(
+                row.ShortRu.Length <= CardText.MaxChars + 1,
+                $"{row.Code}: на карточке {row.ShortRu.Length} символов");
+            Assert.StartsWith(row.ShortRu.TrimEnd('…'), row.WhatItDoesRu.Trim(), StringComparison.Ordinal);
+            Assert.True(
+                row.ShortRu.TrimEnd('…').Length == row.WhatItDoesRu.Trim().Length || row.RestRu.Length > 0,
+                $"{row.Code}: остаток описания потерян");
+        });
+
+        // Ровно один твик длиннее лимита — на нём правило проверяется по-настоящему.
+        TweakRowViewModel longRow = Assert.Single(rows, row => row.RestRu.Length > 0);
+        Assert.Equal("MMCSS_NETWORK_THROTTLING", longRow.Code);
+        Assert.EndsWith(".", longRow.ShortRu, StringComparison.Ordinal);
+        Assert.DoesNotContain("4294967295", longRow.ShortRu, StringComparison.Ordinal);
+        Assert.Contains("4294967295", longRow.RestRu, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Короткое_описание_остаётся_целиком_а_длинное_режется_по_слову()
+    {
+        (string whole, string nothing) = CardText.Split("Короткое описание твика.");
+        Assert.Equal("Короткое описание твика.", whole);
+        Assert.Equal(string.Empty, nothing);
+
+        // Точки в пределах лимита нет — режем по слову и честно ставим многоточие:
+        // оборванный текст без знака читался бы как законченный.
+        string longText = string.Join(" ", Enumerable.Repeat("слово", 60));
+        (string shortRu, string restRu) = CardText.Split(longText);
+
+        Assert.EndsWith("слово…", shortRu, StringComparison.Ordinal);
+        Assert.True(shortRu.Length <= CardText.MaxChars + 1);
+        Assert.True(restRu.Length > 0);
+    }
+
+    [Fact]
     public void Подписи_пресетов_в_окне_совпадают_с_составом_из_каталога()
     {
         var catalog = new TweakCatalog(new TweakPlatformPorts());

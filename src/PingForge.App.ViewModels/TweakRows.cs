@@ -25,6 +25,9 @@ public sealed class TweakRowViewModel : ObservableObject
         Code = code;
         TitleRu = titleRu;
         WhatItDoesRu = whatItDoesRu;
+        (string shortRu, string restRu) = CardText.Split(whatItDoesRu);
+        ShortRu = shortRu;
+        RestRu = restRu;
         VerdictRu = verdictRu;
         VerdictWhyRu = verdictWhyRu;
         IsRecommended = isRecommended;
@@ -42,6 +45,18 @@ public sealed class TweakRowViewModel : ObservableObject
     public string TitleRu { get; }
 
     public string WhatItDoesRu { get; }
+
+    /// <summary>
+    /// Что написано на карточке: первое предложение описания (или всё описание, если оно короткое).
+    /// Длинное описание делало карточку вдвое выше соседних — теперь оно уходит в «Подробнее».
+    /// </summary>
+    public string ShortRu { get; }
+
+    /// <summary>
+    /// Остаток описания для «Подробнее». Пустая строка — прятать нечего, значит и строки нет:
+    /// повторять короткое описание дважды нельзя.
+    /// </summary>
+    public string RestRu { get; }
 
     /// <summary>Короткий вердикт: «включать: да» / «по желанию» / «осторожно» / «не советуем».</summary>
     public string VerdictRu { get; }

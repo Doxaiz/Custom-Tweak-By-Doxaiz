@@ -49,6 +49,25 @@ def trim(text: str, limit: int) -> str:
     return cut.rsplit(" ", 1)[0].strip(" ,;") + "…"
 
 
+# Правило карточки — то же, что в окне (CardText.Split): первое предложение в пределах 140 символов,
+# остальное живёт в «Подробнее». Раньше здесь стояла обрезка по 150 символам, и карточка MMCSS
+# получала оборванное на полуслове описание.
+CARD_MAX_CHARS = 140
+
+
+def card_line(text: str) -> str:
+    clean = " ".join((text or "").split())
+    if len(clean) <= CARD_MAX_CHARS:
+        return clean
+    for i in range(CARD_MAX_CHARS):
+        if clean[i] in ".!?" and i + 1 < len(clean) and clean[i + 1].isspace():
+            return clean[: i + 1].strip()
+    cut = clean.rfind(" ", 0, CARD_MAX_CHARS)
+    if cut <= 0:
+        cut = CARD_MAX_CHARS
+    return clean[:cut].rstrip(" ,;") + "…"
+
+
 def focus_class(code: str) -> str:
     return {"Ping": "f-ping", "Speed": "f-speed", "Fps": "f-fps",
             "Input": "f-input", "System": "f-system"}.get(code, "f-system")
@@ -95,7 +114,7 @@ def tweak_card(t: dict) -> str:
       <span class="v {verdict_class(t["badge"])}">{esc(t.get("verdictRu", ""))}</span>
       {preset_chip}
     </div>
-    <p class="tw-sub">{esc(trim(t["whatItDoesRu"], 150))}</p>
+    <p class="tw-sub">{esc(card_line(t["whatItDoesRu"]))}</p>
     <details class="tw-more">
       <summary>Подробнее</summary>
       <p>{esc(trim(t["gamingJustificationRu"], 232))}</p>

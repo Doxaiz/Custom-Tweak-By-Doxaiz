@@ -482,6 +482,31 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void Карточка_твика_не_превращается_в_простыню()
+    {
+        string tweaks = Read("checked-TweaksView.xaml");
+        string rows = Read("checked-TweakRows.cs");
+        string cardText = Read("checked-CardText.cs");
+
+        // На карточке — первое предложение, продолжение — в «Подробнее» той же карточки.
+        Assert.Contains("Text=\"{Binding ShortRu}\"", tweaks, StringComparison.Ordinal);
+        Assert.Contains("Text=\"{Binding RestRu}\"", tweaks, StringComparison.Ordinal);
+        Assert.DoesNotContain("Text=\"{Binding WhatItDoesRu}\"", tweaks, StringComparison.Ordinal);
+
+        // Пустой остаток не рисуется пустым блоком: повторять короткое описание дважды нельзя.
+        Assert.Contains(
+            "Visibility=\"{Binding RestRu, Converter={StaticResource StringToVisibility}}\"",
+            tweaks,
+            StringComparison.Ordinal);
+
+        Assert.Contains("public const int MaxChars = 140;", cardText, StringComparison.Ordinal);
+        Assert.Contains(
+            "(string shortRu, string restRu) = CardText.Split(whatItDoesRu);",
+            rows,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");
