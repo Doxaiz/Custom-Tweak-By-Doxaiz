@@ -391,6 +391,19 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void Вывод_по_пингу_совпадает_по_направлению_с_программой()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+
+        // Найдено на живом прогоне: медианы 10.4 → 11.28 мс, а отчёт говорил «выигрыш значим».
+        // В скрипте интервал считался «после минус до», а пороги применялись как в программе,
+        // где разница — «до минус после». Направление обязано совпадать с GainVerdict.
+        Assert.Contains("(Get-MedianValue $b) - (Get-MedianValue $a)", script, StringComparison.Ordinal);
+        Assert.Contains("разница медиан (до − после)", script, StringComparison.Ordinal);
+        Assert.Contains("задержка уменьшилась в любом случае", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");
