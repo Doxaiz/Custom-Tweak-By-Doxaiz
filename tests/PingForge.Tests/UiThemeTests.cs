@@ -87,6 +87,13 @@ public sealed class UiThemeTests
         // И готовые кирпичи оформления, которыми пользуются разделы.
         foreach (string key in new[] { "HeroCard", "StatTile", "StatValue", "StatLabel", "Chip", "ListRow", "SunkenPanel", "Pill", "Divider" })
             Assert.Contains($"x:Key=\"{key}\"", app, StringComparison.Ordinal);
+
+        // Вкладки не наезжают друг на друга. Элементы кладёт горизонтальная WrapPanel, а не TabPanel:
+        // TabPanel раскладывает их по строкам, оглядываясь на выбранную вкладку, и на живом окне
+        // выделенная пилюля накрывала соседнюю подпись. Шаблон показывает ItemsPresenter.
+        Assert.Contains("ItemsPresenter", app, StringComparison.Ordinal);
+        Assert.Contains("<WrapPanel Orientation=\"Horizontal\" />", app, StringComparison.Ordinal);
+        Assert.DoesNotContain("<TabPanel", app, StringComparison.Ordinal);
     }
 
     [Fact]

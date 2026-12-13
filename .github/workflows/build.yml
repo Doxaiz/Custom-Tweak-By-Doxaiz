@@ -482,6 +482,55 @@ jobs:
           $graphics.Dispose(); $bitmap.Dispose()
           Write-Host "  [есть] снимок окна: $shot"
 
+          # Снимки остальных разделов. «Посмотреть на окно» должно значить «посмотреть на окно»,
+          # а не на макет в браузере: макет рисует текст по-своему, и расхождения видны только здесь.
+          # Раздел выбирается через UI Automation по тому же имени, что читает экранный диктор.
+          # Любая неудача — предупреждение, а не провал: снимок это доказательство, а не условие выпуска.
+          $sections = @(
+            @('Раздел Твики', 'app-tweaks.png'),
+            @('Раздел Игры', 'app-games.png'),
+            @('Раздел Журнал', 'app-journal.png'),
+            @('Раздел Настройки', 'app-settings.png'),
+            @('Раздел О программе', 'app-about.png')
+          )
+          $shots = @()
+          try {
+            Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+            foreach ($section in $sections) {
+              try {
+                $cond = New-Object System.Windows.Automation.PropertyCondition(
+                  [System.Windows.Automation.AutomationElement]::NameProperty, $section[0])
+                $el = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+                if (-not $el) {
+                  Write-Host "  [пропуск] раздел не найден: $($section[0])"
+                  continue
+                }
+                $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+                Start-Sleep -Milliseconds 1200
+                $bmp = New-Object System.Drawing.Bitmap $width, $height
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                $g.Clear([System.Drawing.Color]::FromArgb(7, 11, 20))
+                $hdc2 = $g.GetHdc()
+                $ok = [PfWin]::PrintWindow($handle, $hdc2, 2)
+                $g.ReleaseHdc($hdc2)
+                if (-not $ok) {
+                  $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $width, $height))
+                }
+                $file = Join-Path (Get-Location) ('dist\' + $section[1])
+                $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+                $g.Dispose(); $bmp.Dispose()
+                $shots += $section[1]
+                Write-Host "  [есть] снимок раздела: $($section[0]) → $($section[1])"
+              } catch {
+                Write-Host "  [пропуск] раздел $($section[0]): $($_.Exception.Message)"
+              }
+            }
+          } catch {
+            Write-Host "  [пропуск] снимки разделов: $($_.Exception.Message)"
+          }
+          Write-Host ("  снимков разделов: " + $shots.Count)
+
           if (Test-Path $log) {
             Copy-Item $log 'dist\app-start.log' -Force
             Get-Content $log | Select-Object -Last 8 | ForEach-Object { Write-Host "   $_" }
@@ -1233,6 +1282,7 @@ jobs:
             dist/*.zip
             dist/SHA256SUMS.txt
             dist/app-window.png
+            dist/app-*.png
             dist/app-start.log
             dist/install-service.log
           if-no-files-found: error
@@ -1408,6 +1458,11 @@ jobs:
 
             ![Окно программы на живой Windows](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/app-window.png)
 
+            Снимки остальных разделов — в файлах этого выпуска: `app-tweaks.png`, `app-games.png`,
+            `app-journal.png`, `app-settings.png`, `app-about.png`. Их снимает та же живая проверка
+            на Windows, переключая разделы по-настоящему; если какой-то снимок не снялся, в журнале
+            прогона сказано, какой и почему, — выдумывать картинку вместо этого никто не станет.
+
             Витрина интерфейса лежит в репозитории: `docs/custom-tweak-by-doxaiz.html` — откройте её в браузере,
             там та же программа, но без установки. Цифры на странице собираются из каталога проекта, а не вписаны руками.
           # Имена без номера версии: следующий релиз не потребует править этот список.
@@ -1417,7 +1472,7 @@ jobs:
             dist/*.exe
             dist/*.zip
             dist/SHA256SUMS.txt
-            dist/app-window.png
+            dist/app-*.png
 
       # Только доказательства: TRX, журнал службы, вывод живых проверок и один снимок окна.
       # Никаких bin/, obj/ и многосотмегабайтных слепков — retention 3 дня, чтобы следы прогонов
@@ -1432,6 +1487,7 @@ jobs:
           path: |
             test-results/**/*.trx
             dist/app-window.png
+            dist/app-*.png
             dist/app-start.log
             dist/install-service.log
             test-results/service.log

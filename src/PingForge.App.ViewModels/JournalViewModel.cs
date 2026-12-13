@@ -292,7 +292,10 @@ public sealed class JournalViewModel : ObservableObject
             _rows.Clear();
             _rows.AddRange(Parse(response.DataJson));
             ResetPagination();
-            StatusRu = response.MessageRu;
+            // Пустой журнал уже назван сводкой («Программа ещё ничего не меняла»), а служба присылает
+            // ту же мысль своими словами («Журнал пуст: …»). На экране это было два одинаковых
+            // предложения друг под другом — оставляем одно. Ошибки и отказы так не глотаются.
+            StatusRu = _rows.Count == 0 && response.Ok ? string.Empty : response.MessageRu;
             OnPropertyChanged(nameof(Rows), nameof(FilteredRows), nameof(DisplayedRows), nameof(HasMore), nameof(IsFilteredEmpty), nameof(PaginationLineRu), nameof(IsEmpty), nameof(SummaryRu), nameof(FailedCount),
                 nameof(RebootPendingCount), nameof(IsUnavailable), nameof(IsLoaded));
         }
