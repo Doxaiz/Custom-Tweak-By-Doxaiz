@@ -177,10 +177,16 @@ function Get-MedianValue([double[]]$values) {
 # плюс значит «стало быстрее». Здесь это было наоборот, и выводы по пингу шли вверх ногами:
 # на прогоне с медианами 10.4 → 11.28 мс отчёт говорил «выигрыш значим», хотя задержка выросла.
 function Get-MedianDifferenceCi([double[]]$before, [double[]]$after, [int]$resamples = 400) {
+    # Зерно фиксировано, как в самой программе: одинаковые замеры дают один и тот же интервал.
+    # Без зерна опубликованное число нельзя перепроверить, а доказательство, которое нельзя
+    # перепроверить, — это не доказательство.
+    $rng = [System.Random]::new(20260101)
     $diffs = New-Object System.Collections.Generic.List[double]
     for ($r = 0; $r -lt $resamples; $r++) {
-        $b = @($before | Get-Random -Count $before.Count)
-        $a = @($after | Get-Random -Count $after.Count)
+        $b = New-Object 'double[]' $before.Count
+        for ($i = 0; $i -lt $before.Count; $i++) { $b[$i] = $before[$rng.Next($before.Count)] }
+        $a = New-Object 'double[]' $after.Count
+        for ($i = 0; $i -lt $after.Count; $i++) { $a[$i] = $after[$rng.Next($after.Count)] }
         $diffs.Add((Get-MedianValue $b) - (Get-MedianValue $a))
     }
     $sorted = @($diffs | Sort-Object)
@@ -712,7 +718,7 @@ public static class PingForgeInput
                 } else {
                     "95 % ДИ: от $low до $high мс"
                 }
-                Add-Proof "Пинг после твиков: медиана $([Math]::Round($afterMedian, 2)) мс по $($pingAfter.Count) откликам ($probeName); разница медиан (до − после) = $([Math]::Round($beforeMedian - $afterMedian, 2)) мс, $ciText."
+                Add-Proof "Пинг после твиков: медиана $([Math]::Round($afterMedian, 2)) мс по $($pingAfter.Count) откликам ($probeName); разница медиан (до − после) = $([Math]::Round($beforeMedian - $afterMedian, 2)) мс, $ciText. Интервал считается бутстрэпом с фиксированным зерном — те же замеры дают тот же интервал."
 
                 if ($ci[0] -gt 0.5) {
                     Add-Proof "Вывод по пингу: выигрыш значим — даже нижняя граница интервала больше половины миллисекунды, то есть задержка уменьшилась в любом случае, это не шум."
