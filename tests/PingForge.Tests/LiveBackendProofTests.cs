@@ -438,6 +438,27 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void Пинг_не_снизился_и_окно_говорит_почему()
+    {
+        string optimize = Read("checked-OptimizeView.xaml");
+        string workflow = Read("checked-build.yml");
+
+        // Обратная связь от человека, а не догадка: «проверил — снижения пинга в игре нет».
+        // Ответ не оправдание, а объяснение в самом окне: путь до сервера настройки Windows
+        // не сокращают, сервер выбирает матчмейкер, а высокую задержку обычно даёт канал.
+        Assert.Contains("WhyNoGainCard", optimize, StringComparison.Ordinal);
+        Assert.Contains("Пинг не снизился — почему", optimize, StringComparison.Ordinal);
+        Assert.Contains("путь до сервера игры", optimize, StringComparison.Ordinal);
+        Assert.Contains("матчмейкер", optimize, StringComparison.Ordinal);
+        Assert.Contains("Проверить сеть", optimize, StringComparison.Ordinal);
+        Assert.Contains("в пределах шума", optimize, StringComparison.Ordinal);
+
+        // И на странице выпуска то же самое — до скачивания, а не после первого разочарования.
+        Assert.Contains("Если пинг в игре не снизился", workflow, StringComparison.Ordinal);
+        Assert.Contains("матчмейкер", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");
