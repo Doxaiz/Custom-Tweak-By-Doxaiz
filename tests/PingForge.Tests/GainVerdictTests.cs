@@ -152,6 +152,28 @@ public sealed class GainVerdictTests
     }
 
     [Fact]
+    public void Текст_называет_то_условие_по_которому_вынесен_вывод()
+    {
+        // Ловушка, которая жила в тексте: вывод делается по порогу («нижняя граница выше 0,5 мс»),
+        // а строка говорила «интервал накрывает ноль». Интервал [0,3; 0,3] нуля не накрывает,
+        // и человек, проверяющий по тексту, получал бы другой ответ, чем программа.
+        GainVerdict noise = GainVerdict.Evaluate(
+            Enumerable.Repeat(10.3, 10).ToArray(),
+            Enumerable.Repeat(10.0, 10).ToArray());
+
+        Assert.Equal(GainOutcome.WithinNoise, noise.Outcome);
+        Assert.True(noise.CiLowMs > 0, "интервал выше нуля — и всё равно это не выигрыш");
+        Assert.Contains("не выше порога 0,5 мс", noise.SummaryRu, StringComparison.Ordinal);
+        Assert.DoesNotContain("накрывает ноль", noise.SummaryRu, StringComparison.Ordinal);
+        Assert.Contains("выигрышем это не считаем", noise.SummaryRu, StringComparison.Ordinal);
+
+        // У подтверждённого выигрыша — то же условие, названное прямо.
+        GainVerdict gain = GainVerdict.Evaluate(Series(120, 0), Series(80, 0));
+        Assert.Contains("нижняя граница выше порога 0,5 мс", gain.SummaryRu, StringComparison.Ordinal);
+        Assert.DoesNotContain("целиком выше нуля", gain.SummaryRu, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Стабильность_сравнивается_тем_же_способом_что_и_скорость()
     {
         GainVerdict steady = GainVerdict.Evaluate(
