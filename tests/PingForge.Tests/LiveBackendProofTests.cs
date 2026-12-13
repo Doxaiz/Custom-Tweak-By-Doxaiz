@@ -376,6 +376,11 @@ public sealed class LiveBackendProofTests
         // что релиз один: номер тот же, содержимое новое — судить по суммам, а не по версии.
         Assert.Contains("Как читать доказательства", workflow, StringComparison.Ordinal);
         Assert.Contains("Номер версии один, содержимое — разное", workflow, StringComparison.Ordinal);
+
+        // Три исхода опыта с пингом должны быть названы на странице: иначе «задержка выросла»
+        // читается как поломка, а «в пределах шума» — как выигрыш.
+        Assert.Contains("Вывод о пинге читается вместе с интервалом", workflow, StringComparison.Ordinal);
+        Assert.Contains("разница в пределах шума", workflow, StringComparison.Ordinal);
         Assert.Contains("сверяйте `SHA256SUMS.txt` из этого релиза", workflow, StringComparison.Ordinal);
 
         // Программа и служба — разные процессы, и без прав администратора программа только читает.
@@ -401,6 +406,11 @@ public sealed class LiveBackendProofTests
         Assert.Contains("(Get-MedianValue $b) - (Get-MedianValue $a)", script, StringComparison.Ordinal);
         Assert.Contains("разница медиан (до − после)", script, StringComparison.Ordinal);
         Assert.Contains("задержка уменьшилась в любом случае", script, StringComparison.Ordinal);
+
+        // Интервал обязан быть воспроизводимым: те же замеры — тот же интервал. Без зерна
+        // опубликованное число нельзя перепроверить.
+        Assert.Contains("$rng = [System.Random]::new(20260101)", script, StringComparison.Ordinal);
+        Assert.Contains("бутстрэпом с фиксированным зерном", script, StringComparison.Ordinal);
     }
 
     [Fact]
