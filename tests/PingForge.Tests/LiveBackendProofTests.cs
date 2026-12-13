@@ -459,6 +459,29 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void Зелёное_число_на_главном_экране_означает_подтверждённый_выигрыш()
+    {
+        string optimize = Read("checked-OptimizeView.xaml");
+        string viewModel = Read("checked-MainViewModel.cs");
+
+        // Раньше Foreground у HeroRttValue был прибит к Accent: число светилось зелёным и тогда,
+        // когда строка рядом честно писала «разница в пределах шума». Человек читал цвет, а не
+        // строку, и решал, что пинг упал. Теперь цвет — часть вердикта: акцент только при
+        // подтверждённом выигрыше больше шума, иначе обычный текст.
+        Assert.Contains("HeroRttIsWin", optimize, StringComparison.Ordinal);
+        Assert.Contains("DataTrigger Binding=\"{Binding HeroRttIsWin}\" Value=\"True\"", optimize, StringComparison.Ordinal);
+        Assert.Contains("BasedOn=\"{StaticResource StatValue}\"", optimize, StringComparison.Ordinal);
+        // Прежняя безусловная заливка акцентом не должна вернуться: она спорила с текстом вердикта.
+        Assert.DoesNotContain("x:Name=\"HeroRttValue\" Style=\"{StaticResource StatValue}\"", optimize, StringComparison.Ordinal);
+
+        Assert.Contains(
+            "public bool HeroRttIsWin => GainConfirmed && ImprovementMs is > GainVerdict.MeaningfulMs;",
+            viewModel,
+            StringComparison.Ordinal);
+        Assert.Contains("OnPropertyChanged(nameof(HeroRttIsWin));", viewModel, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");
