@@ -369,6 +369,12 @@ public sealed class LiveBackendProofTests
         Assert.Contains("releases/download/${{ github.ref_name }}/app-window.png", workflow, StringComparison.Ordinal);
         Assert.Contains("dist/app-window.png", workflow, StringComparison.Ordinal);
 
+        // И снимки остальных разделов: внешний вид проверяется по настоящему окну, а не по макету
+        // в браузере. Разделы переключаются по тем же именам, что читает экранный диктор.
+        Assert.Contains("app-tweaks.png", workflow, StringComparison.Ordinal);
+        Assert.Contains("Раздел Твики", workflow, StringComparison.Ordinal);
+        Assert.Contains("dist/app-*.png", workflow, StringComparison.Ordinal);
+
         // И честность про пределы сборочной машины: ICMP и TCP наружу там закрыты, поэтому
         // в доказательствах бывают отказы. Молчать об этом значит выдавать предел машины
         // за поведение программы.

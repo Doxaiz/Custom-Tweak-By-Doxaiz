@@ -704,11 +704,22 @@
       <Style TargetType="TabControl">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
+        <!-- Вкладки кладутся в горизонтальную WrapPanel, а не в TabPanel. TabPanel раскладывает
+             элементы по строкам, оглядываясь на выбранную вкладку: на живом окне выделенная пилюля
+             наезжала на соседнюю подпись и обрезала её. WrapPanel просто ставит их в ряд и переносит
+             на вторую строку, если окно узкое. Шаблон поэтому показывает ItemsPresenter, а не TabPanel. -->
+        <Setter Property="ItemsPanel">
+          <Setter.Value>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </Setter.Value>
+        </Setter>
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="TabControl">
               <StackPanel>
-                <TabPanel IsItemsHost="True" Margin="0,0,0,10" />
+                <ItemsPresenter Margin="0,0,0,10" />
                 <ContentPresenter ContentSource="SelectedContent" />
               </StackPanel>
             </ControlTemplate>

@@ -675,6 +675,10 @@ public class ViewModelTests
 
         Assert.Empty(journal.Rows);
         Assert.Equal("Программа ещё ничего не меняла.", journal.SummaryRu);
+
+        // Ту же мысль служба присылает своими словами («Журнал пуст: …»). На экране это было два
+        // одинаковых предложения друг под другом — статус пустого журнала больше не повторяет сводку.
+        Assert.Equal(string.Empty, journal.StatusRu);
     }
 
     [Fact]

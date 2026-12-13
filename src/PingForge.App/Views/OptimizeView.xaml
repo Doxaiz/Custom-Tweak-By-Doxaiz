@@ -114,7 +114,7 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" Text="Кандидаты не из списка известных игр показываются отдельно и не выбираются как цель, пока не добавите игру (Мои игры)." />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" Text="Кандидаты вне списка известных игр показываются отдельно и целью не выбираются." />
       </StackPanel>
     </Border>
 
@@ -168,7 +168,7 @@
                   Command="{Binding OptimizeCommand}"
                   HorizontalAlignment="Stretch" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap"
-                     Text="Одна кнопка: замер «до», поиск игры, выбор пути. Повторное нажатие возвращает всё как было." />
+                     Text="Замер «до», поиск игры, выбор пути. Повторное нажатие возвращает всё как было." />
 
           <!-- Проверка сети (задача G): рядом с главной кнопкой, но второстепенная. Только чтение
                и замеры — применений здесь нет; рекомендации уходят обычным путём «Твиков». -->
@@ -176,7 +176,7 @@
                   Content="Проверить сеть" HorizontalAlignment="Stretch"
                   Command="{Binding NetworkCheck.CheckCommand}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
-                     Text="Семь проверок одним нажатием: что не так с сетью и что с этим делать. Ничего не меняет." />
+                     Text="Что не так с сетью и что с этим делать. Ничего не меняет." />
         </StackPanel>
 
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -213,7 +213,7 @@
       <StackPanel DataContext="{Binding NetworkCheck}">
         <TextBlock Style="{StaticResource H2}" Text="Проверка сети" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                   Text="MTU, DNS, двойной NAT, bufferbloat, шум Wi-Fi, фоновые загрузки, права и служба. Проверка только читает и измеряет: что нашлось, насколько важно и что делать — ниже." />
+                   Text="MTU, DNS, NAT, bufferbloat, Wi-Fi, загрузки, права и служба. Только читает — что нашлось, ниже." />
         <TextBlock x:Name="NetworkCheckStatusText" Style="{StaticResource Caption}" Margin="0,8,0,0" Text="{Binding StatusRu}" />
 
         <ItemsControl ItemsSource="{Binding Items}" Margin="0,4,0,0">
@@ -445,11 +445,11 @@
       <StackPanel>
         <TextBlock Style="{StaticResource H2}" Text="Маршрут для игрового сервера" />
         <TextBlock Style="{StaticResource Caption}"
-                   Text="Маршрут добавляется только для адреса игрового сервера и снимается сразу после остановки. Это не глобальный VPN: остальной трафик идёт как обычно." />
+                   Text="Только для адреса игрового сервера, снимается при остановке. Не VPN." />
 
         <TextBlock Text="Приоритет пакетов игры (DSCP 46)" FontWeight="SemiBold" Margin="0,12,0,0" />
         <TextBlock Style="{StaticResource Caption}"
-                   Text="Политика QoS помечает пакеты процесса игры как «сетевое управление»: роутеры и провайдеры обрабатывают такие пакеты в первую очередь." />
+                   Text="Пакеты игры помечаются как приоритетные." />
 
         <TextBlock Text="Твики под ваш случай" FontWeight="SemiBold" Margin="0,12,0,0" />
         <TextBlock Style="{StaticResource Caption}"

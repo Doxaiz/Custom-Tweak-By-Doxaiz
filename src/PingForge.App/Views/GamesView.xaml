@@ -15,7 +15,7 @@
         <StackPanel Grid.Column="0" Margin="0,0,16,0">
           <TextBlock Text="{Binding SummaryRu}" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
-                     Text="Программа ищет игры только в известных местах (библиотеки Steam и обычные папки) и никогда не запускает игру сама: только по нажатию «Открыть»." />
+                     Text="Ищет игры в библиотеках Steam и обычных папках. Запускает только по нажатию «Открыть»." />
         </StackPanel>
 
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -57,8 +57,12 @@
                 <TextBlock Text="{Binding TitleRu}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
                 <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
                            Text="{Binding AntiCheatRu}" />
-                <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
-                           Text="{Binding NoteRu}" />
+                <!-- Длинная справка по портам и оверлеям — за «Подробнее»: на карточке остаются
+                     короткие строки, а подробности открываются одним кликом. -->
+                <Expander Header="Подробнее" Margin="0,4,0,0" Foreground="{StaticResource Muted}">
+                  <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                             Text="{Binding NoteRu}" />
+                </Expander>
                 <!-- Задача D: у карточки видно, где серверы этой игры и какие порты игра публикует.
                      У игры вне справочника — честное «неизвестно», а не чужие регионы. -->
                 <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"

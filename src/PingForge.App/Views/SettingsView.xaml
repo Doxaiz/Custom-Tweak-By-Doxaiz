@@ -10,7 +10,7 @@
         <TextBlock Text="Файл настроек" FontWeight="SemiBold" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="{Binding SettingsFilePath}" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                   Text="Конфиг лежит рядом с базой службы. Его можно перенести на другой компьютер — тогда настройки переедут вместе с ним." />
+                   Text="Лежит рядом с базой службы. Можно перенести на другой компьютер." />
       </StackPanel>
     </Border>
 
@@ -18,7 +18,7 @@
       <StackPanel>
         <TextBlock Text="Профиль потребления ресурсов" FontWeight="SemiBold" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                   Text="Программа не должна мешать играть. Профиль задаёт, как часто она позволяет себе обращаться к системе." />
+                   Text="Как часто программа обращается к системе." />
 
         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
           <RadioButton x:Name="ProfileEconomy" GroupName="Profile" Content="Экономно" Margin="0,0,16,0"
@@ -51,7 +51,7 @@
       <StackPanel DataContext="{Binding Check}">
         <TextBlock Text="Проверка настроек" FontWeight="SemiBold" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
-                   Text="Что мешает (активный туннель, два подключения), что стоит изменить по каталогу и что не проверено. Советы по MTU и DNS включают замеры до игрового сервера. Проверка ничего не применяет." />
+                   Text="Что мешает, что стоит изменить и что не проверено. Ничего не применяет." />
 
         <Grid Margin="0,10,0,0">
           <Grid.ColumnDefinitions>
@@ -121,7 +121,7 @@
       <StackPanel DataContext="{Binding Routing}">
         <TextBlock Text="Сервер маршрутизации" FontWeight="SemiBold" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
-                   Text="«Узел» — это шлюз, который у вас уже есть: второй канал, второй провайдер или настроенный VPN-адаптер. Своей сети узлов у программы нет и не будет." />
+                   Text="Узел — ваш существующий шлюз: второй канал, второй провайдер или VPN-адаптер. Своей сети узлов у программы нет." />
 
         <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{StaticResource Warn}"
                    Text="{Binding WarningText}" />
@@ -156,7 +156,7 @@
               <CheckBox Grid.Column="0" VerticalAlignment="Center" Content="включить мультипуть (нужны 2 шлюза)" IsChecked="{Binding MultipathEnabled}" AutomationProperties.Name="Включить мультипуть" />
               <TextBlock Grid.Column="1" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="12,0,0,0" Text="резерв отмечается в списке, основной остаётся /32 на сервер игры" />
             </Grid>
-            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Text="Честно: без своей сети пакеты не дублируются по интернету. Второй шлюз — горячий резерв: при просадке основного программа переключает маршрут за 1–2 с. Это не VPN и не VPS." />
+            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Text="Без своей сети пакеты не дублируются: второй шлюз — горячий резерв, переключение за 1–2 с. Не VPN." />
           </StackPanel>
         </Border>
 
@@ -196,7 +196,7 @@
 
         <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0" TextWrapping="Wrap" Text="{Binding StatusRu}" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                   Text="Применение — только по кнопке «Оптимизировать»: временный или постоянный /32 ровно на адрес сервера игры, ничего глобального. Изменение требует прав: служба делает это от LocalSystem, без службы и без прав — честный отказ с причиной." />
+                   Text="Только по кнопке и только /32 на адрес сервера игры. Без службы и прав — отказ с причиной." />
       </StackPanel>
     </Border>
 
@@ -204,7 +204,7 @@
       <StackPanel>
         <TextBlock Text="Мастер первого запуска" FontWeight="SemiBold" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
-                   Text="Три вопроса — и программа советует набор твиков под ваш компьютер. Мастер показывается один раз; вернуться к нему можно этой кнопкой. Ничего не применяется без подтверждения." />
+                   Text="Три вопроса — и набор под ваш компьютер. Ничего не применяется без подтверждения." />
         <Button Style="{StaticResource GhostButton}" Content="Пройти мастер заново" Margin="0,10,0,0"
                 HorizontalAlignment="Left" Command="{Binding ReopenSetupCommand}" />
       </StackPanel>
@@ -213,7 +213,7 @@
     <Border Style="{StaticResource Card}">
       <StackPanel>
         <TextBlock Text="Вернуть всё как было" FontWeight="SemiBold" />
-        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Text="Одна кнопка: остановит оптимизацию, снимет свои QoS-маршруты и откатит твики последнего снапшота. Чужие настройки не трогает — проверяет остатки честно." />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Text="Остановит оптимизацию, снимет свои QoS и маршруты, откатит твики. Чужое не трогает." />
         <Grid Margin="0,10,0,0">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
@@ -241,7 +241,7 @@
         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
           <Button Style="{StaticResource GhostButton}" Content="Восстановить базу из копии" Command="{Binding Storage.RestoreCommand}" IsEnabled="{Binding Storage.CanRestore}" AutomationProperties.Name="Восстановить базу из копии" />
         </StackPanel>
-        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="Копия базы делается раз в сутки и перед каждым применением твиков; хранятся последние три. Храним последние 10 снапшотов, не удаляем новее 30 дней; снапшоты с незакрытыми операциями не удаляются никогда." TextWrapping="Wrap" />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="Копия — раз в сутки и перед применением. Храним 10 снапшотов и всё новее 30 дней." TextWrapping="Wrap" />
       </StackPanel>
     </Border>
 

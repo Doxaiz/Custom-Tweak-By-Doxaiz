@@ -6,7 +6,7 @@
   <StackPanel>
     <TextBlock Style="{StaticResource Title}" Text="Журнал и возврат" />
     <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,10"
-               Text="Что программа меняла, что подтвердила система и что можно вернуть одной кнопкой. Вторая вкладка — история сессий «до → после»." />
+               Text="Что менялось и что можно вернуть. Вторая вкладка — история сессий." />
 
     <TabControl x:Name="JournalTabs" Background="Transparent" BorderThickness="0" Padding="0">
       <TabItem Header="Изменения">
