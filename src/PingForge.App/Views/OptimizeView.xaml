@@ -207,6 +207,23 @@
       </Grid>
     </Border>
 
+    <!-- Честный ответ на самый частый вопрос: «нажал — а пинг в игре не упал».
+         Три причины и одно место, где смотреть. Никаких обещаний: если выигрыша нет,
+         программа так и говорит, а здесь сказано, почему его и не могло быть. -->
+    <Border Style="{StaticResource Card}" x:Name="WhyNoGainCard">
+      <StackPanel>
+        <TextBlock Text="Пинг не снизился — почему" FontWeight="SemiBold" />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                   Text="Пинг в матче — это путь до сервера игры. Настройки Windows его не сокращают: они убирают лишнее на вашей стороне, но короче путь не делают." />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                   Text="Сервер выбирает матчмейкер игры — вручную регион матча не поменять. Программа может измерить уже выданный сервер и выбрать маршрут через ваши шлюзы." />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                   Text="Если задержка высокая, причина обычно в канале: перегрузка, Wi-Fi, фоновые загрузки, двойной NAT. Это и проверяет «Проверить сеть»." />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                   Text="Выигрыш меньше шума выигрышем не называем: «разница в пределах шума» значит, что на этой машине его нет." />
+      </StackPanel>
+    </Border>
+
     <!-- Результаты «Проверить сеть» (задача G): семь пунктов со статусами и измеренными числами.
          Bufferbloat в списке ждёт согласия кнопкой «Понятно»: канал нагружается только после неё. -->
     <Border Style="{StaticResource Card}" x:Name="NetworkCheckCard">
