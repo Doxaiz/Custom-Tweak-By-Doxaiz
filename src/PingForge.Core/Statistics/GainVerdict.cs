@@ -217,7 +217,7 @@ public sealed record GainVerdict(
                 $"95% ДИ разницы [{low:0.#}; {high:0.#}]: верхняя граница ниже −{ThresholdRu} мс.";
         }
 
-        return $"Стабильность: разброс {jitterBefore:0.#} → {jitterAfter:0.#} мс — " +
+        return $"Стабильность: разброс {jitterBefore:0.#} → {jitterAfter:0.#} мс — изменение в пределах шума: " +
             $"нижняя граница 95% ДИ [{low:0.#}; {high:0.#}] не выше порога {ThresholdRu} мс, " +
             "за улучшение не считаем.";
     }
