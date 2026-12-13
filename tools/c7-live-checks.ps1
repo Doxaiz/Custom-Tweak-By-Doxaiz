@@ -172,12 +172,16 @@ function Get-MedianValue([double[]]$values) {
 
 # 95 % доверительный интервал разницы медиан (бутстрэп). Нужен, чтобы не называть
 # случайную разницу выигрышем: «стало меньше на 0,3 мс» — это шум, а не результат.
+#
+# Направление — «до минус после», как в самой программе (GainVerdict.MedianDifferenceCi):
+# плюс значит «стало быстрее». Здесь это было наоборот, и выводы по пингу шли вверх ногами:
+# на прогоне с медианами 10.4 → 11.28 мс отчёт говорил «выигрыш значим», хотя задержка выросла.
 function Get-MedianDifferenceCi([double[]]$before, [double[]]$after, [int]$resamples = 400) {
     $diffs = New-Object System.Collections.Generic.List[double]
     for ($r = 0; $r -lt $resamples; $r++) {
         $b = @($before | Get-Random -Count $before.Count)
         $a = @($after | Get-Random -Count $after.Count)
-        $diffs.Add((Get-MedianValue $a) - (Get-MedianValue $b))
+        $diffs.Add((Get-MedianValue $b) - (Get-MedianValue $a))
     }
     $sorted = @($diffs | Sort-Object)
     $low = $sorted[[int][Math]::Floor($resamples * 0.025)]
@@ -708,10 +712,10 @@ public static class PingForgeInput
                 } else {
                     "95 % ДИ: от $low до $high мс"
                 }
-                Add-Proof "Пинг после твиков: медиана $([Math]::Round($afterMedian, 2)) мс по $($pingAfter.Count) откликам ($probeName); разница медиан (после − до) = $([Math]::Round($afterMedian - $beforeMedian, 2)) мс, $ciText."
+                Add-Proof "Пинг после твиков: медиана $([Math]::Round($afterMedian, 2)) мс по $($pingAfter.Count) откликам ($probeName); разница медиан (до − после) = $([Math]::Round($beforeMedian - $afterMedian, 2)) мс, $ciText."
 
                 if ($ci[0] -gt 0.5) {
-                    Add-Proof "Вывод по пингу: выигрыш значим — даже нижняя граница интервала больше половины миллисекунды, это не шум."
+                    Add-Proof "Вывод по пингу: выигрыш значим — даже нижняя граница интервала больше половины миллисекунды, то есть задержка уменьшилась в любом случае, это не шум."
                 } elseif ($ci[1] -lt -0.5) {
                     # Это наблюдение, а не приговор: на сборочной машине сеть общая, и рост на полмиллисекунды
                     # чаще объясняется нагрузкой раннера, чем твиком. Прогон из-за этого краснеть не должен —
