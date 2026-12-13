@@ -368,9 +368,18 @@ def p6_powershell(files=None) -> str:
         files = [(name, text) for name, text in files]
     for path in files:
         if isinstance(path, tuple):
+            # Самопроверка подаёт пары «имя — текст»: метки у текста в памяти нет и быть не может.
             name, text = path
         else:
             name, text = path.name, read(path)
+            # Windows PowerShell 5.1 читает .ps1 без метки как cp1252 и ломает русские строки.
+            # В сборке это отдельный шаг до неё; здесь та же проверка — чтобы провал был виден
+            # сразу и локально, а не через десять минут в чужом шаге.
+            raw = path.read_bytes()
+            if not raw.startswith(b"\xef\xbb\xbf"):
+                raise Fail(f"{name}: нет метки UTF-8 (BOM) — Windows PowerShell прочитает файл как cp1252")
+            if raw.startswith(b"\xef\xbb\xbf\xef\xbb\xbf"):
+                raise Fail(f"{name}: двойная метка UTF-8 (BOM)")
         balance(strip_powershell(text), name)
         for number, line in enumerate(text.splitlines(), start=1):
             if line.count("'") % 2 == 1 and "@'" not in line and "'@" not in line:
@@ -385,7 +394,8 @@ def p6_powershell(files=None) -> str:
                     f"{name}:{number}: «${match.group(1)}:» — PowerShell прочтёт это как "
                     f"переменную со двоеточием и не разберёт файл; напишите ${{match.group(1)}}: или "
                     "разделите знаком, который не двоеточие")
-    return f"{len(files)} скриптов PowerShell: скобки, кавычки и переменные с двоеточием в порядке"
+    return (f"{len(files)} скриптов PowerShell: скобки, кавычки, метка UTF-8 и переменные "
+            "с двоеточием в порядке")
 
 
 def p7_workflow() -> str:

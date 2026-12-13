@@ -1522,9 +1522,9 @@ internal static class SelfCheck
                 return;
             }
 
-            List<double> before = samples.Where((_, index) => index % 2 == 0).ToList();
-            List<double> after = samples.Where((_, index) => index % 2 == 1).ToList();
-            GainVerdict verdict = GainVerdict.Evaluate(before, after);
+            // Раскладку на группы через одну делает сам движок: холостой опыт — общее правило,
+            // а не местная копия в самопроверке.
+            GainVerdict verdict = GainVerdict.NullRun(samples);
 
             if (verdict.Outcome is GainOutcome.Confirmed or GainOutcome.Worse)
             {
@@ -1535,10 +1535,11 @@ internal static class SelfCheck
             }
 
             StartupLog.Note(
-                $"ШУМ: {host}, {samples.Count} проб вперемешку, медианы {verdict.MedianBeforeMs:0.#} и " +
-                $"{verdict.MedianAfterMs:0.#} мс, 95% ДИ разницы [{verdict.CiLowMs:+0.#;-0.#;0}; " +
-                $"{verdict.CiHighMs:+0.#;-0.#;0}] накрывает ноль → выигрышем не считаем. " +
-                $"Так же считаются и настоящие сессии: ниже шума выигрыша нет.");
+                $"ШУМ: холостой опыт — {host}, {samples.Count} проб вперемешку, условий не меняли: медианы " +
+                $"{verdict.MedianBeforeMs:0.#} и {verdict.MedianAfterMs:0.#} мс, 95% ДИ разницы " +
+                $"[{verdict.CiLowMs:+0.#;-0.#;0}; {verdict.CiHighMs:+0.#;-0.#;0}] накрывает ноль → выигрышем не считаем. " +
+                $"Порог {GainVerdict.MeaningfulMs:0.#} мс — половина шага целочисленного ICMP-отклика: он не подменяет " +
+                "интервал, а отсекает мелочь даже при узком интервале. Так же считаются и настоящие сессии.");
         }
         catch (Exception ex) when (ex is PingException or PlatformNotSupportedException
             or NotSupportedException or InvalidOperationException)
