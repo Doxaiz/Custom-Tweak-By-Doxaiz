@@ -176,11 +176,13 @@ function Get-MedianValue([double[]]$values) {
 # Направление — «до минус после», как в самой программе (GainVerdict.MedianDifferenceCi):
 # плюс значит «стало быстрее». Здесь это было наоборот, и выводы по пингу шли вверх ногами:
 # на прогоне с медианами 10.4 → 11.28 мс отчёт говорил «выигрыш значим», хотя задержка выросла.
-function Get-MedianDifferenceCi([double[]]$before, [double[]]$after, [int]$resamples = 400) {
-    # Зерно фиксировано, как в самой программе: одинаковые замеры дают один и тот же интервал.
-    # Без зерна опубликованное число нельзя перепроверить, а доказательство, которое нельзя
-    # перепроверить, — это не доказательство.
-    $rng = [System.Random]::new(20260101)
+function Get-MedianDifferenceCi([double[]]$before, [double[]]$after, [int]$resamples = 1000) {
+    # Зерно, число пересборок и способ взятия границ — те же, что в самой программе
+    # (GainVerdict: BootstrapSeed = 20261116, BootstrapResamples = 1000, Percentile с линейной
+    # интерполяцией). Раньше здесь стояло зерно 20260101, 400 пересборок и границы по индексу:
+    # правило было «похожим», и один и тот же замер давал два разных интервала. Доказательство
+    # и программа обязаны считать одинаково, иначе сверять нечего.
+    $rng = [System.Random]::new(20261116)
     $diffs = New-Object System.Collections.Generic.List[double]
     for ($r = 0; $r -lt $resamples; $r++) {
         $b = New-Object 'double[]' $before.Count
@@ -190,9 +192,19 @@ function Get-MedianDifferenceCi([double[]]$before, [double[]]$after, [int]$resam
         $diffs.Add((Get-MedianValue $b) - (Get-MedianValue $a))
     }
     $sorted = @($diffs | Sort-Object)
-    $low = $sorted[[int][Math]::Floor($resamples * 0.025)]
-    $high = $sorted[[Math]::Min($sorted.Count - 1, [int][Math]::Floor($resamples * 0.975))]
-    return @($low, $high)
+    return @((Get-PercentileValue $sorted 0.025), (Get-PercentileValue $sorted 0.975))
+}
+
+# Процентиль с линейной интерполяцией — как Percentile в GainVerdict: позиция fraction * (n - 1),
+# между соседними пересэмплами берётся взвешенное среднее. Взять элемент по Floor(resamples * 0.025)
+# проще, но тогда граница «прыгает» на шаг выборки, и интервал расходится с программным.
+function Get-PercentileValue([double[]]$sorted, [double]$fraction) {
+    if (-not $sorted -or $sorted.Count -eq 0) { return 0 }
+    $position = $fraction * ($sorted.Count - 1)
+    $index = [int][Math]::Floor($position)
+    if ($index -ge $sorted.Count - 1) { return $sorted[$sorted.Count - 1] }
+    $weight = $position - $index
+    return $sorted[$index] * (1 - $weight) + $sorted[$index + 1] * $weight
 }
 
 function Format-TweakValues($values) {
@@ -765,7 +777,7 @@ public static class PingForgeInput
                     # иначе случайный шум начнёт «доказывать» вред программы.
                     Add-Proof "Вывод по пингу: на этой машине задержка выросла (верхняя граница интервала ниже −$thresholdText мс). Это наблюдение одного прогона на общей сети, а не приговор твику — но и не выигрыш: так и пишем."
                 } else {
-                    Add-Proof 'Вывод по пингу: разница в пределах шума — 95 % интервал накрывает ноль, выигрыша на этой машине нет. Программа не обещает его там, где его нет.'
+                    Add-Proof "Вывод по пингу: разница в пределах шума — нижняя граница интервала не выше порога $thresholdText мс, выигрыша на этой машине нет. Программа не обещает его там, где его нет."
                 }
             }
         }

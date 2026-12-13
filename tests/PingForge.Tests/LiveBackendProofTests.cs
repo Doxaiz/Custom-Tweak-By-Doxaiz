@@ -431,9 +431,10 @@ public sealed class LiveBackendProofTests
         Assert.Contains("разница медиан (до − после)", script, StringComparison.Ordinal);
         Assert.Contains("задержка уменьшилась в любом случае", script, StringComparison.Ordinal);
 
-        // Интервал обязан быть воспроизводимым: те же замеры — тот же интервал. Без зерна
-        // опубликованное число нельзя перепроверить.
-        Assert.Contains("$rng = [System.Random]::new(20260101)", script, StringComparison.Ordinal);
+        // Интервал обязан быть воспроизводимым: те же замеры — тот же интервал, и зерно то же,
+        // что в программе. Без зерна опубликованное число нельзя перепроверить, а с разными
+        // зёрнами один и тот же замер даёт два разных интервала.
+        Assert.Contains("$rng = [System.Random]::new(20261116)", script, StringComparison.Ordinal);
         Assert.Contains("бутстрэпом с фиксированным зерном", script, StringComparison.Ordinal);
     }
 
@@ -516,6 +517,28 @@ public sealed class LiveBackendProofTests
         Assert.Contains("Tee-Object -Variable buildOutput", workflow, StringComparison.Ordinal);
         Assert.Contains("Where-Object { $_ -match ': error ' }", workflow, StringComparison.Ordinal);
         Assert.Contains("::error title=сборка::", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Живая_проверка_считает_интервал_по_тому_же_правилу_что_и_программа()
+    {
+        string script = Read("checked-c7-live-checks.ps1");
+        string verdict = Read("checked-GainVerdict.cs");
+
+        // Один и тот же замер обязан давать один и тот же интервал — иначе доказательство
+        // и программа расходятся, а сверять опубликованное число не с чем. Раньше в проверке
+        // стояли зерно 20260101, 400 пересборок и границы по индексу.
+        Assert.Contains("private const int BootstrapSeed = 20261116;", verdict, StringComparison.Ordinal);
+        Assert.Contains("private const int BootstrapResamples = 1000;", verdict, StringComparison.Ordinal);
+
+        Assert.Contains("[int]$resamples = 1000", script, StringComparison.Ordinal);
+        Assert.Contains("[System.Random]::new(20261116)", script, StringComparison.Ordinal);
+        Assert.Contains("Get-PercentileValue $sorted 0.025", script, StringComparison.Ordinal);
+        Assert.Contains("Get-PercentileValue $sorted 0.975", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Math]::Floor($resamples * 0.025)", script, StringComparison.Ordinal);
+
+        // И порог сравнивается в ту же сторону: нижняя граница строго выше половины миллисекунды.
+        Assert.Contains("if ($ci[0] -gt $thresholdMs)", script, StringComparison.Ordinal);
     }
 
     [Fact]

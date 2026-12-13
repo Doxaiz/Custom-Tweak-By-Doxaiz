@@ -119,7 +119,7 @@ const fromSource = [
   ['(-$thresholdMs)', 'порог роста задержки', '0,5'],
   ['-lt 8', 'минимум откликов', '8'],
   ['15', 'сколько откликов собирается', '15'],
-  ['400', 'пересэмплов в бутстрэпе', '400'],
+  ['$resamples = 1000', 'пересэмплов в бутстрэпе', '1000'],
   ['0.975', 'верхняя граница 95 % интервала', '95 %'],
 ];
 const numbersWrong = fromSource
@@ -132,7 +132,7 @@ const thresholdDeclarations = (c7.match(/\$thresholdMs =/g) || []).length;
 check('порог значимости объявлен ровно один раз', thresholdDeclarations === 1,
   `объявлений $thresholdMs: ${thresholdDeclarations}`);
 
-const verdicts = ['нижняя граница больше', 'интервал накрывает ноль', 'верхняя граница ниже'];
+const verdicts = ['нижняя граница больше', 'нижняя граница не выше порога', 'верхняя граница ниже'];
 check('названы все три исхода судейства по пингу',
   verdicts.every((v) => md.includes(v)), verdicts.filter((v) => !md.includes(v)).join(', '));
 

@@ -1537,7 +1537,8 @@ internal static class SelfCheck
             StartupLog.Note(
                 $"ШУМ: холостой опыт — {host}, {samples.Count} проб вперемешку, условий не меняли: медианы " +
                 $"{verdict.MedianBeforeMs:0.#} и {verdict.MedianAfterMs:0.#} мс, 95% ДИ разницы " +
-                $"[{verdict.CiLowMs:+0.#;-0.#;0}; {verdict.CiHighMs:+0.#;-0.#;0}] накрывает ноль → выигрышем не считаем. " +
+                $"[{verdict.CiLowMs:+0.#;-0.#;0}; {verdict.CiHighMs:+0.#;-0.#;0}] — нижняя граница не выше порога " +
+                $"→ выигрышем не считаем. " +
                 $"Порог {GainVerdict.MeaningfulMs:0.#} мс — половина шага целочисленного ICMP-отклика: он не подменяет " +
                 "интервал, а отсекает мелочь даже при узком интервале. Так же считаются и настоящие сессии.");
         }
