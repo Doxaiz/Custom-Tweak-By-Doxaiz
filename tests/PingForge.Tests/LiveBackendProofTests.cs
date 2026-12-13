@@ -395,6 +395,10 @@ public sealed class LiveBackendProofTests
         Assert.Contains("целочисленного ICMP-отклика", workflow, StringComparison.Ordinal);
         Assert.Contains("холостым опытом", workflow, StringComparison.Ordinal);
         Assert.Contains("две серии подряд", workflow, StringComparison.Ordinal);
+        // ICMP наружу часто закрыт, и тогда шаг TCP-замера мельче — страница обязана сказать,
+        // что порог остаётся нижней планкой, иначе доказательство про TCP звучало бы иначе, чем текст.
+        Assert.Contains("TCP-рукопожатием", workflow, StringComparison.Ordinal);
+        Assert.Contains("порог остаётся нижней планкой", workflow, StringComparison.Ordinal);
         Assert.Contains("сверяйте `SHA256SUMS.txt` из этого релиза", workflow, StringComparison.Ordinal);
 
         // Программа и служба — разные процессы, и без прав администратора программа только читает.
