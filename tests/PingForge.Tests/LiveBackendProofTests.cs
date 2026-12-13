@@ -507,6 +507,18 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void Ошибка_сборки_видна_в_аннотации_а_не_только_в_журнале()
+    {
+        string workflow = Read("checked-build.yml");
+
+        // Журнал шага из API не читается (сервер файлов GitHub отвечает EOF), поэтому ошибка
+        // компиляции раньше была невидима: оставалось «Process completed with exit code 1».
+        Assert.Contains("Tee-Object -Variable buildOutput", workflow, StringComparison.Ordinal);
+        Assert.Contains("Where-Object { $_ -match ': error ' }", workflow, StringComparison.Ordinal);
+        Assert.Contains("::error title=сборка::", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");

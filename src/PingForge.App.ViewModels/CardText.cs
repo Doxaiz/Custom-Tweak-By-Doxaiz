@@ -35,10 +35,8 @@ public static class CardText
         // а не «принимает не больше 10 пакетов за миллисекунду для…».
         for (int i = 0; i < MaxChars; i++)
         {
-            char symbol = clean[i];
-            if (symbol is '.' or '!' or '?'
-                && i + 1 < clean.Length
-                && char.IsWhiteSpace(clean[i + 1]))
+            bool sentenceEnd = clean[i] is '.' or '!' or '?';
+            if (sentenceEnd && i + 1 < clean.Length && char.IsWhiteSpace(clean[i + 1]))
             {
                 return (clean[..(i + 1)], clean[(i + 1)..].TrimStart());
             }
