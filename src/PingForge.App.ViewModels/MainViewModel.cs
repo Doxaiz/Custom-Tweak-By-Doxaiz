@@ -259,7 +259,13 @@ public sealed class MainViewModel : ObservableObject
     public double? ImprovementMs
     {
         get => _improvementMs;
-        private set => Set(ref _improvementMs, value);
+        private set
+        {
+            if (Set(ref _improvementMs, value))
+            {
+                OnPropertyChanged(nameof(HeroRttIsWin));
+            }
+        }
     }
 
     /// <summary>
@@ -269,8 +275,22 @@ public sealed class MainViewModel : ObservableObject
     public bool GainConfirmed
     {
         get => _gainConfirmed;
-        private set => Set(ref _gainConfirmed, value);
+        private set
+        {
+            if (Set(ref _gainConfirmed, value))
+            {
+                OnPropertyChanged(nameof(HeroRttIsWin));
+            }
+        }
     }
+
+    /// <summary>
+    /// Красить ли главное число акцентом. Зелёная цифра — это обещание «стало лучше»; поэтому она
+    /// зелёная только тогда, когда выигрыш подтверждён и он больше шума. В пределах шума число
+    /// остаётся обычным текстом: человек видел зелёное и решал, что пинг упал, хотя строка рядом
+    /// честно писала «разница в пределах шума». Раньше цвет был прибит к числу и не зависел от вердикта.
+    /// </summary>
+    public bool HeroRttIsWin => GainConfirmed && ImprovementMs is > GainVerdict.MeaningfulMs;
 
     /// <summary>Подробный вывод службы: сколько окон, какой интервал, что со стабильностью.</summary>
     public string? GainVerdictRu

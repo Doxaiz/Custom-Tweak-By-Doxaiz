@@ -188,10 +188,24 @@
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" x:Name="HeroRttValue" Style="{StaticResource StatValue}"
-                       FontSize="38" LineHeight="42" Foreground="{StaticResource Accent}"
+            <TextBlock Grid.Column="0" x:Name="HeroRttValue"
+                       FontSize="38" LineHeight="42"
                        Text="{Binding CurrentRttMs, StringFormat={}{0:0.#}, TargetNullValue=—}"
-                       ToolTip="Последний замер живого потока игры. Прочерк — замера ещё не было." />
+                       ToolTip="Последний замер живого потока игры. Прочерк — замера ещё не было.">
+              <!-- Цвет — часть вердикта, а не украшение: акцент только при подтверждённом выигрыше
+                   больше шума. В пределах шума и без замера число остаётся обычным текстом; иначе
+                   зелёная цифра спорила бы с соседней строкой «заметного выигрыша нет». -->
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource StatValue}">
+                  <Setter Property="Foreground" Value="{StaticResource Text}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding HeroRttIsWin}" Value="True">
+                      <Setter Property="Foreground" Value="{StaticResource Accent}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
             <TextBlock Grid.Column="1" Style="{StaticResource Caption}" VerticalAlignment="Bottom"
                        Margin="9,0,0,8" Text="мс · задержка сейчас" />
           </Grid>

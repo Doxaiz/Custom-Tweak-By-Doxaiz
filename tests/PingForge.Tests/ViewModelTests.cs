@@ -1,5 +1,6 @@
 using PingForge.App.ViewModels;
 using PingForge.Core.Models;
+using PingForge.Core.Statistics;
 using PingForge.Orchestration.Realtime;
 using PingForge.Service.Protocol;
 using PingForge.Tweaks;
@@ -223,6 +224,46 @@ public class ViewModelTests
         Assert.Contains("разница в пределах шума", main.RttLineRu);
         Assert.DoesNotContain("стало лучше", main.RttLineRu);
         Assert.Contains("в пределах шума", main.GainVerdictRu!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Главное_число_красится_акцентом_только_при_подтверждённом_выигрыше()
+    {
+        // Цвет главного числа — тоже утверждение. Окно могло писать «в пределах шума» и одновременно
+        // рисовать цифру зелёным: человек верил цвету. Теперь акцент выдаётся только выигрышу,
+        // который служба подтвердила и который больше шума.
+        var noise = new FakeEngineChannel
+        {
+            BaselineRttMs = 120,
+            CurrentRttMs = 118.8,
+            ImprovementMs = 1.2,
+            GainConfirmed = false,
+            GainVerdictRu = "Разница в пределах шума: 95% ДИ [-1,4; 3,1] накрывает ноль.",
+        };
+        var noiseMain = new MainViewModel(new EngineClient(noise), new FakeDialogs());
+        await noiseMain.OptimizeCommand.ExecuteAsync();
+
+        Assert.Contains("в пределах шума", noiseMain.RttLineRu);
+        Assert.False(noiseMain.HeroRttIsWin);
+
+        // Ровно на пороге — ещё не выигрыш: «выше шума» значит строго выше.
+        var threshold = new FakeEngineChannel { ImprovementMs = GainVerdict.MeaningfulMs };
+        var thresholdMain = new MainViewModel(new EngineClient(threshold), new FakeDialogs());
+        await thresholdMain.OptimizeCommand.ExecuteAsync();
+        Assert.False(thresholdMain.HeroRttIsWin);
+
+        // Замера не было — и красить нечего: прочерк не бывает зелёным.
+        var empty = new FakeEngineChannel { CurrentRttMs = null, ImprovementMs = null };
+        var emptyMain = new MainViewModel(new EngineClient(empty), new FakeDialogs());
+        await emptyMain.OptimizeCommand.ExecuteAsync();
+        Assert.False(emptyMain.HeroRttIsWin);
+
+        // Подтверждённый выигрыш 42 мс против шума 0,5 мс — вот здесь число и становится акцентным.
+        var win = new FakeEngineChannel { ImprovementMs = 42, GainConfirmed = true };
+        var winMain = new MainViewModel(new EngineClient(win), new FakeDialogs());
+        await winMain.OptimizeCommand.ExecuteAsync();
+        Assert.Contains("стало лучше на 42 мс", winMain.RttLineRu);
+        Assert.True(winMain.HeroRttIsWin);
     }
 
     [Fact]
