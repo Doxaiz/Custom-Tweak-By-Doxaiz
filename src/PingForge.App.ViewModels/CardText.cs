@@ -15,10 +15,12 @@ public static class CardText
     public const int MaxChars = 140;
 
     /// <summary>
-    /// Делит описание на «то, что видно в карточке» и «то, что уходит в Подробнее».
+    /// Делит описание на «то, что видно в карточке», и «то, что уходит в Подробнее».
+    /// Второй элемент назван Remainder, а не Rest: имя Rest уже занято полем ValueTuple и компилятор
+    /// такое имя элемента запрещает (CS8126) — ошибка нашлась на сборке, а не в тестах.
     /// Короткое описание остаётся целиком: прятать нечего — значит, и раскрывать нечего.
     /// </summary>
-    public static (string Short, string Rest) Split(string? whatItDoesRu)
+    public static (string Short, string Remainder) Split(string? whatItDoesRu)
     {
         string clean = (whatItDoesRu ?? string.Empty).Trim();
         if (clean.Length == 0)
