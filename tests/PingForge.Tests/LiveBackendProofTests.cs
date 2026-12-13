@@ -439,6 +439,13 @@ public sealed class LiveBackendProofTests
         // Раньше в страницу выпуска попадало начало раздела, то есть самые старые записи.
         Assert.Contains("$out.GetRange($start, $out.Count - $start)", workflow, StringComparison.Ordinal);
         Assert.Contains("Ниже — последние пункты раздела", workflow, StringComparison.Ordinal);
+
+        // И режем по границе пункта, отступая к его началу: поиск «вперёд» выбрасывал всё до
+        // следующего пункта, и от последних строк оставались два — страница выпуска выглядела
+        // как мелкая правка, даже когда в разделе было пять крупных пунктов.
+        Assert.Contains("while ($start -gt 0 -and -not ($out[$start].StartsWith('- ')", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("for ($i = $start; $i -lt $out.Count; $i++)", workflow, StringComparison.Ordinal);
+        Assert.Contains("$limit = 60", workflow, StringComparison.Ordinal);
     }
 
     private static string Read(string fileName)
