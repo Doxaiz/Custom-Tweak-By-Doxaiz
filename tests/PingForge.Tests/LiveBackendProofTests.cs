@@ -179,6 +179,13 @@ public sealed class LiveBackendProofTests
         Assert.Contains("Get-MedianDifferenceCi", script, StringComparison.Ordinal);
         Assert.Contains("в пределах шума", script, StringComparison.Ordinal);
         Assert.Contains("--tweaks=TCP_NO_DELAY,MMCSS_NETWORK_THROTTLING,TCP_AUTOTUNING_NORMAL", script, StringComparison.Ordinal);
+
+        // Порог половины миллисекунды объясняется, а не просто применяется: он одно число на весь
+        // опыт (раньше 0,5 было вписано трижды) и сравнивается с шумом, который метод показывает
+        // на живых числах. Холостой опыт — две серии подряд без изменений между ними.
+        Assert.Contains("Холостой опыт:", script, StringComparison.Ordinal);
+        Assert.Contains("$thresholdMs = 0.5", script, StringComparison.Ordinal);
+        Assert.Contains("где ничего не меняли", script, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -381,6 +388,13 @@ public sealed class LiveBackendProofTests
         // читается как поломка, а «в пределах шума» — как выигрыш.
         Assert.Contains("Вывод о пинге читается вместе с интервалом", workflow, StringComparison.Ordinal);
         Assert.Contains("разница в пределах шума", workflow, StringComparison.Ordinal);
+
+        // И откуда взялся сам порог: читатель не должен верить числу «на глаз». Порог объяснён
+        // по роли (интервал — шум, порог — мелочь) и проверен холостым опытом в доказательствах.
+        Assert.Contains("Откуда порог половины миллисекунды", workflow, StringComparison.Ordinal);
+        Assert.Contains("целочисленного ICMP-отклика", workflow, StringComparison.Ordinal);
+        Assert.Contains("холостым опытом", workflow, StringComparison.Ordinal);
+        Assert.Contains("две серии подряд", workflow, StringComparison.Ordinal);
         Assert.Contains("сверяйте `SHA256SUMS.txt` из этого релиза", workflow, StringComparison.Ordinal);
 
         // Программа и служба — разные процессы, и без прав администратора программа только читает.

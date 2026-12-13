@@ -101,6 +101,57 @@ public sealed class GainVerdictTests
     }
 
     [Fact]
+    public void Холостой_опыт_не_засчитывает_выигрыш_там_где_ничего_не_меняли()
+    {
+        // Замеры одного и того же пути, снятые подряд: числа разные, условий не меняли. Группы
+        // берутся через одну, поэтому дрейф сети попадает в обе и не превращается в «стало лучше».
+        double[] series =
+        [
+            14.2, 13.8, 14.5, 14.0, 13.9, 14.3, 14.1, 13.7,
+            14.4, 13.6, 14.1, 14.0, 13.8, 14.2, 13.9, 14.3,
+        ];
+
+        GainVerdict verdict = GainVerdict.NullRun(series);
+
+        Assert.Equal(GainOutcome.WithinNoise, verdict.Outcome);
+        Assert.False(verdict.IsConfirmedGain);
+        Assert.Equal(GainVerdict.MinimumSamples, verdict.BeforeSamples);
+        Assert.Equal(GainVerdict.MinimumSamples, verdict.AfterSamples);
+        Assert.Contains("в пределах шума", verdict.SummaryRu, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Холостой_опыт_видит_систематическую_разницу_и_не_молчит()
+    {
+        // Обратная сторона: метод не слепой. Если между группами разница систематическая (здесь
+        // ровно 3 мс), холостой опыт её называет — значит «в пределах шума» выше означает шум,
+        // а не «метод ничего не показывает».
+        var series = new List<double>();
+        for (int i = 0; i < 2 * GainVerdict.MinimumSamples; i++)
+        {
+            series.Add(i % 2 == 0 ? 40 + (i % 3) * 0.1 : 43 + (i % 3) * 0.1);
+        }
+
+        GainVerdict verdict = GainVerdict.NullRun(series);
+
+        Assert.Equal(GainOutcome.Worse, verdict.Outcome);
+        Assert.True(verdict.GainMs < -GainVerdict.MeaningfulMs);
+    }
+
+    [Fact]
+    public void Холостой_опыт_на_короткой_серии_говорит_что_мало()
+    {
+        // Десяти проб хватает только на две группы по пять: это не опыт, а два замера. Честный
+        // ответ — «данных мало», а не «в пределах шума»: иначе тишина читалась бы как проверка.
+        GainVerdict verdict = GainVerdict.NullRun([14.2, 13.8, 14.5, 14.0, 13.9, 14.3, 14.1, 13.7, 14.4, 13.6]);
+
+        Assert.Equal(GainOutcome.NotMeasured, verdict.Outcome);
+        Assert.False(verdict.IsMeasured);
+        Assert.Null(verdict.GainMs);
+        Assert.Contains("Выигрыш не заявлен", verdict.SummaryRu, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Стабильность_сравнивается_тем_же_способом_что_и_скорость()
     {
         GainVerdict steady = GainVerdict.Evaluate(
@@ -186,7 +237,12 @@ public sealed class GainVerdictTests
     {
         string selfCheck = ReadChecked("SelfCheck.cs");
         Assert.Contains("ШУМ:", selfCheck, StringComparison.Ordinal);
-        Assert.Contains("GainVerdict.Evaluate", selfCheck, StringComparison.Ordinal);
+        // Холостой опыт делает движок, а не местная копия раскладки на группы: правило одно
+        // и на самопроверку, и на живую проверку, иначе «одинаковые условия» проверяются по-разному.
+        Assert.Contains("GainVerdict.NullRun", selfCheck, StringComparison.Ordinal);
+        // И вместе с числами названо, откуда порог: половина шага целочисленного ICMP-отклика.
+        Assert.Contains("GainVerdict.MeaningfulMs", selfCheck, StringComparison.Ordinal);
+        Assert.Contains("половина шага целочисленного ICMP-отклика", selfCheck, StringComparison.Ordinal);
 
         string workflow = ReadChecked("build.yml");
         Assert.Contains("ШУМ:", workflow, StringComparison.Ordinal);
