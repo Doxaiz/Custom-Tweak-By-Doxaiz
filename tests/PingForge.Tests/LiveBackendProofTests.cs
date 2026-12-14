@@ -206,6 +206,11 @@ public sealed class LiveBackendProofTests
         // подтверждения первой. Сокет обязан остаться с настройками по умолчанию, иначе проверка
         // сама отключила бы то, что собралась мерить.
         Assert.Contains("Get-PipelinedEchoSamples", script, StringComparison.Ordinal);
+        // Эхо-сервер на сборочной сети оказался закрыт (0 откликов), поэтому есть второй способ того же
+        // замера: два коротких запроса подряд по одному соединению. Второй ответ приходит на круг
+        // позже — это и есть Нейгл, и это видно без всякого эха.
+        Assert.Contains("Get-PipelinedHttpSamples", script, StringComparison.Ordinal);
+        Assert.Contains("два запроса подряд на", script, StringComparison.Ordinal);
         Assert.Contains("две мелкие отправки подряд", script, StringComparison.Ordinal);
         Assert.Contains("TCP_NODELAY программой не выставляется", script, StringComparison.Ordinal);
         Assert.DoesNotContain("NoDelay = $true", script, StringComparison.Ordinal);

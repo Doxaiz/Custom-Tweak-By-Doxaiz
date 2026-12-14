@@ -105,6 +105,48 @@ function Get-PipelinedEchoSamples([string]$address, [int]$port, [int]$count) {
     return $samples
 }
 
+# Если эхо-сервера нет (на сборочной сети порт 4242 закрыт), тот же эффект виден на обычных
+# запросах: два коротких запроса подряд по одному соединению. С Нейглом второй ждёт подтверждения
+# первого и уходит на круг позже, значит и второй ответ приходит на круг позже. Считается время до
+# получения обоих ответов — так замер не зависит от того, как сервер обрабатывает запросы по одному.
+function Get-PipelinedHttpSamples([string]$hostName, [int]$port, [int]$count) {
+    $samples = @()
+    $client = $null
+    try {
+        $client = [System.Net.Sockets.TcpClient]::new()
+        $connect = $client.ConnectAsync($hostName, $port)
+        if (-not ($connect.Wait(3000) -and $client.Connected)) { return $samples }
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 1500
+        $request = [Text.Encoding]::ASCII.GetBytes("GET / HTTP/1.1`r`nHost: $hostName`r`nConnection: keep-alive`r`n`r`n")
+        $buffer = New-Object byte[] 4096
+        for ($i = 0; $i -lt $count; $i++) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            try {
+                $stream.Write($request, 0, $request.Length)
+                $stream.Flush()
+                $stream.Write($request, 0, $request.Length)
+                $stream.Flush()
+                $answer = ''
+                $seen = 0
+                while ($seen -lt 2) {
+                    $read = $stream.Read($buffer, 0, $buffer.Length)
+                    if ($read -le 0) { break }
+                    $answer += [Text.Encoding]::ASCII.GetString($buffer, 0, $read)
+                    $seen = ([regex]::Matches($answer, 'HTTP/1\.')).Count
+                }
+                $watch.Stop()
+                if ($seen -ge 2) { $samples += [double]$watch.Elapsed.TotalMilliseconds }
+            } catch {
+                $watch.Stop()
+                break
+            }
+            Start-Sleep -Milliseconds 100
+        }
+    } catch { } finally { if ($client) { $client.Dispose() } }
+    return $samples
+}
+
 function Run-AsUser([string]$exe, [string[]]$arguments, [string]$user, [string]$password) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $exe
@@ -834,16 +876,35 @@ public static class PingForgeInput
         if ($pingTweakCodes.Count -eq 0) {
             Add-Proof 'Пинг: состав набора «низкий пинг» не прочитан из каталога — опыт с твиками пропущен, чтобы не проверять набор, придуманный проверкой.'
         } else {
-            # Эхо-обмен мелкими пакетами: единственный замер, на котором видно работу Нейгла.
-            # Отдельный сервер, потому что цель опыта — не 1.1.1.1, а эхо, возвращающее каждый байт.
-            $echoHost = 'tcpbin.com'
-            $echoPort = 4242
-            $echoBefore = @(Get-PipelinedEchoSamples $echoHost $echoPort 15)
-            if ($echoBefore.Count -lt 8) {
-                Add-Proof "Эхо-обмен: ${echoHost}:$echoPort дал $($echoBefore.Count) откликов — для сравнения мало, этот замер пропущен. Рукопожатие выше меряется отдельно, и Нейгла в нём нет."
+            # Обмен мелкими пакетами: единственный замер, на котором видно работу Нейгла.
+            # Сначала эхо-сервер — он возвращает каждый байт, и это самый чистый случай. На сборочной
+            # сети порт 4242 закрыт (опыт это показал: 0 откликов), поэтому есть второй способ —
+            # два коротких запроса подряд по одному соединению: с Нейглом второй ждёт подтверждения
+            # первого, и второй ответ приходит на круг позже. Рукопожатие выше этого не показывает.
+            $exchangeKind = ''
+            $exchangeTarget = ''
+            $exchangeHost = ''
+            $exchangeBefore = @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 15)
+            if ($exchangeBefore.Count -ge 8) {
+                $exchangeKind = 'echo'
+                $exchangeTarget = 'эхо-сервер tcpbin.com:4242'
             } else {
-                $echoBeforeMedian = Get-MedianValue $echoBefore
-                Add-Proof "Эхо-обмен до твиков: медиана $([Math]::Round($echoBeforeMedian, 2)) мс по $($echoBefore.Count) обменам «две мелкие отправки подряд, затем ответ на каждую» на ${echoHost}:$echoPort. Здесь Нейгл и участвует: с ним вторая отправка ждёт подтверждения первой, и это лишний круг до сервера."
+                foreach ($httpHost in @('example.com', 'github.com')) {
+                    $httpTry = @(Get-PipelinedHttpSamples $httpHost 80 15)
+                    if ($httpTry.Count -ge 8) {
+                        $exchangeKind = 'http'
+                        $exchangeHost = $httpHost
+                        $exchangeTarget = "два запроса подряд на ${httpHost}:80"
+                        $exchangeBefore = $httpTry
+                        break
+                    }
+                }
+            }
+            if ($exchangeBefore.Count -lt 8) {
+                Add-Proof "Обмен мелкими пакетами: ни эхо-сервер, ни два запроса подряд не дали откликов ($($exchangeBefore.Count)) — этот замер пропущен. Рукопожатие выше меряется отдельно, и Нейгла в нём нет."
+            } else {
+                $exchangeBeforeMedian = Get-MedianValue $exchangeBefore
+                Add-Proof "Обмен мелкими пакетами до твиков ($exchangeTarget): медиана $([Math]::Round($exchangeBeforeMedian, 2)) мс по $($exchangeBefore.Count) обменам «две мелкие отправки подряд, затем ответ на каждую». Здесь Нейгл и участвует: с ним вторая отправка ждёт подтверждения первой, и это лишний круг до сервера."
             }
             $applyResult = Run-SmokeCapture @('--apply-hold', "--tweaks=$($pingTweakCodes -join ',')") "Admin --apply-hold (низкий пинг: $($pingTweakCodes.Count) твиков из каталога)"
             $applyText = [string]$applyResult.Output
@@ -862,19 +923,23 @@ public static class PingForgeInput
                     Add-Proof "Пинг: применены и подтверждены системой все $($pingTweakCodes.Count) твика набора, которые заявляют снижение задержки."
                 }
             }
-            if ($echoBefore.Count -ge 8) {
-                $echoAfter = @(Get-PipelinedEchoSamples $echoHost $echoPort 15)
-                if ($echoAfter.Count -lt 8) {
-                    Add-Proof "Эхо-обмен: после твиков пришло $($echoAfter.Count) откликов — сравнение невозможно, этот замер не засчитан."
+            if ($exchangeBefore.Count -ge 8) {
+                $exchangeAfter = if ($exchangeKind -eq 'echo') {
+                    @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 15)
                 } else {
-                    $echoAfterMedian = Get-MedianValue $echoAfter
-                    $echoCi = Get-MedianDifferenceCi $echoBefore $echoAfter
-                    $echoLow = [Math]::Round($echoCi[0], 2)
-                    $echoHigh = [Math]::Round($echoCi[1], 2)
-                    Add-Proof "Эхо-обмен после твиков: медиана $([Math]::Round($echoAfterMedian, 2)) мс по $($echoAfter.Count) обменам; разница медиан (до − после) = $([Math]::Round($echoBeforeMedian - $echoAfterMedian, 2)) мс, 95 % ДИ: от $echoLow до $echoHigh мс. Правило то же, что у пинга: тот же бутстрэп, то же зерно, тот же порог $thresholdText мс."
-                    if ($echoCi[0] -gt $thresholdMs) {
+                    @(Get-PipelinedHttpSamples $exchangeHost 80 15)
+                }
+                if ($exchangeAfter.Count -lt 8) {
+                    Add-Proof "Обмен мелкими пакетами: после твиков пришло $($exchangeAfter.Count) откликов — сравнение невозможно, этот замер не засчитан."
+                } else {
+                    $exchangeAfterMedian = Get-MedianValue $exchangeAfter
+                    $exchangeCi = Get-MedianDifferenceCi $exchangeBefore $exchangeAfter
+                    $exchangeLow = [Math]::Round($exchangeCi[0], 2)
+                    $exchangeHigh = [Math]::Round($exchangeCi[1], 2)
+                    Add-Proof "Обмен мелкими пакетами после твиков ($exchangeTarget): медиана $([Math]::Round($exchangeAfterMedian, 2)) мс по $($exchangeAfter.Count) обменам; разница медиан (до − после) = $([Math]::Round($exchangeBeforeMedian - $exchangeAfterMedian, 2)) мс, 95 % ДИ: от $exchangeLow до $exchangeHigh мс. Правило то же, что у пинга: тот же бутстрэп, то же зерно, тот же порог $thresholdText мс."
+                    if ($exchangeCi[0] -gt $thresholdMs) {
                         Add-Proof "Вывод по мелким отправкам: выигрыш значим — нижняя граница интервала выше порога $thresholdText мс. Условие, при котором это верно: две мелкие отправки подряд по одному TCP-соединению, вторая больше не ждёт подтверждения первой."
-                    } elseif ($echoCi[1] -lt (-$thresholdMs)) {
+                    } elseif ($exchangeCi[1] -lt (-$thresholdMs)) {
                         Add-Proof "Вывод по мелким отправкам: на этой машине стало медленнее (верхняя граница интервала ниже −$thresholdText мс). Это наблюдение одного прогона на общей сети, а не приговор твику."
                     } else {
                         Add-Proof "Вывод по мелким отправкам: разница в пределах шума — нижняя граница интервала не выше порога $thresholdText мс. Условие, при котором выигрыш был бы виден: две мелкие отправки подряд, вторая ждёт подтверждения первой; здесь она этого не показала."
