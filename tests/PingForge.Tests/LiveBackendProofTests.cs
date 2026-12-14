@@ -551,7 +551,7 @@ public sealed class LiveBackendProofTests
         // величина — высота самого высокого текстового блока на экране «Твики»: именно из-за неё
         // одна карточка была вдвое выше соседних.
         Assert.Contains("Вёрстка «Твиков»", workflow, StringComparison.Ordinal);
-        Assert.Contains("$t.Current.BoundingRectangle.Height", workflow, StringComparison.Ordinal);
+        Assert.Contains("$t.Current.BoundingRectangle", workflow, StringComparison.Ordinal);
         Assert.Contains("самый высокий", workflow, StringComparison.Ordinal);
         Assert.Contains("::notice title=вёрстка::", workflow, StringComparison.Ordinal);
 
@@ -564,6 +564,12 @@ public sealed class LiveBackendProofTests
         // числом слов, а не молчанием — иначе нельзя отличить «вёрстка в порядке» от «замер не дошёл».
         Assert.Contains("числа собрать не из чего", workflow, StringComparison.Ordinal);
         Assert.Contains("элементы с подписью", workflow, StringComparison.Ordinal);
+
+        // Невидимые элементы UI Automation отдают прямоугольник с высотой −∞, и приведение к целому
+        // падает: в прогоне 49216599438 ровно это и погасило весь замер. Такие прямоугольники
+        // должны пропускаться — по обоим признакам, пустому прямоугольнику и бесконечности.
+        Assert.Contains("$rect.IsEmpty", workflow, StringComparison.Ordinal);
+        Assert.Contains("[double]::IsInfinity($h)", workflow, StringComparison.Ordinal);
         Assert.Contains("Числа вёрстки, которые назвало само окно", workflow, StringComparison.Ordinal);
 
         // Неудача замера — предупреждение, а не красный прогон: числа это доказательство,
