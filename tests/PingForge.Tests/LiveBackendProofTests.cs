@@ -178,16 +178,17 @@ public sealed class LiveBackendProofTests
         Assert.Contains("Get-TcpRttSamples", script, StringComparison.Ordinal);
         Assert.Contains("Get-MedianDifferenceCi", script, StringComparison.Ordinal);
         Assert.Contains("в пределах шума", script, StringComparison.Ordinal);
-        // Состав опыта: раньше здесь стоял список из трёх кодов, вписанный руками, и TcpAckFrequency —
-        // вторая половина отключения задержанных подтверждений — в опыт не попадал. Программа её
-        // применяет, значит проверка обязана её проверять.
-        Assert.Contains("$pingTweakCodes = @('TCP_ACK_FREQUENCY', 'TCP_NO_DELAY'", script, StringComparison.Ordinal);
-        Assert.Contains("--tweaks=$($pingTweakCodes -join ',')", script, StringComparison.Ordinal);
-
-        // И состав сверяется с каталогом: код, которого нет в наборе «низкий пинг», — выдумка
-        // проверки, и о ней говорится вслух, а не молча.
+        // Состав опыта берётся из каталога. Раньше здесь стоял список из трёх кодов, вписанный руками:
+        // TcpAckFrequency — вторая половина отключения задержанных подтверждений — в него не входил,
+        // зато входили два твика, которые снижения задержки не заявляют. Проверка мерила не тот набор,
+        // который даёт кнопка, и не тот эффект, который программа обещает.
         Assert.Contains("LowLatencyGaming", script, StringComparison.Ordinal);
-        Assert.Contains("которых нет в наборе «низкий пинг»", script, StringComparison.Ordinal);
+        Assert.Contains("[int]$_.ping -lt 0", script, StringComparison.Ordinal);
+        // И только то, что пишется реестром или netsh: свойства драйвера NIC и MTU на сборочной машине
+        // отвечают «не поддерживается» и валили бы весь опыт вместо того, чтобы мерить задержку.
+        Assert.Contains("$_.mechanism -eq 'NetshCommand'", script, StringComparison.Ordinal);
+        Assert.Contains("которые сами заявляют снижение задержки", script, StringComparison.Ordinal);
+        Assert.Contains("--tweaks=$($pingTweakCodes -join ',')", script, StringComparison.Ordinal);
 
         // Где именно задержка: до шлюза — своя сторона, остальное — путь. Без этого «пинг не
         // снизился» читается как «программа не сработала», хотя время уходит дальше роутера.

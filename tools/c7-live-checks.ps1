@@ -767,14 +767,16 @@ public static class PingForgeInput
             Add-Proof "Холостой опыт: две серии подряд ($($pingBefore.Count) и $($pingQuiet.Count) откликов, $probeName) без изменений между ними — медианы $([Math]::Round($beforeMedian, 2)) и $([Math]::Round($quietMedian, 2)) мс, разница медиан (до − после) = $([Math]::Round($beforeMedian - $quietMedian, 2)) мс, 95 % ДИ: от $quietLow до $quietHigh мс; $quietVerdict. $thresholdWhy"
         }
 
-        # Состав опыта — твики набора «низкий пинг», которые снимают добавку к задержке на стороне
-        # Windows: отключение задержанных подтверждений (TcpAckFrequency) и алгоритма Нейгла,
-        # ограничение MMCSS и автонастройка окна. Раньше здесь не было TcpAckFrequency — вторая
-        # половина отключения задержанных подтверждений: программой она применяется, а опыт её не
-        # проверял, то есть мерился не тот набор, который человек получает кнопкой.
-        # Состав сверяется с каталогом: код, которого нет в наборе, — это выдумка проверки, и о ней
-        # говорится вслух, а не молча.
-        $pingTweakCodes = @('TCP_ACK_FREQUENCY', 'TCP_NO_DELAY', 'MMCSS_NETWORK_THROTTLING', 'TCP_AUTOTUNING_NORMAL')
+        # Состав опыта берётся из каталога, а не вписывается руками. Раньше здесь стояли три кода,
+        # выбранные проверкой: TcpAckFrequency (вторая половина отключения задержанных подтверждений)
+        # в них не было вовсе, зато были MMCSS_NETWORK_THROTTLING и TCP_AUTOTUNING_NORMAL, которые
+        # снижения задержки не заявляют. То есть опубликованное доказательство мерило не тот набор,
+        # который человек получает кнопкой, и не тот эффект, который программа обещает.
+        # Теперь берутся твики набора «низкий пинг», которые сами заявляют снижение задержки
+        # (направление влияния на пинг — −1) и пишутся реестром или netsh. Свойства драйвера NIC и
+        # MTU подынтерфейса зависят от машины и драйвера — их проверяют отдельные опыты, а в замер
+        # задержки они попадали бы «не поддерживается» и валили весь опыт.
+        $pingTweakCodes = @()
         $catalogPath = Join-Path (Get-Location) 'docs/catalog.json'
         if (Test-Path $catalogPath) {
             try {
@@ -782,16 +784,21 @@ public static class PingForgeInput
                 $lowPingPreset = @($catalogJson.presets | Where-Object { $_.preset -eq 'LowLatencyGaming' }) | Select-Object -First 1
                 if ($lowPingPreset) {
                     $presetCodes = @($lowPingPreset.tweakCodes)
-                    $missingCodes = @($pingTweakCodes | Where-Object { $presetCodes -notcontains $_ })
-                    if ($missingCodes.Count -gt 0) {
-                        Note-Failure "опыт с пингом применяет твики, которых нет в наборе «низкий пинг»: $($missingCodes -join ', ')"
-                    } else {
-                        Add-Proof "Пинг: опыт применяет $($pingTweakCodes.Count) твика ($($pingTweakCodes -join ', ')), и все они входят в набор «низкий пинг» из каталога (в нём $($presetCodes.Count) твиков) — меряется то же, что даёт кнопка."
-                    }
+                    $pingTweakCodes = @($catalogJson.tweaks |
+                        Where-Object {
+                            ($presetCodes -contains $_.code) -and
+                            ($null -ne $_.ping) -and ([int]$_.ping -lt 0) -and
+                            (($_.mechanism -eq 'Registry') -or ($_.mechanism -eq 'NetshCommand'))
+                        } |
+                        ForEach-Object { [string]$_.code })
+                    $idleCount = $presetCodes.Count - $pingTweakCodes.Count
+                    Add-Proof "Пинг: опыт применяет $($pingTweakCodes.Count) твика набора «низкий пинг», которые сами заявляют снижение задержки и пишутся реестром или netsh ($($pingTweakCodes -join ', ')); остальные $idleCount твиков набора либо задержку не обещают, либо зависят от драйвера — их в замер не берём."
                 }
             } catch { Write-Host "catalog note: $($_.Exception.Message)" }
         }
-        if ((Run-Smoke @('--apply-hold', "--tweaks=$($pingTweakCodes -join ',')") 'Admin --apply-hold (низкий пинг)') -ne 0) {
+        if ($pingTweakCodes.Count -eq 0) {
+            Add-Proof 'Пинг: состав набора «низкий пинг» не прочитан из каталога — опыт с твиками пропущен, чтобы не проверять набор, придуманный проверкой.'
+        } elseif ((Run-Smoke @('--apply-hold', "--tweaks=$($pingTweakCodes -join ',')") "Admin --apply-hold (низкий пинг: $($pingTweakCodes.Count) твиков из каталога)") -ne 0) {
             Note-Failure 'admin --apply-hold (низкий пинг)'
         } else {
             $pingAfter = if ($probeName -eq 'ICMP') { @(Get-RttSamples $pingTarget 15) } else { @(Get-TcpRttSamples $pingTarget 443 15) }
