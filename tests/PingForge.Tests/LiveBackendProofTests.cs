@@ -178,7 +178,21 @@ public sealed class LiveBackendProofTests
         Assert.Contains("Get-TcpRttSamples", script, StringComparison.Ordinal);
         Assert.Contains("Get-MedianDifferenceCi", script, StringComparison.Ordinal);
         Assert.Contains("в пределах шума", script, StringComparison.Ordinal);
-        Assert.Contains("--tweaks=TCP_NO_DELAY,MMCSS_NETWORK_THROTTLING,TCP_AUTOTUNING_NORMAL", script, StringComparison.Ordinal);
+        // Состав опыта: раньше здесь стоял список из трёх кодов, вписанный руками, и TcpAckFrequency —
+        // вторая половина отключения задержанных подтверждений — в опыт не попадал. Программа её
+        // применяет, значит проверка обязана её проверять.
+        Assert.Contains("$pingTweakCodes = @('TCP_ACK_FREQUENCY', 'TCP_NO_DELAY'", script, StringComparison.Ordinal);
+        Assert.Contains("--tweaks=$($pingTweakCodes -join ',')", script, StringComparison.Ordinal);
+
+        // И состав сверяется с каталогом: код, которого нет в наборе «низкий пинг», — выдумка
+        // проверки, и о ней говорится вслух, а не молча.
+        Assert.Contains("LowLatencyGaming", script, StringComparison.Ordinal);
+        Assert.Contains("которых нет в наборе «низкий пинг»", script, StringComparison.Ordinal);
+
+        // Где именно задержка: до шлюза — своя сторона, остальное — путь. Без этого «пинг не
+        // снизился» читается как «программа не сработала», хотя время уходит дальше роутера.
+        Assert.Contains("Первый шаг: до шлюза", script, StringComparison.Ordinal);
+        Assert.Contains("на вашу сторону (до шлюза", script, StringComparison.Ordinal);
 
         // Порог половины миллисекунды объясняется, а не просто применяется: он одно число на весь
         // опыт (раньше 0,5 было вписано трижды) и сравнивается с шумом, который метод показывает
