@@ -596,8 +596,14 @@ jobs:
                       if ($sorted.Count % 2 -eq 0) {
                         $median = [int][Math]::Round(($sorted[$middle - 1] + $sorted[$middle]) / 2)
                       }
+                      # Сравнивать самый высокий блок с медианой мало: большинство блоков на экране —
+                      # подписи в одну строку, и на их фоне любая карточка кажется аномалией. Поэтому
+                      # рядом стоит счёт блоков выше двух медианных строк, и порог назван числом:
+                      # «выше двух строк» без порога — то же самое, что вывод без условия.
+                      $twoLines = 2 * $median
+                      $tallCount = @($heights | Where-Object { $_ -gt $twoLines }).Count
                       if ($tallestName.Length -gt 40) { $tallestName = $tallestName.Substring(0, 37) + '...' }
-                      $layout = "Вёрстка «Твиков» (UI Automation, $source): текстовых блоков $($heights.Count), самый высокий $tallest px, медиана $median px, выше всех — «$tallestName»"
+                      $layout = "Вёрстка «Твиков» (UI Automation, $source): текстовых блоков $($heights.Count), самый высокий $tallest px, медиана $median px, выше двух строк (выше $twoLines px) — $tallCount, выше всех — «$tallestName»"
                     }
                     else {
                       $layout = 'Вёрстка «Твиков» (UI Automation): ни текстовых блоков, ни подписанных элементов с высотой не нашлось — снимок раздела есть, а числа собрать не из чего'
