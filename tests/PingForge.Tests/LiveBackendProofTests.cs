@@ -178,7 +178,29 @@ public sealed class LiveBackendProofTests
         Assert.Contains("Get-TcpRttSamples", script, StringComparison.Ordinal);
         Assert.Contains("Get-MedianDifferenceCi", script, StringComparison.Ordinal);
         Assert.Contains("в пределах шума", script, StringComparison.Ordinal);
-        Assert.Contains("--tweaks=TCP_NO_DELAY,MMCSS_NETWORK_THROTTLING,TCP_AUTOTUNING_NORMAL", script, StringComparison.Ordinal);
+        // Состав опыта берётся из каталога. Раньше здесь стоял список из трёх кодов, вписанный руками:
+        // TcpAckFrequency — вторая половина отключения задержанных подтверждений — в него не входил,
+        // зато входили два твика, которые снижения задержки не заявляют. Проверка мерила не тот набор,
+        // который даёт кнопка, и не тот эффект, который программа обещает.
+        Assert.Contains("LowLatencyGaming", script, StringComparison.Ordinal);
+        Assert.Contains("[int]$_.ping -lt 0", script, StringComparison.Ordinal);
+        // И только то, что пишется реестром или netsh: свойства драйвера NIC и MTU на сборочной машине
+        // отвечают «не поддерживается» и валили бы весь опыт вместо того, чтобы мерить задержку.
+        Assert.Contains("$_.mechanism -eq 'NetshCommand'", script, StringComparison.Ordinal);
+
+        // «Не поддерживается этой версией Windows» — факт о машине, а не провал проверки: так ответила
+        // сама Windows (rsc на сборочном образе). Но и молчать нельзя — иначе «применено» означало бы
+        // и то, и другое. Необъяснённое «не применено» по-прежнему валит прогон.
+        Assert.Contains("SkippedUnsupported", script, StringComparison.Ordinal);
+        Assert.Contains("Пинг: на этой машине не поддерживается", script, StringComparison.Ordinal);
+        Assert.Contains("не применено без объяснения", script, StringComparison.Ordinal);
+        Assert.Contains("которые сами заявляют снижение задержки", script, StringComparison.Ordinal);
+        Assert.Contains("--tweaks=$($pingTweakCodes -join ',')", script, StringComparison.Ordinal);
+
+        // Где именно задержка: до шлюза — своя сторона, остальное — путь. Без этого «пинг не
+        // снизился» читается как «программа не сработала», хотя время уходит дальше роутера.
+        Assert.Contains("Первый шаг: до шлюза", script, StringComparison.Ordinal);
+        Assert.Contains("на вашу сторону (до шлюза", script, StringComparison.Ordinal);
 
         // Порог половины миллисекунды объясняется, а не просто применяется: он одно число на весь
         // опыт (раньше 0,5 было вписано трижды) и сравнивается с шумом, который метод показывает

@@ -709,6 +709,28 @@ public static class PingForgeInput
     if ($pingBefore.Count -lt 8) {
         Add-Proof "Пинг: до опыта получено $($pingBefore.Count) откликов ($probeName) на $pingTarget — для честного сравнения мало, опыт пропущен."
     } else {
+        # Где именно задержка: до шлюза — это часть, которая остаётся на вашей стороне (кабель,
+        # Wi-Fi, роутер). Всё сверх неё задаёт провайдер и маршрут, и настройки Windows её не
+        # сокращают. Без этого числа «пинг не снизился» читается как «программа не сработала»,
+        # хотя чаще означает «время уходит дальше вашего роутера».
+        $gateway = ''
+        try {
+            $defaultRoute = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop |
+                Sort-Object RouteMetric | Select-Object -First 1)
+            if ($defaultRoute.Count -gt 0) { $gateway = [string]$defaultRoute[0].NextHop }
+        } catch { $gateway = '' }
+        $firstHopMs = $null
+        if ($gateway) {
+            $hopSamples = @(Get-RttSamples $gateway 15)
+            if ($hopSamples.Count -ge 8) {
+                $firstHopMs = Get-MedianValue $hopSamples
+                Add-Proof "Первый шаг: до шлюза $gateway медиана $([Math]::Round($firstHopMs, 2)) мс по $($hopSamples.Count) откликам ICMP — это часть пути на вашей стороне; всё сверх неё задаёт провайдер и маршрут, и настройки Windows её не сокращают."
+            } else {
+                Add-Proof "Первый шаг: шлюз $gateway не ответил на ICMP ($($hopSamples.Count) откликов) — разделить задержку на «свою» и «путь» нечем, и выдумывать её мы не будем."
+            }
+        } else {
+            Add-Proof 'Первый шаг: шлюз по умолчанию не найден — разделить задержку на «свою» и «путь» нечем.'
+        }
         $beforeMedian = Get-MedianValue $pingBefore
         Add-Proof "Пинг до твиков: медиана $([Math]::Round($beforeMedian, 2)) мс по $($pingBefore.Count) откликам ($probeName) на $pingTarget."
 
@@ -745,9 +767,55 @@ public static class PingForgeInput
             Add-Proof "Холостой опыт: две серии подряд ($($pingBefore.Count) и $($pingQuiet.Count) откликов, $probeName) без изменений между ними — медианы $([Math]::Round($beforeMedian, 2)) и $([Math]::Round($quietMedian, 2)) мс, разница медиан (до − после) = $([Math]::Round($beforeMedian - $quietMedian, 2)) мс, 95 % ДИ: от $quietLow до $quietHigh мс; $quietVerdict. $thresholdWhy"
         }
 
-        if ((Run-Smoke @('--apply-hold', '--tweaks=TCP_NO_DELAY,MMCSS_NETWORK_THROTTLING,TCP_AUTOTUNING_NORMAL') 'Admin --apply-hold (низкий пинг)') -ne 0) {
-            Note-Failure 'admin --apply-hold (низкий пинг)'
+        # Состав опыта берётся из каталога, а не вписывается руками. Раньше здесь стояли три кода,
+        # выбранные проверкой: TcpAckFrequency (вторая половина отключения задержанных подтверждений)
+        # в них не было вовсе, зато были MMCSS_NETWORK_THROTTLING и TCP_AUTOTUNING_NORMAL, которые
+        # снижения задержки не заявляют. То есть опубликованное доказательство мерило не тот набор,
+        # который человек получает кнопкой, и не тот эффект, который программа обещает.
+        # Теперь берутся твики набора «низкий пинг», которые сами заявляют снижение задержки
+        # (направление влияния на пинг — −1) и пишутся реестром или netsh. Свойства драйвера NIC и
+        # MTU подынтерфейса зависят от машины и драйвера — их проверяют отдельные опыты, а в замер
+        # задержки они попадали бы «не поддерживается» и валили весь опыт.
+        $pingTweakCodes = @()
+        $catalogPath = Join-Path (Get-Location) 'docs/catalog.json'
+        if (Test-Path $catalogPath) {
+            try {
+                $catalogJson = Get-Content $catalogPath -Raw -Encoding utf8 | ConvertFrom-Json
+                $lowPingPreset = @($catalogJson.presets | Where-Object { $_.preset -eq 'LowLatencyGaming' }) | Select-Object -First 1
+                if ($lowPingPreset) {
+                    $presetCodes = @($lowPingPreset.tweakCodes)
+                    $pingTweakCodes = @($catalogJson.tweaks |
+                        Where-Object {
+                            ($presetCodes -contains $_.code) -and
+                            ($null -ne $_.ping) -and ([int]$_.ping -lt 0) -and
+                            (($_.mechanism -eq 'Registry') -or ($_.mechanism -eq 'NetshCommand'))
+                        } |
+                        ForEach-Object { [string]$_.code })
+                    $idleCount = $presetCodes.Count - $pingTweakCodes.Count
+                    Add-Proof "Пинг: опыт применяет $($pingTweakCodes.Count) твика набора «низкий пинг», которые сами заявляют снижение задержки и пишутся реестром или netsh ($($pingTweakCodes -join ', ')); остальные $idleCount твиков набора либо задержку не обещают, либо зависят от драйвера — их в замер не берём."
+                }
+            } catch { Write-Host "catalog note: $($_.Exception.Message)" }
+        }
+        if ($pingTweakCodes.Count -eq 0) {
+            Add-Proof 'Пинг: состав набора «низкий пинг» не прочитан из каталога — опыт с твиками пропущен, чтобы не проверять набор, придуманный проверкой.'
         } else {
+            $applyResult = Run-SmokeCapture @('--apply-hold', "--tweaks=$($pingTweakCodes -join ',')") "Admin --apply-hold (низкий пинг: $($pingTweakCodes.Count) твиков из каталога)"
+            $applyText = [string]$applyResult.Output
+            # «Не поддерживается этой версией Windows» — не провал проверки, а факт о машине: так
+            # ответила сама система. Но и молчать нельзя — иначе «применено» означало бы и то, и другое.
+            $skippedCodes = @([regex]::Matches($applyText, '(?m)^твик\s+(\S+):.*SkippedUnsupported') | ForEach-Object { $_.Groups[1].Value })
+            $hardCodes = @([regex]::Matches($applyText, '(?m)^ПРОВАЛ: твик\s+(\S+)') | ForEach-Object { $_.Groups[1].Value } |
+                Where-Object { $skippedCodes -notcontains $_ })
+            $unexplained = ($applyResult.Code -ne 0) -and ($hardCodes.Count -eq 0) -and ($skippedCodes.Count -eq 0)
+            if ($unexplained -or $hardCodes.Count -gt 0) {
+                Note-Failure "admin --apply-hold (низкий пинг) exit=$($applyResult.Code): не применено без объяснения — $($hardCodes -join ', ')"
+            } else {
+                if ($skippedCodes.Count -gt 0) {
+                    Add-Proof "Пинг: на этой машине не поддерживается — $($skippedCodes -join ', ') (так ответила сама Windows); остальные твики набора применены и подтверждены, замер продолжается."
+                } else {
+                    Add-Proof "Пинг: применены и подтверждены системой все $($pingTweakCodes.Count) твика набора, которые заявляют снижение задержки."
+                }
+            }
             $pingAfter = if ($probeName -eq 'ICMP') { @(Get-RttSamples $pingTarget 15) } else { @(Get-TcpRttSamples $pingTarget 443 15) }
             if ($pingAfter.Count -lt 8) {
                 Add-Proof "Пинг: после твиков получено $($pingAfter.Count) откликов — сравнение невозможно, опыт не засчитан."
@@ -777,7 +845,10 @@ public static class PingForgeInput
                     # иначе случайный шум начнёт «доказывать» вред программы.
                     Add-Proof "Вывод по пингу: на этой машине задержка выросла (верхняя граница интервала ниже −$thresholdText мс). Это наблюдение одного прогона на общей сети, а не приговор твику — но и не выигрыш: так и пишем."
                 } else {
-                    Add-Proof "Вывод по пингу: разница в пределах шума — нижняя граница интервала не выше порога $thresholdText мс, выигрыша на этой машине нет. Программа не обещает его там, где его нет."
+                    $splitText = if ($null -ne $firstHopMs) {
+                        " Из $([Math]::Round($afterMedian, 2)) мс до $pingTarget на вашу сторону (до шлюза $gateway) приходится $([Math]::Round($firstHopMs, 2)) мс; остальное — путь до цели, и его не сократить настройками Windows."
+                    } else { '' }
+                    Add-Proof "Вывод по пингу: разница в пределах шума — нижняя граница интервала не выше порога $thresholdText мс, выигрыша на этой машине нет. Программа не обещает его там, где его нет.$splitText"
                 }
             }
         }
