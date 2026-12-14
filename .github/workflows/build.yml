@@ -536,11 +536,17 @@ jobs:
                 # Вёрстку видно только на картинке, а картинку из песочницы не открыть. Поэтому
                 # окно само называет размеры: самый высокий текстовый блок на экране «Твики» —
                 # это ровно то, из-за чего одна карточка была вдвое выше соседних (у ограничения
-                # MMCSS описание занимало пять строк). Строка уходит и в аннотацию шага, и в файл,
-                # который читает шаг заметок релиза: аннотаций у прогона мало, и в первом же прогоне
-                # с замером эта строка в них не нашлась — а файл доходит до страницы выпуска всегда.
-                # Строка пишется в файл при любом исходе, чтобы молчания не было: «числа собрать
-                # не из чего» — тоже ответ, и по нему видно, что замер дошёл до окна.
+                # MMCSS описание занимало пять строк).
+                #
+                # Строка уходит в аннотацию и в файл, который читает шаг заметок релиза: аннотаций
+                # у прогона ограниченное число (10 на шаг, 50 на прогон), и в первом же прогоне
+                # с замером эта строка в них не нашлась. Файл доходит до страницы выпуска всегда,
+                # и пишется он при любом исходе: «числа собрать не из чего» — тоже ответ, а
+                # молчание нельзя отличить от «вёрстка в порядке».
+                #
+                # Невидимые элементы UI Automation отдаёт как Rect.Empty: у него ширина и высота
+                # равны −∞, и приведение к целому падает. В прогоне 49216599438 один такой элемент
+                # погасил весь замер, поэтому такие прямоугольники пропускаются, а не считаются.
                 if ($section[1] -eq 'app-tweaks.png') {
                   $layoutPath = Join-Path (Get-Location) 'test-results/layout-proof.md'
                   New-Item -ItemType Directory -Force -Path (Split-Path $layoutPath) | Out-Null
@@ -549,35 +555,39 @@ jobs:
                     $textCond = New-Object System.Windows.Automation.PropertyCondition(
                       [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
                       [System.Windows.Automation.ControlType]::Text)
-                    $texts = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCond)
+                    $texts = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCond))
+                    $source = 'текстовые блоки'
                     $heights = New-Object System.Collections.Generic.List[int]
                     $tallest = 0
                     $tallestName = ''
                     foreach ($t in $texts) {
-                      $h = [int][Math]::Round($t.Current.BoundingRectangle.Height)
-                      if ($h -le 0) { continue }
-                      $heights.Add($h)
-                      if ($h -gt $tallest) { $tallest = $h; $tallestName = [string]$t.Current.Name }
+                      $rect = $t.Current.BoundingRectangle
+                      if ($rect.IsEmpty) { continue }
+                      $h = $rect.Height
+                      if ([double]::IsNaN($h) -or [double]::IsInfinity($h)) { continue }
+                      $hi = [int][Math]::Round($h)
+                      if ($hi -le 0) { continue }
+                      $heights.Add($hi)
+                      if ($hi -gt $tallest) { $tallest = $hi; $tallestName = [string]$t.Current.Name }
                     }
-                    $source = 'текстовые блоки'
                     if ($heights.Count -eq 0) {
-                      # Вид элементов зависит от разметки окна: если текстовых блоков не нашлось,
-                      # числа берутся со всех подписанных элементов. Иначе о вёрстке нечего сказать,
-                      # хотя окно на экране есть.
-                      $heights.Clear()
-                      $tallest = 0
-                      $tallestName = ''
-                      $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                        [System.Windows.Automation.Condition]::TrueCondition)
+                      # Вид элементов зависит от разметки окна: если текстовых блоков с высотой
+                      # не нашлось, числа берутся со всех подписанных элементов.
+                      $source = 'элементы с подписью'
+                      $all = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                        [System.Windows.Automation.Condition]::TrueCondition))
                       foreach ($t in $all) {
                         $name = [string]$t.Current.Name
                         if ([string]::IsNullOrWhiteSpace($name)) { continue }
-                        $h = [int][Math]::Round($t.Current.BoundingRectangle.Height)
-                        if ($h -le 0) { continue }
-                        $heights.Add($h)
-                        if ($h -gt $tallest) { $tallest = $h; $tallestName = $name }
+                        $rect = $t.Current.BoundingRectangle
+                        if ($rect.IsEmpty) { continue }
+                        $h = $rect.Height
+                        if ([double]::IsNaN($h) -or [double]::IsInfinity($h)) { continue }
+                        $hi = [int][Math]::Round($h)
+                        if ($hi -le 0) { continue }
+                        $heights.Add($hi)
+                        if ($hi -gt $tallest) { $tallest = $hi; $tallestName = $name }
                       }
-                      $source = 'элементы с подписью'
                     }
                     if ($heights.Count -gt 0) {
                       $sorted = @($heights | Sort-Object)
