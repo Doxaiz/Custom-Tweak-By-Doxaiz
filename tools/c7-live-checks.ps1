@@ -904,7 +904,31 @@ public static class PingForgeInput
                 Add-Proof "Обмен мелкими пакетами: ни эхо-сервер, ни два запроса подряд не дали откликов ($($exchangeBefore.Count)) — этот замер пропущен. Рукопожатие выше меряется отдельно, и Нейгла в нём нет."
             } else {
                 $exchangeBeforeMedian = Get-MedianValue $exchangeBefore
-                Add-Proof "Обмен мелкими пакетами до твиков ($exchangeTarget): медиана $([Math]::Round($exchangeBeforeMedian, 2)) мс по $($exchangeBefore.Count) обменам «две мелкие отправки подряд, затем ответ на каждую». Здесь Нейгл и участвует: с ним вторая отправка ждёт подтверждения первой, и это лишний круг до сервера."
+                Add-Proof "Обмен мелкими пакетами до твиков ($exchangeTarget): медиана $([Math]::Round($exchangeBeforeMedian, 2)) мс по $($exchangeBefore.Count) обменам «две мелкие отправки подряд, затем ответ на каждую». Здесь Нейгл и участвует: с ним вторая отправка ждёт подтверждения, и это лишний круг до сервера."
+
+                # Холостой опыт и здесь: вторая серия подряд тем же способом, между сериями ничего не
+                # меняли. Без него «выигрыш значим» могло бы означать просто «сеть в этот момент была
+                # другой» — и проверка заявляла бы выигрыш там, где ничего не меняли.
+                $exchangeQuiet = if ($exchangeKind -eq 'echo') {
+                    @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 15)
+                } else {
+                    @(Get-PipelinedHttpSamples $exchangeHost 80 15)
+                }
+                if ($exchangeQuiet.Count -lt 8) {
+                    Add-Proof "Холостой опыт по мелким отправкам: вторая серия дала $($exchangeQuiet.Count) откликов — сравнить нечего, холостой опыт не засчитан."
+                } else {
+                    $exchangeQuietCi = Get-MedianDifferenceCi $exchangeBefore $exchangeQuiet
+                    $exchangeQuietLow = [Math]::Round($exchangeQuietCi[0], 2)
+                    $exchangeQuietHigh = [Math]::Round($exchangeQuietCi[1], 2)
+                    $exchangeQuietVerdict = if ($exchangeQuietCi[0] -gt $thresholdMs) {
+                        'метод заявил выигрыш там, где ничего не меняли — значит фон на машине изменился между сериями, и опыт с твиками на таком фоне ничего не докажет'
+                    } elseif ($exchangeQuietCi[1] -lt (-$thresholdMs)) {
+                        'метод заявил рост задержки там, где ничего не меняли — значит фон на машине изменился между сериями'
+                    } else {
+                        'выигрыш не заявлен — так и должно быть: условий не меняли'
+                    }
+                    Add-Proof "Холостой опыт по мелким отправкам: две серии подряд без изменений между ними ($($exchangeBefore.Count) и $($exchangeQuiet.Count) обменов) — медианы $([Math]::Round($exchangeBeforeMedian, 2)) и $([Math]::Round((Get-MedianValue $exchangeQuiet), 2)) мс, 95 % ДИ: от $exchangeQuietLow до $exchangeQuietHigh мс; $exchangeQuietVerdict."
+                }
             }
             $applyResult = Run-SmokeCapture @('--apply-hold', "--tweaks=$($pingTweakCodes -join ',')") "Admin --apply-hold (низкий пинг: $($pingTweakCodes.Count) твиков из каталога)"
             $applyText = [string]$applyResult.Output

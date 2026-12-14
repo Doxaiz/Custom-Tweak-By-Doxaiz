@@ -211,6 +211,10 @@ public sealed class LiveBackendProofTests
         // позже — это и есть Нейгл, и это видно без всякого эха.
         Assert.Contains("Get-PipelinedHttpSamples", script, StringComparison.Ordinal);
         Assert.Contains("два запроса подряд на", script, StringComparison.Ordinal);
+
+        // И холостой опыт у этого замера тоже: без второй серии «выигрыш значим» могло бы означать
+        // просто «сеть в этот момент была другой».
+        Assert.Contains("Холостой опыт по мелким отправкам", script, StringComparison.Ordinal);
         Assert.Contains("две мелкие отправки подряд", script, StringComparison.Ordinal);
         Assert.Contains("TCP_NODELAY программой не выставляется", script, StringComparison.Ordinal);
         Assert.DoesNotContain("NoDelay = $true", script, StringComparison.Ordinal);
