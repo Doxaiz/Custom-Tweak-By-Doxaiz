@@ -187,6 +187,13 @@ public sealed class LiveBackendProofTests
         // И только то, что пишется реестром или netsh: свойства драйвера NIC и MTU на сборочной машине
         // отвечают «не поддерживается» и валили бы весь опыт вместо того, чтобы мерить задержку.
         Assert.Contains("$_.mechanism -eq 'NetshCommand'", script, StringComparison.Ordinal);
+
+        // «Не поддерживается этой версией Windows» — факт о машине, а не провал проверки: так ответила
+        // сама Windows (rsc на сборочном образе). Но и молчать нельзя — иначе «применено» означало бы
+        // и то, и другое. Необъяснённое «не применено» по-прежнему валит прогон.
+        Assert.Contains("SkippedUnsupported", script, StringComparison.Ordinal);
+        Assert.Contains("Пинг: на этой машине не поддерживается", script, StringComparison.Ordinal);
+        Assert.Contains("не применено без объяснения", script, StringComparison.Ordinal);
         Assert.Contains("которые сами заявляют снижение задержки", script, StringComparison.Ordinal);
         Assert.Contains("--tweaks=$($pingTweakCodes -join ',')", script, StringComparison.Ordinal);
 

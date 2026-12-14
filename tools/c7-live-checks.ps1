@@ -798,9 +798,24 @@ public static class PingForgeInput
         }
         if ($pingTweakCodes.Count -eq 0) {
             Add-Proof 'Пинг: состав набора «низкий пинг» не прочитан из каталога — опыт с твиками пропущен, чтобы не проверять набор, придуманный проверкой.'
-        } elseif ((Run-Smoke @('--apply-hold', "--tweaks=$($pingTweakCodes -join ',')") "Admin --apply-hold (низкий пинг: $($pingTweakCodes.Count) твиков из каталога)") -ne 0) {
-            Note-Failure 'admin --apply-hold (низкий пинг)'
         } else {
+            $applyResult = Run-SmokeCapture @('--apply-hold', "--tweaks=$($pingTweakCodes -join ',')") "Admin --apply-hold (низкий пинг: $($pingTweakCodes.Count) твиков из каталога)"
+            $applyText = [string]$applyResult.Output
+            # «Не поддерживается этой версией Windows» — не провал проверки, а факт о машине: так
+            # ответила сама система. Но и молчать нельзя — иначе «применено» означало бы и то, и другое.
+            $skippedCodes = @([regex]::Matches($applyText, '(?m)^твик\s+(\S+):.*SkippedUnsupported') | ForEach-Object { $_.Groups[1].Value })
+            $hardCodes = @([regex]::Matches($applyText, '(?m)^ПРОВАЛ: твик\s+(\S+)') | ForEach-Object { $_.Groups[1].Value } |
+                Where-Object { $skippedCodes -notcontains $_ })
+            $unexplained = ($applyResult.Code -ne 0) -and ($hardCodes.Count -eq 0) -and ($skippedCodes.Count -eq 0)
+            if ($unexplained -or $hardCodes.Count -gt 0) {
+                Note-Failure "admin --apply-hold (низкий пинг) exit=$($applyResult.Code): не применено без объяснения — $($hardCodes -join ', ')"
+            } else {
+                if ($skippedCodes.Count -gt 0) {
+                    Add-Proof "Пинг: на этой машине не поддерживается — $($skippedCodes -join ', ') (так ответила сама Windows); остальные твики набора применены и подтверждены, замер продолжается."
+                } else {
+                    Add-Proof "Пинг: применены и подтверждены системой все $($pingTweakCodes.Count) твика набора, которые заявляют снижение задержки."
+                }
+            }
             $pingAfter = if ($probeName -eq 'ICMP') { @(Get-RttSamples $pingTarget 15) } else { @(Get-TcpRttSamples $pingTarget 443 15) }
             if ($pingAfter.Count -lt 8) {
                 Add-Proof "Пинг: после твиков получено $($pingAfter.Count) откликов — сравнение невозможно, опыт не засчитан."
