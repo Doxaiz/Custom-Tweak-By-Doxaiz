@@ -560,9 +560,15 @@ jobs:
                         $median = [int][Math]::Round(($sorted[$middle - 1] + $sorted[$middle]) / 2)
                       }
                       if ($tallestName.Length -gt 40) { $tallestName = $tallestName.Substring(0, 37) + '...' }
-                      $line = "Вёрстка «Твиков»: текстовых блоков $($heights.Count), самый высокий $tallest px, медиана $median px, выше всех — «$tallestName»"
+                      $line = "Вёрстка «Твиков» (UI Automation): текстовых блоков $($heights.Count), самый высокий $tallest px, медиана $median px, выше всех — «$tallestName»"
                       Write-Host "  $line"
                       Write-Host "::notice title=вёрстка::$line"
+                      # Аннотаций у прогона ограниченное число, и чужие строки их вытесняют. Поэтому
+                      # та же строка ложится в файл: шаг заметок релиза кладёт её в «Живые доказательства»
+                      # на странице выпуска — там её видно и через месяц, а не три дня.
+                      $layoutPath = Join-Path (Get-Location) 'test-results/layout-proof.md'
+                      New-Item -ItemType Directory -Force -Path (Split-Path $layoutPath) | Out-Null
+                      $line | Set-Content -Path $layoutPath -Encoding utf8
                     }
                   } catch {
                     Write-Host "  [пропуск] вёрстка «Твиков»: $($_.Exception.Message)"
@@ -1394,6 +1400,12 @@ jobs:
             if ($proofLines.Count -gt 0) { $proof = ($proofLines -join "`n").Trim() }
             else { $proof = 'Живые доказательства в этом прогоне не собраны: файл пуст.' }
             Write-Host "Доказательств релиза строк: $($proofLines.Count)"
+          }
+          # Числа вёрстки, которые назвало само окно: ставятся первыми в «Живых доказательствах».
+          $layoutPath = Join-Path (Get-Location) 'test-results/layout-proof.md'
+          if (Test-Path $layoutPath) {
+            $layoutLines = @(Get-Content $layoutPath -Encoding utf8 | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            if ($layoutLines.Count -gt 0) { $proof = (($layoutLines -join "`n") + "`n`n" + $proof).Trim() }
           }
           "proof<<__PROOF_EOF__" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           $proof | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8

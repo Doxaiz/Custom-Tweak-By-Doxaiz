@@ -555,6 +555,12 @@ public sealed class LiveBackendProofTests
         Assert.Contains("самый высокий", workflow, StringComparison.Ordinal);
         Assert.Contains("::notice title=вёрстка::", workflow, StringComparison.Ordinal);
 
+        // Аннотаций у прогона ограниченное число, и в прошлом прогоне эта строка в них не попала.
+        // Значит, нужен канал, который не вытесняется: файл, который шаг заметок кладёт на страницу
+        // выпуска, — там числа вёрстки остаются и после того, как журналы прогона истекут.
+        Assert.Contains("layout-proof.md", workflow, StringComparison.Ordinal);
+        Assert.Contains("Числа вёрстки, которые назвало само окно", workflow, StringComparison.Ordinal);
+
         // Неудача замера — предупреждение, а не красный прогон: числа это доказательство,
         // а не условие выпуска.
         Assert.Contains("[пропуск] вёрстка «Твиков»", workflow, StringComparison.Ordinal);
