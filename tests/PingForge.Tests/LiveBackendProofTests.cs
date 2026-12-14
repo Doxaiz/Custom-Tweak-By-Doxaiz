@@ -200,6 +200,19 @@ public sealed class LiveBackendProofTests
         // Где именно задержка: до шлюза — своя сторона, остальное — путь. Без этого «пинг не
         // снизился» читается как «программа не сработала», хотя время уходит дальше роутера.
         Assert.Contains("Первый шаг: до шлюза", script, StringComparison.Ordinal);
+
+        // Рукопожатие не показывает работу Нейгла вовсе: в SYN/SYN-ACK его нет. Поэтому появился
+        // второй замер — две мелкие отправки подряд на эхо-сервер, где вторая как раз и ждёт
+        // подтверждения первой. Сокет обязан остаться с настройками по умолчанию, иначе проверка
+        // сама отключила бы то, что собралась мерить.
+        Assert.Contains("Get-PipelinedEchoSamples", script, StringComparison.Ordinal);
+        Assert.Contains("две мелкие отправки подряд", script, StringComparison.Ordinal);
+        Assert.Contains("TCP_NODELAY программой не выставляется", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("NoDelay = $true", script, StringComparison.Ordinal);
+
+        // Условие называется вместе с выводом — как и у вердикта по пингу.
+        Assert.Contains("Условие, при котором это верно", script, StringComparison.Ordinal);
+        Assert.Contains("Условие, при котором выигрыш был бы виден", script, StringComparison.Ordinal);
         Assert.Contains("на вашу сторону (до шлюза", script, StringComparison.Ordinal);
 
         // Порог половины миллисекунды объясняется, а не просто применяется: он одно число на весь
