@@ -532,6 +532,42 @@ jobs:
                 $g.Dispose(); $bmp.Dispose()
                 $shots += $section[1]
                 Write-Host "  [есть] снимок раздела: $($section[0]) → $($section[1])"
+
+                # Вёрстку видно только на картинке, а картинку из песочницы не открыть. Поэтому
+                # окно само называет размеры: самый высокий текстовый блок на экране «Твики» —
+                # это ровно то, из-за чего одна карточка была вдвое выше соседних (у ограничения
+                # MMCSS описание занимало пять строк). Числа уходят в аннотацию шага.
+                if ($section[1] -eq 'app-tweaks.png') {
+                  try {
+                    $textCond = New-Object System.Windows.Automation.PropertyCondition(
+                      [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                      [System.Windows.Automation.ControlType]::Text)
+                    $texts = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCond)
+                    $heights = New-Object System.Collections.Generic.List[int]
+                    $tallest = 0
+                    $tallestName = ''
+                    foreach ($t in $texts) {
+                      $h = [int][Math]::Round($t.Current.BoundingRectangle.Height)
+                      if ($h -le 0) { continue }
+                      $heights.Add($h)
+                      if ($h -gt $tallest) { $tallest = $h; $tallestName = [string]$t.Current.Name }
+                    }
+                    if ($heights.Count -gt 0) {
+                      $sorted = @($heights | Sort-Object)
+                      $middle = [int][Math]::Floor($sorted.Count / 2)
+                      $median = $sorted[$middle]
+                      if ($sorted.Count % 2 -eq 0) {
+                        $median = [int][Math]::Round(($sorted[$middle - 1] + $sorted[$middle]) / 2)
+                      }
+                      if ($tallestName.Length -gt 40) { $tallestName = $tallestName.Substring(0, 37) + '...' }
+                      $line = "Вёрстка «Твиков»: текстовых блоков $($heights.Count), самый высокий $tallest px, медиана $median px, выше всех — «$tallestName»"
+                      Write-Host "  $line"
+                      Write-Host "::notice title=вёрстка::$line"
+                    }
+                  } catch {
+                    Write-Host "  [пропуск] вёрстка «Твиков»: $($_.Exception.Message)"
+                  }
+                }
               } catch {
                 Write-Host "  [пропуск] раздел $($section[0]): $($_.Exception.Message)"
               }
