@@ -220,6 +220,14 @@ public sealed class LiveBackendProofTests
         // обменах интервал выходил то значимым (1,03–4,67 мс), то нет (0,27–5,32). Больше обменов —
         // уже интервал, правило и порог те же.
         Assert.Contains("$exchangeCount = 31", script, StringComparison.Ordinal);
+
+        // Куда легла запись: твик пишется в ветку конкретного интерфейса, и если это не тот интерфейс,
+        // через который идёт трафик, он не делает ничего — а замер этого не покажет, потому что
+        // мерить будет нечего. Проверка сверяет маршрут по умолчанию с той веткой, где стоит
+        // TcpAckFrequency=1, и расхождение называет провалом, а не «наблюдением».
+        Assert.Contains("Куда легла запись", script, StringComparison.Ordinal);
+        Assert.Contains("TcpAckFrequency=1 стоит в", script, StringComparison.Ordinal);
+        Assert.Contains("твик лёг не на тот интерфейс", script, StringComparison.Ordinal);
         Assert.Contains("две мелкие отправки подряд", script, StringComparison.Ordinal);
         Assert.Contains("TCP_NODELAY программой не выставляется", script, StringComparison.Ordinal);
         Assert.DoesNotContain("NoDelay = $true", script, StringComparison.Ordinal);
