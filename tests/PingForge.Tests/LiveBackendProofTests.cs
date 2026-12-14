@@ -568,6 +568,12 @@ public sealed class LiveBackendProofTests
         // Невидимые элементы UI Automation отдают прямоугольник с высотой −∞, и приведение к целому
         // падает: в прогоне 49216599438 ровно это и погасило весь замер. Такие прямоугольники
         // должны пропускаться — по обоим признакам, пустому прямоугольнику и бесконечности.
+        // Вывод о вёрстке называет своё условие, как и любой другой вывод в программе: «выше двух
+        // строк» без порога — это оценка без основания, а медиана всех блоков искажена подписями
+        // в одну строку, которых на экране большинство.
+        Assert.Contains("выше двух строк (выше $twoLines px)", workflow, StringComparison.Ordinal);
+        Assert.Contains("$twoLines = 2 * $median", workflow, StringComparison.Ordinal);
+
         Assert.Contains("$rect.IsEmpty", workflow, StringComparison.Ordinal);
         Assert.Contains("[double]::IsInfinity($h)", workflow, StringComparison.Ordinal);
         Assert.Contains("Числа вёрстки, которые назвало само окно", workflow, StringComparison.Ordinal);
