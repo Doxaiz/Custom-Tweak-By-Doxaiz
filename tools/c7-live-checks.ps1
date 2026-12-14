@@ -951,6 +951,41 @@ public static class PingForgeInput
                     Add-Proof "Пинг: применены и подтверждены системой все $($pingTweakCodes.Count) твика набора, которые заявляют снижение задержки."
                 }
             }
+            # Куда легла запись. Твик пишется в ветку конкретного интерфейса: если это не тот
+            # интерфейс, через который идёт трафик, он не делает ничего — и никакой замер этого не
+            # покажет, потому что мерить будет нечего. Проверяем по факту: маршрут по умолчанию даёт
+            # индекс интерфейса, реестр — какие ветки получили TcpAckFrequency=1, Get-NetAdapter
+            # связывает одно с другим.
+            try {
+                $defaultRoutes = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop |
+                    Sort-Object RouteMetric | Select-Object -First 1)
+                $trafficIfIndex = if ($defaultRoutes.Count -gt 0) { [int]$defaultRoutes[0].InterfaceIndex } else { -1 }
+                $interfacesRoot = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'
+                $adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue)
+                $writtenTo = @()
+                foreach ($key in @(Get-ChildItem $interfacesRoot -ErrorAction SilentlyContinue)) {
+                    $props = Get-ItemProperty -Path $key.PSPath -ErrorAction SilentlyContinue
+                    if ($null -eq $props -or $null -eq $props.TcpAckFrequency) { continue }
+                    if ([int]$props.TcpAckFrequency -ne 1) { continue }
+                    $guid = [string]$key.PSChildName
+                    $nic = @($adapters | Where-Object { [string]$_.InterfaceGuid -eq $guid })
+                    $writtenTo += [pscustomobject]@{
+                        Text  = if ($nic.Count -gt 0) { "$($nic[0].Name) (индекс $($nic[0].ifIndex))" } else { "$guid (адаптер не найден)" }
+                        Index = if ($nic.Count -gt 0) { [int]$nic[0].ifIndex } else { -1 }
+                    }
+                }
+                $onTraffic = @($writtenTo | Where-Object { $_.Index -eq $trafficIfIndex })
+                if ($writtenTo.Count -eq 0) {
+                    Add-Proof "Куда легла запись: ни в одной ветке интерфейсов нет TcpAckFrequency=1 — сверять нечего, и делать вид, что твик лёг, мы не будем."
+                } elseif ($onTraffic.Count -gt 0) {
+                    Add-Proof "Куда легла запись: TcpAckFrequency=1 стоит в $($onTraffic[0].Text) — это тот же интерфейс, что у маршрута по умолчанию (индекс $trafficIfIndex). Значит твик правит канал, по которому действительно идёт трафик, а не соседний."
+                } else {
+                    Add-Proof "Куда легла запись: TcpAckFrequency=1 стоит в $($writtenTo[0].Text), а маршрут по умолчанию идёт через индекс $trafficIfIndex — это разные интерфейсы, и на канал твик не попал."
+                    Note-Failure "твик лёг не на тот интерфейс: записан в $($writtenTo[0].Text), трафик идёт через индекс $trafficIfIndex"
+                }
+            } catch {
+                Add-Proof "Куда легла запись: сверить не удалось — $($_.Exception.Message)"
+            }
             if ($exchangeBefore.Count -ge 8) {
                 $exchangeAfter = if ($exchangeKind -eq 'echo') {
                     @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 $exchangeCount)
