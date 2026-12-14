@@ -215,6 +215,11 @@ public sealed class LiveBackendProofTests
         // И холостой опыт у этого замера тоже: без второй серии «выигрыш значим» могло бы означать
         // просто «сеть в этот момент была другой».
         Assert.Contains("Холостой опыт по мелким отправкам", script, StringComparison.Ordinal);
+
+        // Обменов на серию больше, чем у пинга: сеть сборочной машины общая, эффект меньше, и на 15
+        // обменах интервал выходил то значимым (1,03–4,67 мс), то нет (0,27–5,32). Больше обменов —
+        // уже интервал, правило и порог те же.
+        Assert.Contains("$exchangeCount = 31", script, StringComparison.Ordinal);
         Assert.Contains("две мелкие отправки подряд", script, StringComparison.Ordinal);
         Assert.Contains("TCP_NODELAY программой не выставляется", script, StringComparison.Ordinal);
         Assert.DoesNotContain("NoDelay = $true", script, StringComparison.Ordinal);
