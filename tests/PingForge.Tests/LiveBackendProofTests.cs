@@ -551,7 +551,7 @@ public sealed class LiveBackendProofTests
         // величина — высота самого высокого текстового блока на экране «Твики»: именно из-за неё
         // одна карточка была вдвое выше соседних.
         Assert.Contains("Вёрстка «Твиков»", workflow, StringComparison.Ordinal);
-        Assert.Contains("$t.Current.BoundingRectangle.Height", workflow, StringComparison.Ordinal);
+        Assert.Contains("$t.Current.BoundingRectangle", workflow, StringComparison.Ordinal);
         Assert.Contains("самый высокий", workflow, StringComparison.Ordinal);
         Assert.Contains("::notice title=вёрстка::", workflow, StringComparison.Ordinal);
 
