@@ -542,6 +542,31 @@ public sealed class LiveBackendProofTests
     }
 
     [Fact]
+    public void Окно_называет_размеры_вёрстки_а_не_только_картинку()
+    {
+        string workflow = Read("checked-build.yml");
+
+        // Картинку из песочницы не открыть: сервер файлов GitHub отвечает EOF. Значит, о вёрстке
+        // должно говорить само окно — размерами, которые читает UI Automation. Самая полезная
+        // величина — высота самого высокого текстового блока на экране «Твики»: именно из-за неё
+        // одна карточка была вдвое выше соседних.
+        Assert.Contains("Вёрстка «Твиков»", workflow, StringComparison.Ordinal);
+        Assert.Contains("$t.Current.BoundingRectangle.Height", workflow, StringComparison.Ordinal);
+        Assert.Contains("самый высокий", workflow, StringComparison.Ordinal);
+        Assert.Contains("::notice title=вёрстка::", workflow, StringComparison.Ordinal);
+
+        // Аннотаций у прогона ограниченное число, и в прошлом прогоне эта строка в них не попала.
+        // Значит, нужен канал, который не вытесняется: файл, который шаг заметок кладёт на страницу
+        // выпуска, — там числа вёрстки остаются и после того, как журналы прогона истекут.
+        Assert.Contains("layout-proof.md", workflow, StringComparison.Ordinal);
+        Assert.Contains("Числа вёрстки, которые назвало само окно", workflow, StringComparison.Ordinal);
+
+        // Неудача замера — предупреждение, а не красный прогон: числа это доказательство,
+        // а не условие выпуска.
+        Assert.Contains("[пропуск] вёрстка «Твиков»", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Заметки_релиза_берут_свежий_край_журнала_а_не_его_начало()
     {
         string workflow = Read("checked-build.yml");
