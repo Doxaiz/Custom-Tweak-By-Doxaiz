@@ -536,8 +536,15 @@ jobs:
                 # Вёрстку видно только на картинке, а картинку из песочницы не открыть. Поэтому
                 # окно само называет размеры: самый высокий текстовый блок на экране «Твики» —
                 # это ровно то, из-за чего одна карточка была вдвое выше соседних (у ограничения
-                # MMCSS описание занимало пять строк). Числа уходят в аннотацию шага.
+                # MMCSS описание занимало пять строк). Строка уходит и в аннотацию шага, и в файл,
+                # который читает шаг заметок релиза: аннотаций у прогона мало, и в первом же прогоне
+                # с замером эта строка в них не нашлась — а файл доходит до страницы выпуска всегда.
+                # Строка пишется в файл при любом исходе, чтобы молчания не было: «числа собрать
+                # не из чего» — тоже ответ, и по нему видно, что замер дошёл до окна.
                 if ($section[1] -eq 'app-tweaks.png') {
+                  $layoutPath = Join-Path (Get-Location) 'test-results/layout-proof.md'
+                  New-Item -ItemType Directory -Force -Path (Split-Path $layoutPath) | Out-Null
+                  $layout = ''
                   try {
                     $textCond = New-Object System.Windows.Automation.PropertyCondition(
                       [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -552,6 +559,26 @@ jobs:
                       $heights.Add($h)
                       if ($h -gt $tallest) { $tallest = $h; $tallestName = [string]$t.Current.Name }
                     }
+                    $source = 'текстовые блоки'
+                    if ($heights.Count -eq 0) {
+                      # Вид элементов зависит от разметки окна: если текстовых блоков не нашлось,
+                      # числа берутся со всех подписанных элементов. Иначе о вёрстке нечего сказать,
+                      # хотя окно на экране есть.
+                      $heights.Clear()
+                      $tallest = 0
+                      $tallestName = ''
+                      $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                        [System.Windows.Automation.Condition]::TrueCondition)
+                      foreach ($t in $all) {
+                        $name = [string]$t.Current.Name
+                        if ([string]::IsNullOrWhiteSpace($name)) { continue }
+                        $h = [int][Math]::Round($t.Current.BoundingRectangle.Height)
+                        if ($h -le 0) { continue }
+                        $heights.Add($h)
+                        if ($h -gt $tallest) { $tallest = $h; $tallestName = $name }
+                      }
+                      $source = 'элементы с подписью'
+                    }
                     if ($heights.Count -gt 0) {
                       $sorted = @($heights | Sort-Object)
                       $middle = [int][Math]::Floor($sorted.Count / 2)
@@ -560,19 +587,17 @@ jobs:
                         $median = [int][Math]::Round(($sorted[$middle - 1] + $sorted[$middle]) / 2)
                       }
                       if ($tallestName.Length -gt 40) { $tallestName = $tallestName.Substring(0, 37) + '...' }
-                      $line = "Вёрстка «Твиков» (UI Automation): текстовых блоков $($heights.Count), самый высокий $tallest px, медиана $median px, выше всех — «$tallestName»"
-                      Write-Host "  $line"
-                      Write-Host "::notice title=вёрстка::$line"
-                      # Аннотаций у прогона ограниченное число, и чужие строки их вытесняют. Поэтому
-                      # та же строка ложится в файл: шаг заметок релиза кладёт её в «Живые доказательства»
-                      # на странице выпуска — там её видно и через месяц, а не три дня.
-                      $layoutPath = Join-Path (Get-Location) 'test-results/layout-proof.md'
-                      New-Item -ItemType Directory -Force -Path (Split-Path $layoutPath) | Out-Null
-                      $line | Set-Content -Path $layoutPath -Encoding utf8
+                      $layout = "Вёрстка «Твиков» (UI Automation, $source): текстовых блоков $($heights.Count), самый высокий $tallest px, медиана $median px, выше всех — «$tallestName»"
+                    }
+                    else {
+                      $layout = 'Вёрстка «Твиков» (UI Automation): ни текстовых блоков, ни подписанных элементов с высотой не нашлось — снимок раздела есть, а числа собрать не из чего'
                     }
                   } catch {
-                    Write-Host "  [пропуск] вёрстка «Твиков»: $($_.Exception.Message)"
+                    $layout = "Вёрстка «Твиков» (UI Automation): [пропуск] вёрстка «Твиков» — $($_.Exception.Message)"
                   }
+                  Write-Host "  $layout"
+                  Write-Host "::notice title=вёрстка::$layout"
+                  $layout | Set-Content -Path $layoutPath -Encoding utf8
                 }
               } catch {
                 Write-Host "  [пропуск] раздел $($section[0]): $($_.Exception.Message)"

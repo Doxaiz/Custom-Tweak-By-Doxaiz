@@ -559,6 +559,11 @@ public sealed class LiveBackendProofTests
         // Значит, нужен канал, который не вытесняется: файл, который шаг заметок кладёт на страницу
         // выпуска, — там числа вёрстки остаются и после того, как журналы прогона истекут.
         Assert.Contains("layout-proof.md", workflow, StringComparison.Ordinal);
+
+        // И строка пишется при любом исходе: если текстовых блоков не нашлось, об этом надо сказать
+        // числом слов, а не молчанием — иначе нельзя отличить «вёрстка в порядке» от «замер не дошёл».
+        Assert.Contains("числа собрать не из чего", workflow, StringComparison.Ordinal);
+        Assert.Contains("элементы с подписью", workflow, StringComparison.Ordinal);
         Assert.Contains("Числа вёрстки, которые назвало само окно", workflow, StringComparison.Ordinal);
 
         // Неудача замера — предупреждение, а не красный прогон: числа это доказательство,
