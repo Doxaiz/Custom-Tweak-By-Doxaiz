@@ -876,7 +876,11 @@ public static class PingForgeInput
         if ($pingTweakCodes.Count -eq 0) {
             Add-Proof 'Пинг: состав набора «низкий пинг» не прочитан из каталога — опыт с твиками пропущен, чтобы не проверять набор, придуманный проверкой.'
         } else {
-            # Обмен мелкими пакетами: единственный замер, на котором видно работу Нейгла.
+            # Обмены мелкими пакетами: единственный замер, на котором видно работу Нейгла.
+            # Обменов на серию вдвое больше, чем у пинга: сеть сборочной машины общая и шумит, а эффект
+            # здесь меньше — на 15 обменах интервал выходил то значимым (1,03–4,67 мс), то нет (0,27–5,32).
+            # Больше обменов — уже интервал; выдумывать от этого ничего не начинаем, правило то же.
+            $exchangeCount = 31
             # Сначала эхо-сервер — он возвращает каждый байт, и это самый чистый случай. На сборочной
             # сети порт 4242 закрыт (опыт это показал: 0 откликов), поэтому есть второй способ —
             # два коротких запроса подряд по одному соединению: с Нейглом второй ждёт подтверждения
@@ -884,13 +888,13 @@ public static class PingForgeInput
             $exchangeKind = ''
             $exchangeTarget = ''
             $exchangeHost = ''
-            $exchangeBefore = @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 15)
+            $exchangeBefore = @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 $exchangeCount)
             if ($exchangeBefore.Count -ge 8) {
                 $exchangeKind = 'echo'
                 $exchangeTarget = 'эхо-сервер tcpbin.com:4242'
             } else {
                 foreach ($httpHost in @('example.com', 'github.com')) {
-                    $httpTry = @(Get-PipelinedHttpSamples $httpHost 80 15)
+                    $httpTry = @(Get-PipelinedHttpSamples $httpHost 80 $exchangeCount)
                     if ($httpTry.Count -ge 8) {
                         $exchangeKind = 'http'
                         $exchangeHost = $httpHost
@@ -910,9 +914,9 @@ public static class PingForgeInput
                 # меняли. Без него «выигрыш значим» могло бы означать просто «сеть в этот момент была
                 # другой» — и проверка заявляла бы выигрыш там, где ничего не меняли.
                 $exchangeQuiet = if ($exchangeKind -eq 'echo') {
-                    @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 15)
+                    @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 $exchangeCount)
                 } else {
-                    @(Get-PipelinedHttpSamples $exchangeHost 80 15)
+                    @(Get-PipelinedHttpSamples $exchangeHost 80 $exchangeCount)
                 }
                 if ($exchangeQuiet.Count -lt 8) {
                     Add-Proof "Холостой опыт по мелким отправкам: вторая серия дала $($exchangeQuiet.Count) откликов — сравнить нечего, холостой опыт не засчитан."
@@ -949,9 +953,9 @@ public static class PingForgeInput
             }
             if ($exchangeBefore.Count -ge 8) {
                 $exchangeAfter = if ($exchangeKind -eq 'echo') {
-                    @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 15)
+                    @(Get-PipelinedEchoSamples 'tcpbin.com' 4242 $exchangeCount)
                 } else {
-                    @(Get-PipelinedHttpSamples $exchangeHost 80 15)
+                    @(Get-PipelinedHttpSamples $exchangeHost 80 $exchangeCount)
                 }
                 if ($exchangeAfter.Count -lt 8) {
                     Add-Proof "Обмен мелкими пакетами: после твиков пришло $($exchangeAfter.Count) откликов — сравнение невозможно, этот замер не засчитан."
