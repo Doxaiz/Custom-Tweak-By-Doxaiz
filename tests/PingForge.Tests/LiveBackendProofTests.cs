@@ -653,6 +653,7 @@ public sealed class LiveBackendProofTests
         // за 60-строчный край, и выпуск перестал говорить, насколько он проверен.
         Assert.Contains("$section = @($out)", workflow, StringComparison.Ordinal);
         Assert.Contains("$sectionTests[$sectionTests.Count - 1]", workflow, StringComparison.Ordinal);
+        Assert.Contains(@"Автотестов стало\s+\d", workflow, StringComparison.Ordinal);   // строка с числом, а не упоминание
 
         // И режем по границе пункта, отступая к его началу: поиск «вперёд» выбрасывал всё до
         // следующего пункта, и от последних строк оставались два — страница выпуска выглядела
