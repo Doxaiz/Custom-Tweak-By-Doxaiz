@@ -1425,8 +1425,10 @@ jobs:
             # отвечает на вопрос «насколько это проверено». По мере роста раздела она уехала за
             # 60-строчный край, и страница выпуска перестала называть число — теперь возвращается
             # явно, если её нет в отобранном крае.
-            $tailHasTests = @($tail | Where-Object { $_ -match 'Автотестов стало' }).Count -gt 0
-            $sectionTests = @($section | Where-Object { $_ -match 'Автотестов стало' })
+            # Ищем именно строку с числом, а не упоминание фразы: пункт журнала может рассказать об
+            # этой строке словами, и такая строка в крае уже есть — но числа в ней нет.
+            $tailHasTests = @($tail | Where-Object { $_ -match 'Автотестов стало\s+\d' }).Count -gt 0
+            $sectionTests = @($section | Where-Object { $_ -match 'Автотестов стало\s+\d' })
             if (-not $tailHasTests -and $sectionTests.Count -gt 0) {
               $out.Add('')
               $out.Add($sectionTests[$sectionTests.Count - 1])
