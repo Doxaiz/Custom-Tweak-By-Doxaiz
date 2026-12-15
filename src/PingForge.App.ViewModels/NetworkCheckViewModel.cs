@@ -8,7 +8,7 @@ using PingForge.Probing;
 namespace PingForge.App.ViewModels;
 
 /// <summary>
-/// Семь проверок кнопки «Проверить сеть» (задача G) — в том порядке, в каком их видит человек.
+/// Восемь проверок кнопки «Проверить сеть» (задача G) — в том порядке, в каком их видит человек.
 /// Bufferbloat стоит на своём месте в списке, но запускается отдельно: только по явному согласию.
 /// </summary>
 public enum NetworkCheckItemKind
@@ -20,6 +20,12 @@ public enum NetworkCheckItemKind
     Wifi,
     BackgroundDownloads,
     RightsAndService,
+
+    /// <summary>
+    /// Поведение стека на мелких отправках: единственный пункт, где видно работу Нейгла
+    /// и задержанных подтверждений.
+    /// </summary>
+    SmallWrites,
 }
 
 /// <summary>
@@ -76,7 +82,7 @@ public sealed record NetworkCheckItemResult(
 }
 
 /// <summary>
-/// Результат основного прогона: шесть пунктов, которым согласие не нужно. Bufferbloat сюда
+/// Результат основного прогона: семь пунктов, которым согласие не нужно. Bufferbloat сюда
 /// НЕ входит никогда — его слот держит модель и заполняет только после нажатия «Понятно».
 /// </summary>
 public sealed record NetworkSelfCheckReport(IReadOnlyList<NetworkCheckItemResult> Items);
@@ -89,7 +95,7 @@ public sealed record NetworkSelfCheckReport(IReadOnlyList<NetworkCheckItemResult
 /// </summary>
 public interface INetworkSelfCheck
 {
-    /// <summary>Шесть проверок чтения и замеров. Каждый пункт — с одним из честных статусов.</summary>
+    /// <summary>Семь проверок чтения и замеров. Каждый пункт — с одним из честных статусов.</summary>
     Task<NetworkSelfCheckReport> RunAsync(CancellationToken ct = default);
 
     /// <summary>Замер bufferbloat — ТОЛЬКО после согласия человека: канал нагружается на 10 секунд.</summary>
@@ -113,6 +119,7 @@ internal sealed class UnavailableNetworkSelfCheck : INetworkSelfCheck
             Item(NetworkCheckItemKind.Wifi, "Шум Wi-Fi и каналы"),
             Item(NetworkCheckItemKind.BackgroundDownloads, "Фоновые загрузки"),
             Item(NetworkCheckItemKind.RightsAndService, "Права и служба"),
+            Item(NetworkCheckItemKind.SmallWrites, "Стек: мелкие отправки подряд"),
         ]));
 
     public Task<NetworkCheckItemResult> RunBufferbloatAsync(CancellationToken ct = default) =>
@@ -190,6 +197,7 @@ public static class NetworkCheckEvaluators
     private const string WifiTitleRu = "Шум Wi-Fi и каналы";
     private const string BackgroundTitleRu = "Фоновые загрузки";
     private const string RightsTitleRu = "Права и служба";
+    private const string SmallWritesTitleRu = "Стек: мелкие отправки подряд";
 
     /// <summary>Порог «эфир зашумлён»: столько соседних сетей вокруг уже держит Wi-Fi в очередях.</summary>
     private const int WifiBusyNetworkCount = 10;
@@ -202,6 +210,9 @@ public static class NetworkCheckEvaluators
 
     /// <summary>Выигрыш DNS, ради которого стоит менять настройки: меньше — погрешность замера.</summary>
     private const double DnsWorthChangingMs = 10.0;
+
+    /// <summary>Меньше этого числа обменов — о мелких отправках ничего не утверждаем.</summary>
+    private const int SmallWritesMinSamples = 8;
 
     // ── MTU ──────────────────────────────────────────────────────────────────────────────────
 
@@ -251,6 +262,46 @@ public static class NetworkCheckEvaluators
     /// только если сейчас настроенный резолвер измеренно медленнее лучшего публичного на
     /// <see cref="DnsWorthChangingMs"/>+ мс. Резолверы с признаком перехвата ответов исключаются.
     /// </summary>
+    // ── Стек: мелкие отправки подряд ────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Две мелкие отправки подряд по одному TCP-соединению и ответ на каждую. Единственный замер,
+    /// на котором видно работу алгоритма Нейгла и задержанных подтверждений: в рукопожатии их нет
+    /// вовсе, поэтому «пинг» о них ничего не говорит.
+    ///
+    /// Число здесь ничего не обещает: оно имеет смысл только в сравнении с ним же — на той же
+    /// машине и на том же адресе, до и после применения набора. Поэтому пункт так и говорит, а не
+    /// выдаёт «в порядке» за выигрыш.
+    /// </summary>
+    public static NetworkCheckItemResult EvaluateSmallWrites(IReadOnlyList<double> samplesMs, string targetRu)
+    {
+        ArgumentNullException.ThrowIfNull(samplesMs);
+
+        if (samplesMs.Count < SmallWritesMinSamples)
+        {
+            return new NetworkCheckItemResult(NetworkCheckItemKind.SmallWrites, SmallWritesTitleRu,
+                NetworkCheckStatus.CannotCheck, NetworkCheckPriority.Info,
+                $"Две мелкие отправки подряд на {targetRu} не измерились: откликов {samplesMs.Count} из {SmallWritesMinSamples}, " +
+                "для вывода этого мало. Числа нет — и утверждения нет.",
+                "Ничего делать не нужно: без замера этот пункт ничего не говорит о вашей сети.");
+        }
+
+        List<double> sorted = samplesMs.OrderBy(value => value).ToList();
+        int middle = sorted.Count / 2;
+        double median = sorted.Count % 2 == 1
+            ? sorted[middle]
+            : (sorted[middle - 1] + sorted[middle]) / 2;
+        double worst = sorted[^1];
+
+        return new NetworkCheckItemResult(NetworkCheckItemKind.SmallWrites, SmallWritesTitleRu,
+            NetworkCheckStatus.Ok, NetworkCheckPriority.Info,
+            $"Две мелкие отправки подряд на {targetRu}: медиана {median:0.#} мс по {samplesMs.Count} обменам, худший обмен {worst:0.#} мс. " +
+            "Условие, при котором это число о чём-то говорит: вторая отправка ждёт подтверждения первой — " +
+            "именно так и ведут себя алгоритм Нейгла и задержанные подтверждения.",
+            "Сравнивать можно только с этим же числом на этой же машине и этом же адресе: примените набор «низкий пинг» " +
+            "и запустите проверку снова. Само по себе число выигрышем не является.");
+    }
+
     public static NetworkCheckItemResult EvaluateDns(IReadOnlyList<DnsResolverBenchmarkResult> results)
     {
         string times = DescribeDnsTimes(results);

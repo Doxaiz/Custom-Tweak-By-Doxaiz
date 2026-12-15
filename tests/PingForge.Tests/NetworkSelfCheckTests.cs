@@ -66,6 +66,7 @@ public sealed class NetworkSelfCheckTests
         Item(NetworkCheckItemKind.Wifi, NetworkCheckStatus.NotApplicable),
         Item(NetworkCheckItemKind.BackgroundDownloads, NetworkCheckStatus.Ok),
         Item(NetworkCheckItemKind.RightsAndService, NetworkCheckStatus.Ok),
+        Item(NetworkCheckItemKind.SmallWrites, NetworkCheckStatus.Ok),
     ]);
 
     private static NetworkCheckViewModel Create(FakeRunner runner, List<string>? applied = null) =>
@@ -87,18 +88,19 @@ public sealed class NetworkSelfCheckTests
     }
 
     [Fact]
-    public async Task Прогон_даёт_семь_пунктов_а_bufferbloat_ждёт_согласия()
+    public async Task Прогон_даёт_восемь_пунктов_а_bufferbloat_ждёт_согласия()
     {
         var runner = new FakeRunner();
         NetworkCheckViewModel model = Create(runner);
 
         await model.CheckCommand.ExecuteAsync();
 
-        Assert.Equal(7, model.Items.Count);
+        Assert.Equal(8, model.Items.Count);
         Assert.Equal(
             [NetworkCheckItemKind.Mtu, NetworkCheckItemKind.Dns, NetworkCheckItemKind.DoubleNat,
              NetworkCheckItemKind.Bufferbloat, NetworkCheckItemKind.Wifi,
-             NetworkCheckItemKind.BackgroundDownloads, NetworkCheckItemKind.RightsAndService],
+             NetworkCheckItemKind.BackgroundDownloads, NetworkCheckItemKind.RightsAndService,
+             NetworkCheckItemKind.SmallWrites],
             model.Items.Select(i => i.Result.Kind).ToArray());
 
         NetworkCheckItemViewModel bloat = model.Items.Single(i => i.Result.Kind == NetworkCheckItemKind.Bufferbloat);
@@ -253,6 +255,23 @@ public sealed class NetworkSelfCheckTests
                 1500, "якоря").Status);
         Assert.Equal(NetworkCheckStatus.CannotCheck,
             NetworkCheckEvaluators.EvaluateMtu(null, null, "якоря").Status);
+
+        // Мелкие отправки: единственный замер, где видно Нейгла. Число имеет смысл только в сравнении
+        // с ним же, и это сказано в самом пункте, а не подразумевается.
+        NetworkCheckItemResult tiny = NetworkCheckEvaluators.EvaluateSmallWrites(
+            [22.0, 21.0, 23.0, 22.0, 21.5, 22.5, 23.5, 21.5, 22.0], "example.com:80");
+        Assert.Equal(NetworkCheckItemKind.SmallWrites, tiny.Kind);
+        Assert.Equal(NetworkCheckStatus.Ok, tiny.Status);
+        Assert.Contains("медиана", tiny.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("Условие, при котором это число о чём-то говорит", tiny.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("вторая отправка ждёт подтверждения первой", tiny.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("только с этим же числом", tiny.ActionRu, StringComparison.Ordinal);
+        Assert.Contains("выигрышем не является", tiny.ActionRu, StringComparison.Ordinal);
+
+        // Мало откликов — «проверить нельзя», а не «в порядке»: без числа утверждения нет.
+        NetworkCheckItemResult few = NetworkCheckEvaluators.EvaluateSmallWrites([20.0, 21.0], "example.com:80");
+        Assert.Equal(NetworkCheckStatus.CannotCheck, few.Status);
+        Assert.Contains("Числа нет — и утверждения нет", few.DetailRu, StringComparison.Ordinal);
     }
 
     // ── Оценщик DNS ──────────────────────────────────────────────────────────────────────────
