@@ -732,6 +732,7 @@ public sealed class NetworkCheckViewModel : ObservableObject
         NetworkCheckItemKind.Wifi,
         NetworkCheckItemKind.BackgroundDownloads,
         NetworkCheckItemKind.RightsAndService,
+        NetworkCheckItemKind.SmallWrites,
     ];
 
     private readonly INetworkSelfCheck _runner;
