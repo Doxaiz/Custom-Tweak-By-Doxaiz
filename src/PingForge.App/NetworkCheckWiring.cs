@@ -1,6 +1,9 @@
-﻿using System.Net;
+﻿using System.Diagnostics;
+using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
 using PingForge.Analysis;
 using PingForge.App.ViewModels;
 using PingForge.Core.Abstractions;
@@ -58,6 +61,7 @@ internal static class NetworkCheckWiring
                 await GuardedAsync(NetworkCheckItemKind.Wifi, "Шум Wi-Fi и каналы", () => CheckWifiAsync(active, ct), ct).ConfigureAwait(false),
                 await GuardedAsync(NetworkCheckItemKind.BackgroundDownloads, "Фоновые загрузки", () => CheckBackgroundAsync(active, ct), ct).ConfigureAwait(false),
                 await GuardedAsync(NetworkCheckItemKind.RightsAndService, "Права и служба", () => CheckRightsAsync(ct), ct).ConfigureAwait(false),
+                await GuardedAsync(NetworkCheckItemKind.SmallWrites, "Стек: мелкие отправки подряд", () => CheckSmallWritesAsync(ct), ct).ConfigureAwait(false),
             };
 
             return new NetworkSelfCheckReport(items);
@@ -68,6 +72,90 @@ internal static class NetworkCheckWiring
             var tester = new BufferbloatLoadTester(new SystemNetIcmpProbe(), new HttpDownloadLoadSource());
             BufferbloatResult result = await tester.MeasureAsync(Anchor, ct).ConfigureAwait(false);
             return NetworkCheckEvaluators.EvaluateBufferbloat(result);
+        }
+
+        /// <summary>
+        /// Две мелкие отправки подряд по одному TCP-соединению и ответ на каждую. Это единственный
+        /// замер, на котором видно работу Нейгла и задержанных подтверждений: в рукопожатии их нет.
+        ///
+        /// Идём обычным HTTP на публичный адрес: игровой сервер эхом не отвечает, а мерить надо там,
+        /// где ответ на каждую отправку вообще существует. Адрес называется в самом пункте, чтобы
+        /// число нельзя было прочитать не про тот замер.
+        /// </summary>
+        private static async Task<NetworkCheckItemResult> CheckSmallWritesAsync(CancellationToken ct)
+        {
+            const string host = "example.com";
+            const int port = 80;
+            List<double> samples = await MeasurePipelinedExchangeAsync(host, port, exchanges: 15, ct).ConfigureAwait(false);
+            return NetworkCheckEvaluators.EvaluateSmallWrites(samples, $"{host}:{port}");
+        }
+
+        /// <summary>
+        /// Замер: два коротких запроса подряд, затем ожидание обоих ответов. Соединение создаётся с
+        /// настройками по умолчанию — TCP_NODELAY не выставляется, иначе замер сам отключил бы то,
+        /// что измеряет.
+        /// </summary>
+        private static async Task<List<double>> MeasurePipelinedExchangeAsync(
+            string host, int port, int exchanges, CancellationToken ct)
+        {
+            var samples = new List<double>();
+            using var client = new TcpClient();
+            using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            connectTimeout.CancelAfter(TimeSpan.FromSeconds(3));
+            try
+            {
+                await client.ConnectAsync(host, port, connectTimeout.Token).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return samples;
+            }
+
+            using NetworkStream stream = client.GetStream();
+            byte[] request = Encoding.ASCII.GetBytes(
+                $"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: keep-alive\r\n\r\n");
+            var buffer = new byte[4096];
+
+            for (int i = 0; i < exchanges; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var watch = Stopwatch.StartNew();
+                try
+                {
+                    await stream.WriteAsync(request, ct).ConfigureAwait(false);
+                    await stream.WriteAsync(request, ct).ConfigureAwait(false);
+                    await stream.FlushAsync(ct).ConfigureAwait(false);
+
+                    string answer = string.Empty;
+                    int seen = 0;
+                    while (seen < 2)
+                    {
+                        int read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false);
+                        if (read <= 0)
+                        {
+                            break;
+                        }
+
+                        answer += Encoding.ASCII.GetString(buffer, 0, read);
+                        seen = Regex.Matches(answer, "HTTP/1\\.").Count;
+                    }
+
+                    watch.Stop();
+                    if (seen >= 2)
+                    {
+                        samples.Add(watch.Elapsed.TotalMilliseconds);
+                    }
+                }
+                catch (Exception)
+                {
+                    watch.Stop();
+                    break;
+                }
+
+                await Task.Delay(100, ct).ConfigureAwait(false);
+            }
+
+            return samples;
         }
 
         /// <summary>

@@ -238,13 +238,13 @@
       </StackPanel>
     </Border>
 
-    <!-- Результаты «Проверить сеть» (задача G): семь пунктов со статусами и измеренными числами.
+    <!-- Результаты «Проверить сеть» (задача G): восемь пунктов со статусами и измеренными числами.
          Bufferbloat в списке ждёт согласия кнопкой «Понятно»: канал нагружается только после неё. -->
     <Border Style="{StaticResource Card}" x:Name="NetworkCheckCard">
       <StackPanel DataContext="{Binding NetworkCheck}">
         <TextBlock Style="{StaticResource H2}" Text="Проверка сети" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                   Text="MTU, DNS, NAT, bufferbloat, Wi-Fi, загрузки, права и служба. Только читает — что нашлось, ниже." />
+                   Text="MTU, DNS, NAT, bufferbloat, Wi-Fi, загрузки, права и служба, мелкие отправки стека. Только читает — что нашлось, ниже." />
         <TextBlock x:Name="NetworkCheckStatusText" Style="{StaticResource Caption}" Margin="0,8,0,0" Text="{Binding StatusRu}" />
 
         <ItemsControl ItemsSource="{Binding Items}" Margin="0,4,0,0">
