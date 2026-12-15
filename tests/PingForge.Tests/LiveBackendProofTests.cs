@@ -649,6 +649,11 @@ public sealed class LiveBackendProofTests
         Assert.Contains("$out.GetRange($start, $out.Count - $start)", workflow, StringComparison.Ordinal);
         Assert.Contains("Ниже — последние пункты раздела", workflow, StringComparison.Ordinal);
 
+        // И число автотестов страница выпуска называет всегда: по мере роста раздела эта строка уехала
+        // за 60-строчный край, и выпуск перестал говорить, насколько он проверен.
+        Assert.Contains("$section = @($out)", workflow, StringComparison.Ordinal);
+        Assert.Contains("$sectionTests[$sectionTests.Count - 1]", workflow, StringComparison.Ordinal);
+
         // И режем по границе пункта, отступая к его началу: поиск «вперёд» выбрасывал всё до
         // следующего пункта, и от последних строк оставались два — страница выпуска выглядела
         // как мелкая правка, даже когда в разделе было пять крупных пунктов.
