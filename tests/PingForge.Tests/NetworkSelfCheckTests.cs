@@ -266,7 +266,9 @@ public sealed class NetworkSelfCheckTests
         Assert.Contains("медиана", tiny.DetailRu, StringComparison.Ordinal);
         Assert.Contains("Условие, при котором это число о чём-то говорит", tiny.DetailRu, StringComparison.Ordinal);
         Assert.Contains("вторая отправка ждёт подтверждения первой", tiny.DetailRu, StringComparison.Ordinal);
-        Assert.Contains("прочитать не удалось", tiny.ActionRu, StringComparison.Ordinal);   // состояние неизвестно — сравнения нет
+        // Состояние неизвестно — сравнения нет, и это сказано и в подробности, и в действии.
+        Assert.Contains("Состояние настроек стека прочитать не удалось", tiny.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("Ничего не сравнивается", tiny.ActionRu, StringComparison.Ordinal);
         Assert.Contains("выигрышем не является", tiny.ActionRu, StringComparison.Ordinal);
 
         // Мало откликов — «проверить нельзя», а не «в порядке»: без числа утверждения нет.
