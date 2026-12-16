@@ -219,6 +219,16 @@ public class EngineChannelTests
             {
                 return;
             }
+            catch (System.IO.IOException)
+            {
+                // Клиент оборвал соединение по своему таймауту — это и есть проверяемый сценарий.
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                // Тот же обрыв, но другая грань: на загруженной машине чтение отменяется целиком.
+                return;
+            }
 
             await Task.Delay(TimeSpan.FromMilliseconds(1500));   // «служба занята»: ответа нет
         });

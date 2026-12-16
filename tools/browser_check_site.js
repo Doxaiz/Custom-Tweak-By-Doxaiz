@@ -4,7 +4,11 @@
 // работоспособность меню и пресетов подтверждается здесь: кликаем как пользователь и смотрим,
 // какой экран реально виден на странице (offsetParent + размеры), и сохраняем скриншоты.
 //
-// Запуск: NODE_PATH=/var/tmp node tools/browser_check_site.js docs/custom-tweak-by-doxaiz.html /var/tmp/shots
+// Запуск вручную: NODE_PATH=/var/tmp node tools/browser_check_site.js docs/custom-tweak-by-doxaiz.html /var/tmp/shots
+//
+// Почему вручную: нужен настоящий Chrome, а его нельзя скачать на сборочной машине без сети
+// к загрузчику. Поэтому инструмент существует и работает у человека, но автоматически не бежит —
+// и говорит об этом прямо, чтобы его не считали частью сборки (P14 у tools/preflight.py).
 
 const fs = require('fs');
 const path = require('path');
@@ -12,6 +16,11 @@ const puppeteer = require('puppeteer');
 
 const FILE = path.resolve(process.argv[2] || 'docs/custom-tweak-by-doxaiz.html');
 const OUT = process.argv[3] || '/var/tmp/shots';
+
+// Числа — из каталога, из которого собрана страница. Вписанная копия врёт после первой правки
+// каталога, и проверка при этом выглядит правой (P16 в tools/preflight.py следит за этим).
+const CATALOG = JSON.parse(fs.readFileSync(path.join(path.dirname(FILE), 'catalog.json'), 'utf8'));
+const presetSize = (name) => (CATALOG.presets.find((p) => p.preset === name) || { tweakCount: -1 }).tweakCount;
 
 let ok = 0;
 const problems = [];
@@ -164,8 +173,10 @@ const check = (name, condition, detail) => {
     return { low: count('in-low'), speed: count('in-speed'), fps: count('in-fps'), glued };
   });
   check('классы пресетов на карточках не склеены', membership.glued === 0, `склеено ${membership.glued}`);
-  check('состав пресетов: 19 «Низкий пинг» / 5 «Скорость» / 23 «Кадры»',
-    membership.low === 19 && membership.speed === 5 && membership.fps === 23, JSON.stringify(membership));
+  check(`состав пресетов: ${presetSize('Низкий пинг')} «Низкий пинг» / ${presetSize('Скорость')} «Скорость» / `
+    + `${presetSize('Кадры')} «Кадры»`,
+  membership.low === presetSize('Низкий пинг') && membership.speed === presetSize('Скорость')
+    && membership.fps === presetSize('Кадры'), JSON.stringify(membership));
 
   await clickSeg('Низкий пинг');
   const lowDim = await dimmed();
@@ -232,7 +243,8 @@ const check = (name, condition, detail) => {
 
   const recommendedOn = await page.evaluate(() => [...document.querySelectorAll('#page-tweaks .tw .sw input')]
     .filter(i => i.checked).length);
-  check('по умолчанию включено 23 твика из 47', recommendedOn === 23, `включено ${recommendedOn}`);
+  check(`по умолчанию включено ${CATALOG.verdicts.recommendCount} твика из ${CATALOG.tweakCount}`,
+    recommendedOn === CATALOG.verdicts.recommendCount, `включено ${recommendedOn}`);
 
   // ── живой ползунок отдельного твика всё ещё работает ──────────────────────────────────────
   const toggled = await page.evaluate(() => {
