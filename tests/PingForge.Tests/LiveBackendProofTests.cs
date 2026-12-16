@@ -670,6 +670,12 @@ public sealed class LiveBackendProofTests
         Assert.Contains("GainVerdict.Evaluate(earlier.SamplesMs, samples)", wiring, StringComparison.Ordinal);
         Assert.Contains("прошлый замер", wiring, StringComparison.Ordinal);
         Assert.Contains("сейчас — с ними", wiring, StringComparison.Ordinal);
+        // Пинг до сервера игры: тот замер, о котором человек спрашивает, с названным способом.
+        Assert.Contains("CheckGamePingAsync", wiring, StringComparison.Ordinal);
+        Assert.Contains("MeasureIcmpEchoAsync", wiring, StringComparison.Ordinal);
+        Assert.Contains("SessionBaselineStore.GamePingPath", wiring, StringComparison.Ordinal);
+        Assert.Contains("EvaluateGamePing", wiring, StringComparison.Ordinal);
+
         // Проверка только читает: ни записи значений, ни создания ключей.
         Assert.DoesNotContain("SetValue(", wiring, StringComparison.Ordinal);
         Assert.DoesNotContain("CreateSubKey(", wiring, StringComparison.Ordinal);

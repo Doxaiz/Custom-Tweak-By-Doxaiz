@@ -64,6 +64,7 @@ internal static class NetworkCheckWiring
                 await GuardedAsync(NetworkCheckItemKind.BackgroundDownloads, "Фоновые загрузки", () => CheckBackgroundAsync(active, ct), ct).ConfigureAwait(false),
                 await GuardedAsync(NetworkCheckItemKind.RightsAndService, "Права и служба", () => CheckRightsAsync(ct), ct).ConfigureAwait(false),
                 await GuardedAsync(NetworkCheckItemKind.SmallWrites, "Стек: мелкие отправки подряд", () => CheckSmallWritesAsync(ct), ct).ConfigureAwait(false),
+                await GuardedAsync(NetworkCheckItemKind.GamePing, "Пинг до сервера игры", () => CheckGamePingAsync(ct), ct).ConfigureAwait(false),
             };
 
             return new NetworkSelfCheckReport(items);
@@ -95,8 +96,8 @@ internal static class NetworkCheckWiring
             // «до/после» имеет смысл только тогда, когда известно, что именно изменилось между замерами.
             (bool? nagleOff, string stateRu) = ReadNagleState();
 
-            var store = new SmallWritesBaselineStore(SmallWritesBaselineStore.DefaultPath);
-            SmallWritesBaseline? earlier = store.Load();
+            var store = new SessionBaselineStore(SessionBaselineStore.SmallWritesPath);
+            SessionBaseline? earlier = store.Load();
 
             GainVerdict? gain = null;
             string? conditionRu = null;
@@ -119,7 +120,7 @@ internal static class NetworkCheckWiring
             {
                 // Базой становится каждый состоявшийся замер: и «без настроек» (с ним потом сравнивать),
                 // и «с настройками» (иначе один и тот же выигрыш считался бы при каждом запуске).
-                store.Save(new SmallWritesBaseline(host, port, nagleOff.Value, DateTimeOffset.UtcNow, samples));
+                store.Save(new SessionBaseline(host, port, nagleOff.Value, DateTimeOffset.UtcNow, samples));
             }
 
             return NetworkCheckEvaluators.EvaluateSmallWrites(
@@ -129,6 +130,126 @@ internal static class NetworkCheckWiring
                 conditionRu,
                 settingsOff: nagleOff,
                 settingsRu: stateRu);
+        }
+
+        /// <summary>
+        /// Задержка до адреса выбранной игры — тот пинг, о котором человек и спрашивает.
+        ///
+        /// Способ замера называется прямо: ICMP-эхо по адресу сервера. Это не игровой поток: живой поток
+        /// видит служба (у окна нет прав на статистику соединений), поэтому здесь эхо. Если сервер эхо
+        /// не пускает, пункт говорит это причиной, а не показывает ноль и не зеленеет.
+        /// </summary>
+        private async Task<NetworkCheckItemResult> CheckGamePingAsync(CancellationToken ct)
+        {
+            string? endpoint = currentEndpoint();
+            IPAddress? server = ParseEndpoint(endpoint);
+            if (server is null)
+            {
+                return NetworkCheckEvaluators.EvaluateGamePing(
+                    [],
+                    "сервера игры",
+                    failureRu: "сервер игры не выбран — сравнивать нечего.");
+            }
+
+            (List<double> samples, string? failureRu) = await MeasureIcmpEchoAsync(server, exchanges: 15, ct).ConfigureAwait(false);
+            if (failureRu is not null)
+            {
+                return NetworkCheckEvaluators.EvaluateGamePing(samples, server.ToString(), failureRu: failureRu);
+            }
+
+            (bool? nagleOff, string stateRu) = ReadNagleState();
+            var store = new SessionBaselineStore(SessionBaselineStore.GamePingPath);
+            SessionBaseline? earlier = store.Load();
+
+            int port = endpoint is not null && endpoint.Contains(':')
+                ? (int.TryParse(endpoint[(endpoint.LastIndexOf(':') + 1)..], out int parsedPort) ? parsedPort : 0)
+                : 0;
+
+            GainVerdict? gain = null;
+            string? conditionRu = null;
+            if (nagleOff is not null
+                && earlier is { NagleOff: false }
+                && earlier.SameTarget(server.ToString(), port)
+                && earlier.SamplesMs.Count >= GainVerdict.MinimumSamples
+                && samples.Count >= GainVerdict.MinimumSamples)
+            {
+                gain = GainVerdict.Evaluate(earlier.SamplesMs, samples);
+                conditionRu =
+                    $"прошлый замер {earlier.MeasuredAt.ToLocalTime():dd.MM.yyyy HH:mm} шёл без этих настроек, " +
+                    $"сейчас — с ними ({stateRu})";
+            }
+
+            if (nagleOff is not null && samples.Count > 0)
+            {
+                store.Save(new SessionBaseline(server.ToString(), port, nagleOff.Value, DateTimeOffset.UtcNow, samples));
+            }
+
+            return NetworkCheckEvaluators.EvaluateGamePing(
+                samples, server.ToString(), gain, conditionRu, settingsOff: nagleOff, settingsRu: stateRu);
+        }
+
+        /// <summary>
+        /// Столько эхо-запросов и с таким сроком, чтобы замер не тянулся дольше нескольких секунд:
+        /// проверка — не инструмент нагрузочного теста. Молчание сервера различается по причине:
+        /// «не отвечает вовсе» и «сеть недостижима» — разные факты.
+        /// </summary>
+        private static async Task<(List<double> Samples, string? FailureRu)> MeasureIcmpEchoAsync(
+            IPAddress target, int exchanges, CancellationToken ct)
+        {
+            var samples = new List<double>();
+            int timeouts = 0;
+            string? hardFailure = null;
+
+            using var ping = new Ping();
+            for (int i = 0; i < exchanges; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    // Ровно тот вызов, который умеет .NET: адрес и срок ожидания. Полезная нагрузка
+                    // по умолчанию — 32 байта, как у обычного ping.exe.
+                    PingReply reply = await ping.SendPingAsync(target, 700).ConfigureAwait(false);
+
+                    switch (reply.Status)
+                    {
+                        case IPStatus.Success:
+                            samples.Add(reply.RoundtripTime);
+                            break;
+
+                        case IPStatus.TimedOut:
+                            timeouts++;
+                            break;
+
+                        case IPStatus.DestinationHostUnreachable or IPStatus.DestinationNetworkUnreachable
+                            or IPStatus.DestinationPortUnreachable or IPStatus.DestinationUnreachable:
+                            hardFailure = "адрес сервера недостижим по сети.";
+                            break;
+
+                        default:
+                            timeouts++;
+                            break;
+                    }
+                }
+                catch (Exception)
+                {
+                    // Своими словами: проба не выполнена. Если так каждый раз — пункт скажет это фактом.
+                    hardFailure ??= "эхо-запрос отправить не удалось.";
+                }
+
+                if (hardFailure is not null)
+                {
+                    break;
+                }
+            }
+
+            if (samples.Count == 0)
+            {
+                return (samples, hardFailure ?? (timeouts > 0
+                    ? "сервер не ответил ни на один эхо-запрос из " + exchanges + ": ICMP до него закрыт или он отвечает только на игровой протокол."
+                    : null));
+            }
+
+            return (samples, hardFailure);
         }
 
         /// <summary>

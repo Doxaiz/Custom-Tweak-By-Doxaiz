@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace PingForge.App.ViewModels;
 
 /// <summary>
-/// Прошлый замер мелких отправок вместе с тем, что программа про него знает точно: адрес, состояние
+/// Прошлый замер вместе с тем, что программа про него знает точно: адрес, способ замера, состояние
 /// настроек стека на момент замера и сами отклики.
 /// </summary>
 /// <remarks>
@@ -14,7 +14,7 @@ namespace PingForge.App.ViewModels;
 /// лежит состояние записи в реестре, прочитанное в момент замера: по нему программа и говорит, что
 /// именно сравнивает, а не догадывается.
 /// </remarks>
-public sealed record SmallWritesBaseline(
+public sealed record SessionBaseline(
     string Host,
     int Port,
     bool NagleOff,
@@ -30,19 +30,23 @@ public sealed record SmallWritesBaseline(
 /// Хранение прошлого замера в папке программы. Чтение и запись не бросают наружу: файл — удобство,
 /// а не условие проверки, и его отсутствие или порча не должны ломать «Проверить сеть».
 /// </summary>
-public sealed class SmallWritesBaselineStore(string path)
+public sealed class SessionBaselineStore(string path)
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     /// <summary>Обычное место: та же папка, где лежит журнал запуска программы.</summary>
-    public static string DefaultPath => System.IO.Path.Combine(
+    public static string Folder => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "CustomTweakByDoxaiz",
-        "small-writes-baseline.json");
+        "CustomTweakByDoxaiz");
+
+    /// <summary>База мелких отправок (стек) и база пинга до сервера игры — разные замеры, разные файлы.</summary>
+    public static string SmallWritesPath => System.IO.Path.Combine(Folder, "small-writes-baseline.json");
+
+    public static string GamePingPath => System.IO.Path.Combine(Folder, "game-ping-baseline.json");
 
     public string Path { get; } = path;
 
-    public SmallWritesBaseline? Load()
+    public SessionBaseline? Load()
     {
         try
         {
@@ -57,7 +61,7 @@ public sealed class SmallWritesBaselineStore(string path)
                 return null;
             }
 
-            return new SmallWritesBaseline(
+            return new SessionBaseline(
                 stored.Host,
                 stored.Port,
                 stored.NagleOff,
@@ -71,7 +75,7 @@ public sealed class SmallWritesBaselineStore(string path)
         }
     }
 
-    public void Save(SmallWritesBaseline baseline)
+    public void Save(SessionBaseline baseline)
     {
         try
         {

@@ -68,6 +68,7 @@ public sealed class NetworkSelfCheckTests
         Item(NetworkCheckItemKind.BackgroundDownloads, NetworkCheckStatus.Ok),
         Item(NetworkCheckItemKind.RightsAndService, NetworkCheckStatus.Ok),
         Item(NetworkCheckItemKind.SmallWrites, NetworkCheckStatus.Ok),
+        Item(NetworkCheckItemKind.GamePing, NetworkCheckStatus.Ok),
     ]);
 
     private static NetworkCheckViewModel Create(FakeRunner runner, List<string>? applied = null) =>
@@ -89,19 +90,19 @@ public sealed class NetworkSelfCheckTests
     }
 
     [Fact]
-    public async Task Прогон_даёт_восемь_пунктов_а_bufferbloat_ждёт_согласия()
+    public async Task Прогон_даёт_девять_пунктов_а_bufferbloat_ждёт_согласия()
     {
         var runner = new FakeRunner();
         NetworkCheckViewModel model = Create(runner);
 
         await model.CheckCommand.ExecuteAsync();
 
-        Assert.Equal(8, model.Items.Count);
+        Assert.Equal(9, model.Items.Count);
         Assert.Equal(
             [NetworkCheckItemKind.Mtu, NetworkCheckItemKind.Dns, NetworkCheckItemKind.DoubleNat,
              NetworkCheckItemKind.Bufferbloat, NetworkCheckItemKind.Wifi,
              NetworkCheckItemKind.BackgroundDownloads, NetworkCheckItemKind.RightsAndService,
-             NetworkCheckItemKind.SmallWrites],
+             NetworkCheckItemKind.SmallWrites, NetworkCheckItemKind.GamePing],
             model.Items.Select(i => i.Result.Kind).ToArray());
 
         NetworkCheckItemViewModel bloat = model.Items.Single(i => i.Result.Kind == NetworkCheckItemKind.Bufferbloat);
@@ -328,12 +329,12 @@ public sealed class NetworkSelfCheckTests
         // ── Прошлый замер на диске ──────────────────────────────────────────────────────────────
         string dir = Path.Combine(Path.GetTempPath(), "c7-baseline-" + Guid.NewGuid().ToString("N"));
         string file = Path.Combine(dir, "small-writes-baseline.json");
-        var store = new SmallWritesBaselineStore(file);
+        var store = new SessionBaselineStore(file);
 
         Assert.Null(store.Load());   // файла нет — сравнивать не с чем, и это не ошибка
-        store.Save(new SmallWritesBaseline("example.com", 80, false, new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero), before));
+        store.Save(new SessionBaseline("example.com", 80, false, new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero), before));
 
-        SmallWritesBaseline? saved = new SmallWritesBaselineStore(file).Load();
+        SessionBaseline? saved = new SessionBaselineStore(file).Load();
         Assert.NotNull(saved);
         Assert.True(saved!.SameTarget("example.com", 80));
         Assert.False(saved.SameTarget("example.com", 4242));       // другой порт — другой замер
@@ -341,8 +342,42 @@ public sealed class NetworkSelfCheckTests
         Assert.False(saved.NagleOff);                              // состояние настроек записано вместе с числами
         Assert.Equal(before.ToArray(), saved.SamplesMs.ToArray());                     // числа не переокругляются
 
+        // ── Пинг до сервера игры ───────────────────────────────────────────────────────────────
+        // Способ замера называется в тексте всегда: ICMP-эхо — это не игровой поток.
+        NetworkCheckItemResult ping = NetworkCheckEvaluators.EvaluateGamePing(
+            [45, 46, 44, 45, 47, 45, 44, 46, 45, 45], "203.0.113.7",
+            gain: null, conditionRu: null,
+            settingsOff: false, settingsRu: "Ethernet 3: TcpAckFrequency=не выставлено, TCPNoDelay=не выставлено");
+
+        Assert.Equal(NetworkCheckStatus.Ok, ping.Status);
+        Assert.Contains("медиана 45 мс", ping.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("ICMP-эхо", ping.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("это не игровой поток", ping.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("Нейгл не отключён", ping.DetailRu, StringComparison.Ordinal);
+
+        // Сервер молчит — это «проверить нельзя» с причиной, а не ноль и не «в порядке».
+        NetworkCheckItemResult silent = NetworkCheckEvaluators.EvaluateGamePing(
+            [], "203.0.113.7", failureRu: "сервер не ответил ни на один эхо-запрос из 15.");
+        Assert.Equal(NetworkCheckStatus.CannotCheck, silent.Status);
+        Assert.Contains("сервер не ответил", silent.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("не значит «всё хорошо»", silent.DetailRu, StringComparison.Ordinal);
+
+        // И сравнение двух своих замеров тем же правилом интервала.
+        GainVerdict pingNoise = GainVerdict.Evaluate(
+            [45, 46, 44, 45, 47, 45, 44, 46, 45, 45, 46, 44],
+            [45, 45.5, 44.5, 46, 45, 44, 46, 45, 45.5, 44.5, 45, 45.5]);
+        Assert.Equal(GainOutcome.WithinNoise, pingNoise.Outcome);
+
+        NetworkCheckItemResult pingNoiseItem = NetworkCheckEvaluators.EvaluateGamePing(
+            [45, 45.5, 44.5, 46, 45, 44, 46, 45, 45.5, 44.5, 45, 45.5], "203.0.113.7",
+            pingNoise, "прошлый замер 01.01.2026 10:00 шёл без этих настроек, сейчас — с ними (Ethernet 3: TcpAckFrequency=1, TCPNoDelay=1)");
+
+        Assert.Contains("в пределах шума", pingNoiseItem.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("Условие, по которому вынесено", pingNoiseItem.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("порог в половину миллисекунды", pingNoiseItem.DetailRu, StringComparison.Ordinal);
+
         File.WriteAllText(file, "не json");
-        Assert.Null(new SmallWritesBaselineStore(file).Load());    // порченый файл — не повод врать вчерашними числами
+        Assert.Null(new SessionBaselineStore(file).Load());    // порченый файл — не повод врать вчерашними числами
         Directory.Delete(dir, recursive: true);
     }
 

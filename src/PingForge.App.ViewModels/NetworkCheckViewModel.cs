@@ -9,7 +9,7 @@ using PingForge.Probing;
 namespace PingForge.App.ViewModels;
 
 /// <summary>
-/// Восемь проверок кнопки «Проверить сеть» (задача G) — в том порядке, в каком их видит человек.
+/// Девять проверок кнопки «Проверить сеть» (задача G) — в том порядке, в каком их видит человек.
 /// Bufferbloat стоит на своём месте в списке, но запускается отдельно: только по явному согласию.
 /// </summary>
 public enum NetworkCheckItemKind
@@ -27,6 +27,11 @@ public enum NetworkCheckItemKind
     /// и задержанных подтверждений.
     /// </summary>
     SmallWrites,
+
+    /// <summary>
+    /// Задержка до сервера выбранной игры: тот пинг, о котором человек и спрашивает.
+    /// </summary>
+    GamePing,
 }
 
 /// <summary>
@@ -96,7 +101,7 @@ public sealed record NetworkSelfCheckReport(IReadOnlyList<NetworkCheckItemResult
 /// </summary>
 public interface INetworkSelfCheck
 {
-    /// <summary>Семь проверок чтения и замеров. Каждый пункт — с одним из честных статусов.</summary>
+    /// <summary>Восемь проверок чтения и замеров. Каждый пункт — с одним из честных статусов.</summary>
     Task<NetworkSelfCheckReport> RunAsync(CancellationToken ct = default);
 
     /// <summary>Замер bufferbloat — ТОЛЬКО после согласия человека: канал нагружается на 10 секунд.</summary>
@@ -121,6 +126,7 @@ internal sealed class UnavailableNetworkSelfCheck : INetworkSelfCheck
             Item(NetworkCheckItemKind.BackgroundDownloads, "Фоновые загрузки"),
             Item(NetworkCheckItemKind.RightsAndService, "Права и служба"),
             Item(NetworkCheckItemKind.SmallWrites, "Стек: мелкие отправки подряд"),
+            Item(NetworkCheckItemKind.GamePing, "Пинг до сервера игры"),
         ]));
 
     public Task<NetworkCheckItemResult> RunBufferbloatAsync(CancellationToken ct = default) =>
@@ -199,6 +205,7 @@ public static class NetworkCheckEvaluators
     private const string BackgroundTitleRu = "Фоновые загрузки";
     private const string RightsTitleRu = "Права и служба";
     private const string SmallWritesTitleRu = "Стек: мелкие отправки подряд";
+    private const string GamePingTitleRu = "Пинг до сервера игры";
 
     /// <summary>Порог «эфир зашумлён»: столько соседних сетей вокруг уже держит Wi-Fi в очередях.</summary>
     private const int WifiBusyNetworkCount = 10;
@@ -353,6 +360,107 @@ public static class NetworkCheckEvaluators
     /// это «в пределах шума», и так и говорится. Условие вывода называется в тексте: адрес, машина и
     /// то изменение, которое программа прочитала в реестре до и после.
     /// </summary>
+    // ── Пинг до сервера игры ────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Тот пинг, о котором человек спрашивает: задержка до адреса выбранной игры.
+    ///
+    /// Здесь важнее всего не соврать о способе. Число получено ICMP-эхо по адресу сервера — это не
+    /// игровой поток: сервер может отвечать на эхо и при этом иметь другой путь для UDP, а может не
+    /// отвечать вовсе. Поэтому способ называется в тексте всегда, а «сервер молчит» — это
+    /// «проверить нельзя» с причиной, а не «всё в порядке».
+    /// </summary>
+    public static NetworkCheckItemResult EvaluateGamePing(
+        IReadOnlyList<double> samplesMs,
+        string targetRu,
+        GainVerdict? gain = null,
+        string? conditionRu = null,
+        bool? settingsOff = null,
+        string? settingsRu = null,
+        string? failureRu = null)
+    {
+        ArgumentNullException.ThrowIfNull(samplesMs);
+
+        if (gain is not null)
+        {
+            string conditions = string.IsNullOrWhiteSpace(conditionRu)
+                ? $"Условие, по которому вынесено: на этой же машине и на том же адресе {targetRu}, состояние стека между замерами изменилось."
+                : $"Условие, по которому вынесено: на этой же машине и на том же адресе {targetRu}; {conditionRu}.";
+
+            string numbers =
+                $"Медиана {gain.MedianBeforeMs:0.#} → {gain.MedianAfterMs:0.#} мс " +
+                $"({gain.BeforeSamples} и {gain.AfterSamples} откликов), разница {gain.GainMs:+0.#;-0.#;0} мс, " +
+                $"ДИ {gain.CiLowMs:0.#}…{gain.CiHighMs:0.#} мс.";
+
+            return gain.Outcome switch
+            {
+                GainOutcome.Confirmed => new NetworkCheckItemResult(NetworkCheckItemKind.GamePing, GamePingTitleRu,
+                    NetworkCheckStatus.Ok, NetworkCheckPriority.Info,
+                    $"{numbers} Выигрыш подтверждён: нижняя граница интервала выше порога 0,5 мс. {conditions} " +
+                    "Способ замера — ICMP-эхо по адресу сервера: это не игровой поток, но задержка до того же адреса.",
+                    "Ничего делать не нужно. Сравнить ещё раз можно так: откатите набор, запустите проверку, примените и запустите снова."),
+
+                GainOutcome.WithinNoise => new NetworkCheckItemResult(NetworkCheckItemKind.GamePing, GamePingTitleRu,
+                    NetworkCheckStatus.Ok, NetworkCheckPriority.Info,
+                    $"{numbers} Выигрыш не подтверждён: разница в пределах шума — нижняя граница интервала не выше порога 0,5 мс " +
+                    $"(порог в половину миллисекунды — шаг целочисленного отклика Windows). {conditions}",
+                    "Так и говорится, а не «стало лучше»: обещать сокращение, которого замер не показывает, нельзя. " +
+                    "Задержку на этом участке задаёт канал, Wi-Fi, провайдер или сам сервер."),
+
+                GainOutcome.Worse => new NetworkCheckItemResult(NetworkCheckItemKind.GamePing, GamePingTitleRu,
+                    NetworkCheckStatus.Attention, NetworkCheckPriority.Medium,
+                    $"{numbers} Стало хуже: интервал целиком ниже нуля, задержка выросла выше шума. {conditions}",
+                    "Откатите набор и запустите проверку снова — программа сравнит те же два состояния в обратную сторону."),
+
+                _ => new NetworkCheckItemResult(NetworkCheckItemKind.GamePing, GamePingTitleRu,
+                    NetworkCheckStatus.CannotCheck, NetworkCheckPriority.Info,
+                    $"Сравнение не вынесено — {gain.SummaryRu} {conditions}",
+                    "Для вывода нужно не меньше 8 откликов в каждом замере. Запустите проверку, когда канал свободен."),
+            };
+        }
+
+        if (!string.IsNullOrWhiteSpace(failureRu))
+        {
+            return new NetworkCheckItemResult(NetworkCheckItemKind.GamePing, GamePingTitleRu,
+                NetworkCheckStatus.CannotCheck, NetworkCheckPriority.Info,
+                $"Задержка до {targetRu} не измерена: {failureRu} Это не значит «всё хорошо» — числа просто нет.",
+                "Выберите игру на вкладке «Игры» и запустите проверку снова, когда игра запущена. " +
+                "Если сервер не отвечает на эхо-запросы, пинг видно только в живой сессии — её показывает главное окно, а не эта проверка.");
+        }
+
+        if (samplesMs.Count < SmallWritesMinSamples)
+        {
+            return new NetworkCheckItemResult(NetworkCheckItemKind.GamePing, GamePingTitleRu,
+                NetworkCheckStatus.CannotCheck, NetworkCheckPriority.Info,
+                $"Задержка до {targetRu} не измерилась: откликов {samplesMs.Count} из {SmallWritesMinSamples}. Числа нет — и утверждения нет.",
+                "Запустите проверку снова, когда канал свободен: без числа этот пункт ничего не говорит.");
+        }
+
+        List<double> sorted = samplesMs.OrderBy(value => value).ToList();
+        int middle = sorted.Count / 2;
+        double median = sorted.Count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+
+        string settings = settingsOff switch
+        {
+            true => $" Настройки стека на момент замера: {NamedSettings(settingsRu)} — Нейгл отключён.",
+            false => $" Настройки стека на момент замера: {NamedSettings(settingsRu)} — Нейгл не отключён.",
+            _ => " Состояние настроек стека прочитать не удалось, поэтому сравнение с прошлым замером не состоится.",
+        };
+
+        string next = settingsOff switch
+        {
+            false => "Примените набор «низкий пинг» и запустите проверку снова: окно запомнило этот замер и сравнит две серии.",
+            true => "Настройки уже стоят. Чтобы сравнить, откатите набор, запустите проверку, примените снова и запустите ещё раз.",
+            _ => "Сравнения не будет, пока состояние реестра не прочитается.",
+        };
+
+        return new NetworkCheckItemResult(NetworkCheckItemKind.GamePing, GamePingTitleRu,
+            NetworkCheckStatus.Ok, NetworkCheckPriority.Info,
+            $"Задержка до {targetRu}: медиана {median:0.#} мс по {samplesMs.Count} откликам, худший {sorted[^1]:0.#} мс. " +
+            "Способ замера — ICMP-эхо по адресу сервера: это не игровой поток, и пинг в игре может отличаться." + settings,
+            next + " Само по себе число выигрышем не является.");
+    }
+
     private static string NamedSettings(string? settingsRu) =>
         string.IsNullOrWhiteSpace(settingsRu) ? "значение не названо" : settingsRu;
 
@@ -827,6 +935,7 @@ public sealed class NetworkCheckViewModel : ObservableObject
         NetworkCheckItemKind.BackgroundDownloads,
         NetworkCheckItemKind.RightsAndService,
         NetworkCheckItemKind.SmallWrites,
+        NetworkCheckItemKind.GamePing,
     ];
 
     private readonly INetworkSelfCheck _runner;
