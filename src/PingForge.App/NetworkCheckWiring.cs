@@ -139,7 +139,7 @@ internal static class NetworkCheckWiring
         /// видит служба (у окна нет прав на статистику соединений), поэтому здесь эхо. Если сервер эхо
         /// не пускает, пункт говорит это причиной, а не показывает ноль и не зеленеет.
         /// </summary>
-        private static async Task<NetworkCheckItemResult> CheckGamePingAsync(CancellationToken ct)
+        private async Task<NetworkCheckItemResult> CheckGamePingAsync(CancellationToken ct)
         {
             string? endpoint = currentEndpoint();
             IPAddress? server = ParseEndpoint(endpoint);
@@ -201,15 +201,14 @@ internal static class NetworkCheckWiring
             string? hardFailure = null;
 
             using var ping = new Ping();
-            byte[] payload = new byte[32];
             for (int i = 0; i < exchanges; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    PingReply reply = await ping
-                        .SendPingAsync(target, TimeSpan.FromMilliseconds(700), payload, ct)
-                        .ConfigureAwait(false);
+                    // Ровно тот вызов, который умеет .NET: адрес и срок ожидания. Полезная нагрузка
+                    // по умолчанию — 32 байта, как у обычного ping.exe.
+                    PingReply reply = await ping.SendPingAsync(target, 700).ConfigureAwait(false);
 
                     switch (reply.Status)
                     {
