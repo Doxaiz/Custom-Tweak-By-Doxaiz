@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using PingForge.Core.Models;
+using PingForge.Core.Statistics;
 using PingForge.Probing;
 
 namespace PingForge.App.ViewModels;
@@ -273,9 +274,26 @@ public static class NetworkCheckEvaluators
     /// машине и на том же адресе, до и после применения набора. Поэтому пункт так и говорит, а не
     /// выдаёт «в порядке» за выигрыш.
     /// </summary>
-    public static NetworkCheckItemResult EvaluateSmallWrites(IReadOnlyList<double> samplesMs, string targetRu)
+    /// <param name="samplesMs">Отклики этого замера, в миллисекундах.</param>
+    /// <param name="targetRu">Адрес, на который шёл замер, — он называется в тексте всегда.</param>
+    /// <param name="gain">
+    /// Сравнение с прошлым замером, когда оно законно: тот же адрес, та же машина и состояние стека
+    /// между замерами изменилось по чтению реестра. Пусто — сравнивать было не с чем, и пункт говорит
+    /// только про этот замер.
+    /// </param>
+    /// <param name="conditionRu">Что именно программа знает об изменении между замерами.</param>
+    public static NetworkCheckItemResult EvaluateSmallWrites(
+        IReadOnlyList<double> samplesMs,
+        string targetRu,
+        GainVerdict? gain = null,
+        string? conditionRu = null)
     {
         ArgumentNullException.ThrowIfNull(samplesMs);
+
+        if (gain is not null)
+        {
+            return JudgeSmallWritesGain(gain, targetRu, conditionRu);
+        }
 
         if (samplesMs.Count < SmallWritesMinSamples)
         {
@@ -300,6 +318,54 @@ public static class NetworkCheckEvaluators
             "именно так и ведут себя алгоритм Нейгла и задержанные подтверждения.",
             "Сравнивать можно только с этим же числом на этой же машине и этом же адресе: примените набор «низкий пинг» " +
             "и запустите проверку снова. Само по себе число выигрышем не является.");
+    }
+
+    /// <summary>
+    /// «До/после» по живой сессии: два одинаковых замера вокруг изменения настроек стека.
+    ///
+    /// Правило то же, что в живой проверке на сборочной машине: выигрыш засчитывается, только когда
+    /// нижняя граница доверительного интервала выше порога 0,5 мс; интервал, накрывающий ноль, —
+    /// это «в пределах шума», и так и говорится. Условие вывода называется в тексте: адрес, машина и
+    /// то изменение, которое программа прочитала в реестре до и после.
+    /// </summary>
+    private static NetworkCheckItemResult JudgeSmallWritesGain(GainVerdict gain, string targetRu, string? conditionRu)
+    {
+        string numbers =
+            $"Медиана {gain.MedianBeforeMs:0.#} → {gain.MedianAfterMs:0.#} мс " +
+            $"({gain.BeforeSamples} и {gain.AfterSamples} откликов), разница {gain.GainMs:+0.#;-0.#;0} мс, " +
+            $"ДИ {gain.CiLowMs:0.#}…{gain.CiHighMs:0.#} мс.";
+        string condition = string.IsNullOrWhiteSpace(conditionRu)
+            ? $"Условие, по которому вынесено: на этой же машине и на том же адресе {targetRu}, а состояние стека между замерами изменилось."
+            : $"Условие, по которому вынесено: на этой же машине и на том же адресе {targetRu}; {conditionRu}.";
+
+        return gain.Outcome switch
+        {
+            GainOutcome.Confirmed => new NetworkCheckItemResult(NetworkCheckItemKind.SmallWrites, SmallWritesTitleRu,
+                NetworkCheckStatus.Ok, NetworkCheckPriority.Info,
+                $"{numbers} Выигрыш подтверждён: интервал не накрывает ноль и нижняя граница выше порога 0,5 мс. {condition} " +
+                "Это ваши числа, а не замер на сборочной машине.",
+                "Ничего делать не нужно: набор уже применён и на этой машине он дал измеренное сокращение. " +
+                "Сравнить ещё раз можно так: откройте «Откатить», запустите проверку, примените набор и запустите снова."),
+
+            GainOutcome.WithinNoise => new NetworkCheckItemResult(NetworkCheckItemKind.SmallWrites, SmallWritesTitleRu,
+                NetworkCheckStatus.Ok, NetworkCheckPriority.Info,
+                $"{numbers} Выигрыш не подтверждён: разница в пределах шума — нижняя граница интервала не выше порога 0,5 мс. " +
+                $"{condition} Значит, на этой машине и этом адресе сокращения от настроек стека не видно.",
+                "Так и должно быть сказано: обещать сокращение, которого замер не показывает, нельзя. " +
+                "Задержку на этом участке задаёт не стек, а канал, Wi-Fi или сам сервер — их настройками Windows не сократить. " +
+                "Если хотите проверить ещё раз, откатите набор, запустите проверку, примените снова и запустите ещё раз."),
+
+            GainOutcome.Worse => new NetworkCheckItemResult(NetworkCheckItemKind.SmallWrites, SmallWritesTitleRu,
+                NetworkCheckStatus.Attention, NetworkCheckPriority.Medium,
+                $"{numbers} Стало хуже: интервал целиком ниже нуля, то есть задержка выросла выше шума. {condition}",
+                "Откатите набор «низкий пинг»: на этой машине он дал рост задержки, а не сокращение. " +
+                "После отката запустите проверку снова — программа сравнит те же два состояния в обратную сторону."),
+
+            _ => new NetworkCheckItemResult(NetworkCheckItemKind.SmallWrites, SmallWritesTitleRu,
+                NetworkCheckStatus.CannotCheck, NetworkCheckPriority.Info,
+                $"Сравнение не вынесено — {gain.SummaryRu} {condition}",
+                "Для вывода нужно не меньше 8 откликов в каждом замере. Запустите проверку ещё раз, когда канал свободен."),
+        };
     }
 
     public static NetworkCheckItemResult EvaluateDns(IReadOnlyList<DnsResolverBenchmarkResult> results)
@@ -845,7 +911,7 @@ public sealed class NetworkCheckViewModel : ObservableObject
         }
 
         IsBusy = true;
-        StatusRu = "Проверяем… Читаем состояние и меряем: MTU, DNS, первые хопы, эфир и фон. Ничего не меняется.";
+        StatusRu = "Проверяем… Читаем состояние и меряем: MTU, DNS, первые хопы, эфир, фон и мелкие отправки стека. Ничего не меняется.";
 
         try
         {

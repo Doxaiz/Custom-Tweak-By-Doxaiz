@@ -7,7 +7,9 @@ using System.Text.RegularExpressions;
 using PingForge.Analysis;
 using PingForge.App.ViewModels;
 using PingForge.Core.Abstractions;
+using Microsoft.Win32;
 using PingForge.Core.Models;
+using PingForge.Core.Statistics;
 using PingForge.Network.Windows;
 using PingForge.Probing;
 using PingForge.Tweaks.Windows;
@@ -86,9 +88,92 @@ internal static class NetworkCheckWiring
         {
             const string host = "example.com";
             const int port = 80;
+
             List<double> samples = await MeasurePipelinedExchangeAsync(host, port, exchanges: 15, ct).ConfigureAwait(false);
-            return NetworkCheckEvaluators.EvaluateSmallWrites(samples, $"{host}:{port}");
+
+            // Состояние записи читается в момент замера, а не берётся из настроек программы: сравнение
+            // «до/после» имеет смысл только тогда, когда известно, что именно изменилось между замерами.
+            (bool? nagleOff, string stateRu) = ReadNagleState();
+
+            var store = new SmallWritesBaselineStore(SmallWritesBaselineStore.DefaultPath);
+            SmallWritesBaseline? earlier = store.Load();
+
+            GainVerdict? gain = null;
+            string? conditionRu = null;
+
+            // Сравниваем только законную пару: тот же адрес, в прошлый раз настройки не стояли, сейчас
+            // стоят, и в обоих замерах хватает откликов. Всё остальное — не сравнение, а два разных дня.
+            if (nagleOff is true
+                && earlier is { NagleOff: false }
+                && earlier.SameTarget(host, port)
+                && earlier.SamplesMs.Count >= GainVerdict.MinimumSamples
+                && samples.Count >= GainVerdict.MinimumSamples)
+            {
+                gain = GainVerdict.Evaluate(earlier.SamplesMs, samples);
+                conditionRu =
+                    $"прошлый замер {earlier.MeasuredAt.ToLocalTime():dd.MM.yyyy HH:mm} шёл без этих настроек, " +
+                    $"сейчас — с ними ({stateRu})";
+            }
+
+            if (nagleOff is not null && samples.Count > 0)
+            {
+                // Базой становится каждый состоявшийся замер: и «без настроек» (с ним потом сравнивать),
+                // и «с настройками» (иначе один и тот же выигрыш считался бы при каждом запуске).
+                store.Save(new SmallWritesBaseline(host, port, nagleOff.Value, DateTimeOffset.UtcNow, samples));
+            }
+
+            return NetworkCheckEvaluators.EvaluateSmallWrites(samples, $"{host}:{port}", gain, conditionRu);
         }
+
+        /// <summary>
+        /// Стоит ли сейчас на активном интерфейсе отключение Нейгла — по тем же двум значениям, что пишет
+        /// набор: `TcpAckFrequency=1` и `TCPNoDelay=1`. Читаем ключ интерфейса, через который идёт маршрут
+        /// по умолчанию, а не первый попавшийся: значение на чужом интерфейсе ничего не значит.
+        ///
+        /// Не прочиталось — возвращаем «неизвестно»: тогда пункт не сравнивает и не сохраняет базу, потому
+        /// что сравнение опиралось бы на догадку о состоянии настроек.
+        /// </summary>
+        private static (bool? NagleOff, string StateRu) ReadNagleState()
+        {
+            try
+            {
+                NetworkInterface? active = NetworkInterface.GetAllNetworkInterfaces()
+                    .FirstOrDefault(nic =>
+                        nic.OperationalStatus == OperationalStatus.Up
+                        && nic.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                        && !TweakPlatformIsVirtual(nic)
+                        && nic.GetIPProperties().GatewayAddresses.Any(gateway =>
+                            gateway.Address.AddressFamily == AddressFamily.InterNetwork));
+
+                if (active is null)
+                {
+                    return (null, "активный интерфейс не найден");
+                }
+
+                string key = $@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{active.Id}";
+                using RegistryKey? iface = Registry.LocalMachine.OpenSubKey(key);
+                if (iface is null)
+                {
+                    return (false, $"{active.Name}: значения не выставлены");
+                }
+
+                object? ack = iface.GetValue("TcpAckFrequency");
+                object? noDelay = iface.GetValue("TCPNoDelay");
+                bool off = ack is int ackValue && ackValue == 1 && noDelay is int noDelayValue && noDelayValue == 1;
+                return (off,
+                    $"{active.Name}: TcpAckFrequency={ack?.ToString() ?? "не выставлено"}, " +
+                    $"TCPNoDelay={noDelay?.ToString() ?? "не выставлено"}");
+            }
+            catch (Exception)
+            {
+                return (null, "состояние настроек стека прочитать не удалось");
+            }
+        }
+
+        private static bool TweakPlatformIsVirtual(NetworkInterface nic) =>
+            nic.NetworkInterfaceType is NetworkInterfaceType.Tunnel or NetworkInterfaceType.Loopback
+            || nic.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
+            || nic.Description.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Замер: два коротких запроса подряд, затем ожидание обоих ответов. Соединение создаётся с

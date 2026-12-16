@@ -65,6 +65,9 @@
     <None Include="..\..\src\PingForge.Service.Windows\PipeClientInspector.cs" Link="checked-PipeClientInspector.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.Service.Host\ServiceProgram.cs" Link="checked-ServiceProgram.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.App\StartupGuard.cs" Link="checked-StartupGuard.cs" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Окно «Проверить сеть»: сторож сверяет, что сравнение «до/после» делается по живому замеру
+         и по прочитанному состоянию реестра, а не по догадке. -->
+    <None Include="..\..\src\PingForge.App\NetworkCheckWiring.cs" Link="checked-NetworkCheckWiring.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.App\SelfCheck.cs" Link="checked-SelfCheck.cs" CopyToOutputDirectory="PreserveNewest" />
     <!-- Волна 48: сторож видит, откуда берётся строка о подписи, и что старого обещания про EV в коде нет. -->
     <None Include="..\..\src\PingForge.App.ViewModels\MainViewModel.cs" Link="checked-MainViewModel.cs" CopyToOutputDirectory="PreserveNewest" />
