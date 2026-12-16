@@ -282,11 +282,18 @@ public static class NetworkCheckEvaluators
     /// только про этот замер.
     /// </param>
     /// <param name="conditionRu">Что именно программа знает об изменении между замерами.</param>
+    /// <param name="settingsOff">
+    /// Стоят ли на момент замера настройки, отключающие Нейгла. Пусто — прочитать не удалось,
+    /// и тогда пункт говорит это, а не делает вид, что состояние известно.
+    /// </param>
+    /// <param name="settingsRu">Что именно прочитано в реестре на момент замера.</param>
     public static NetworkCheckItemResult EvaluateSmallWrites(
         IReadOnlyList<double> samplesMs,
         string targetRu,
         GainVerdict? gain = null,
-        string? conditionRu = null)
+        string? conditionRu = null,
+        bool? settingsOff = null,
+        string? settingsRu = null)
     {
         ArgumentNullException.ThrowIfNull(samplesMs);
 
@@ -311,13 +318,31 @@ public static class NetworkCheckEvaluators
             : (sorted[middle - 1] + sorted[middle]) / 2;
         double worst = sorted[^1];
 
+        // Состояние настроек на момент замера называется всегда: число без него — это число неизвестно
+        // с чем, а обещать по нему нечего.
+        string settingsSentence = settingsOff switch
+        {
+            true => $" Настройки стека на момент замера: {NamedSettings(settingsRu)} — Нейгл отключён.",
+            false => $" Настройки стека на момент замера: {NamedSettings(settingsRu)} — Нейгл не отключён.",
+            _ => " Состояние настроек стека прочитать не удалось, поэтому сравнение с прошлым замером не состоится.",
+        };
+
+        string action = settingsOff switch
+        {
+            false => "Примените набор «низкий пинг» и запустите проверку снова: окно запомнило этот замер и сравнит две серии " +
+                "тем же правилом интервала, что и живая проверка. Само по себе число выигрышем не является.",
+            true => "Настройки уже стоят. Чтобы сравнить, откатите набор, запустите проверку (этот замер станет базой), " +
+                "примените снова и запустите ещё раз — окно сравнит две серии и назовёт интервал.",
+            _ => "Ничего не сравнивается: для сравнения нужно прочитать состояние реестра, а оно не прочиталось. " +
+                "Запустите проверку ещё раз позже; само по себе число выигрышем не является.",
+        };
+
         return new NetworkCheckItemResult(NetworkCheckItemKind.SmallWrites, SmallWritesTitleRu,
             NetworkCheckStatus.Ok, NetworkCheckPriority.Info,
             $"Две мелкие отправки подряд на {targetRu}: медиана {median:0.#} мс по {samplesMs.Count} обменам, худший обмен {worst:0.#} мс. " +
             "Условие, при котором это число о чём-то говорит: вторая отправка ждёт подтверждения первой — " +
-            "именно так и ведут себя алгоритм Нейгла и задержанные подтверждения.",
-            "Сравнивать можно только с этим же числом на этой же машине и этом же адресе: примените набор «низкий пинг» " +
-            "и запустите проверку снова. Само по себе число выигрышем не является.");
+            "именно так и ведут себя алгоритм Нейгла и задержанные подтверждения." + settingsSentence,
+            action);
     }
 
     /// <summary>
@@ -328,6 +353,9 @@ public static class NetworkCheckEvaluators
     /// это «в пределах шума», и так и говорится. Условие вывода называется в тексте: адрес, машина и
     /// то изменение, которое программа прочитала в реестре до и после.
     /// </summary>
+    private static string NamedSettings(string? settingsRu) =>
+        string.IsNullOrWhiteSpace(settingsRu) ? "значение не названо" : settingsRu;
+
     private static NetworkCheckItemResult JudgeSmallWritesGain(GainVerdict gain, string targetRu, string? conditionRu)
     {
         string numbers =

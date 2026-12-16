@@ -266,13 +266,35 @@ public sealed class NetworkSelfCheckTests
         Assert.Contains("медиана", tiny.DetailRu, StringComparison.Ordinal);
         Assert.Contains("Условие, при котором это число о чём-то говорит", tiny.DetailRu, StringComparison.Ordinal);
         Assert.Contains("вторая отправка ждёт подтверждения первой", tiny.DetailRu, StringComparison.Ordinal);
-        Assert.Contains("только с этим же числом", tiny.ActionRu, StringComparison.Ordinal);
+        // Состояние неизвестно — сравнения нет, и это сказано и в подробности, и в действии.
+        Assert.Contains("Состояние настроек стека прочитать не удалось", tiny.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("Ничего не сравнивается", tiny.ActionRu, StringComparison.Ordinal);
         Assert.Contains("выигрышем не является", tiny.ActionRu, StringComparison.Ordinal);
 
         // Мало откликов — «проверить нельзя», а не «в порядке»: без числа утверждения нет.
         NetworkCheckItemResult few = NetworkCheckEvaluators.EvaluateSmallWrites([20.0, 21.0], "example.com:80");
         Assert.Equal(NetworkCheckStatus.CannotCheck, few.Status);
         Assert.Contains("Числа нет — и утверждения нет", few.DetailRu, StringComparison.Ordinal);
+
+        // Число без состояния настроек — число неизвестно с чем. Состояние называется всегда, и от него
+        // зависит, что человеку делать дальше: применить набор или сначала откатить.
+        List<double> series = [22, 21, 23, 22, 21.5, 22.5, 23.5, 21.5, 22];
+        NetworkCheckItemResult bare = NetworkCheckEvaluators.EvaluateSmallWrites(
+            series, "example.com:80", gain: null, conditionRu: null,
+            settingsOff: false, settingsRu: "Ethernet 3: TcpAckFrequency=не выставлено, TCPNoDelay=не выставлено");
+        Assert.Contains("Нейгл не отключён", bare.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("Ethernet 3", bare.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("Примените набор «низкий пинг»", bare.ActionRu, StringComparison.Ordinal);
+
+        NetworkCheckItemResult alreadyOn = NetworkCheckEvaluators.EvaluateSmallWrites(
+            series, "example.com:80", gain: null, conditionRu: null,
+            settingsOff: true, settingsRu: "Ethernet 3: TcpAckFrequency=1, TCPNoDelay=1");
+        Assert.Contains("Нейгл отключён", alreadyOn.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("откатите набор", alreadyOn.ActionRu, StringComparison.Ordinal);
+
+        NetworkCheckItemResult unknownState = NetworkCheckEvaluators.EvaluateSmallWrites(series, "example.com:80");
+        Assert.Contains("прочитать не удалось", unknownState.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("не сравнивается", unknownState.ActionRu, StringComparison.Ordinal);
 
         // ── «До/после» по живой сессии ──────────────────────────────────────────────────────────
         // Разница, которую видно: до ~30 мс, после ~12 мс. Вывод обязан опираться на интервал,

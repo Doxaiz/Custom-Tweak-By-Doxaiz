@@ -122,7 +122,13 @@ internal static class NetworkCheckWiring
                 store.Save(new SmallWritesBaseline(host, port, nagleOff.Value, DateTimeOffset.UtcNow, samples));
             }
 
-            return NetworkCheckEvaluators.EvaluateSmallWrites(samples, $"{host}:{port}", gain, conditionRu);
+            return NetworkCheckEvaluators.EvaluateSmallWrites(
+                samples,
+                $"{host}:{port}",
+                gain,
+                conditionRu,
+                settingsOff: nagleOff,
+                settingsRu: stateRu);
         }
 
         /// <summary>
