@@ -1,6 +1,7 @@
 using System.Net;
 using PingForge.App.ViewModels;
 using PingForge.Core.Models;
+using PingForge.Core.Statistics;
 using PingForge.Probing;
 using PingForge.Tweaks;
 using Xunit;
@@ -272,6 +273,55 @@ public sealed class NetworkSelfCheckTests
         NetworkCheckItemResult few = NetworkCheckEvaluators.EvaluateSmallWrites([20.0, 21.0], "example.com:80");
         Assert.Equal(NetworkCheckStatus.CannotCheck, few.Status);
         Assert.Contains("Числа нет — и утверждения нет", few.DetailRu, StringComparison.Ordinal);
+
+        // ── «До/после» по живой сессии ──────────────────────────────────────────────────────────
+        // Разница, которую видно: до ~30 мс, после ~12 мс. Вывод обязан опираться на интервал,
+        // а условие — называться в тексте вместе с адресом.
+        List<double> before = [30, 31, 29, 30, 32, 30, 31, 29, 30, 31, 30, 30];
+        List<double> after = [12, 12.5, 11.5, 12, 13, 12, 11, 12.5, 12, 12, 12.5, 12];
+        GainVerdict confirmed = GainVerdict.Evaluate(before, after);
+        Assert.Equal(GainOutcome.Confirmed, confirmed.Outcome);
+
+        NetworkCheckItemResult gainItem = NetworkCheckEvaluators.EvaluateSmallWrites(
+            after, "example.com:80", confirmed,
+            "прошлый замер 01.01.2026 10:00 шёл без этих настроек, сейчас — с ними (Ethernet 3: TcpAckFrequency=1, TCPNoDelay=1)");
+
+        Assert.Equal(NetworkCheckStatus.Ok, gainItem.Status);
+        Assert.Contains("Выигрыш подтверждён", gainItem.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("Условие, по которому вынесено", gainItem.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("example.com:80", gainItem.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("без этих настроек", gainItem.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("TcpAckFrequency=1", gainItem.DetailRu, StringComparison.Ordinal);
+
+        // Та же разница внутри шума: два одинаковых замера — и пункт говорит «не подтверждён»,
+        // а не «стало лучше на две десятых».
+        GainVerdict noise = GainVerdict.Evaluate(before, [30, 30.5, 29.5, 30, 29, 30, 31, 30, 30, 29.5, 30, 30.5]);
+        Assert.Equal(GainOutcome.WithinNoise, noise.Outcome);
+
+        NetworkCheckItemResult noiseItem = NetworkCheckEvaluators.EvaluateSmallWrites(after, "example.com:80", noise, "условие замера");
+        Assert.Contains("Выигрыш не подтверждён", noiseItem.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("в пределах шума", noiseItem.DetailRu, StringComparison.Ordinal);
+        Assert.Contains("нельзя", noiseItem.ActionRu, StringComparison.Ordinal);
+
+        // ── Прошлый замер на диске ──────────────────────────────────────────────────────────────
+        string dir = Path.Combine(Path.GetTempPath(), "c7-baseline-" + Guid.NewGuid().ToString("N"));
+        string file = Path.Combine(dir, "small-writes-baseline.json");
+        var store = new SmallWritesBaselineStore(file);
+
+        Assert.Null(store.Load());   // файла нет — сравнивать не с чем, и это не ошибка
+        store.Save(new SmallWritesBaseline("example.com", 80, false, new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero), before));
+
+        SmallWritesBaseline? saved = new SmallWritesBaselineStore(file).Load();
+        Assert.NotNull(saved);
+        Assert.True(saved!.SameTarget("example.com", 80));
+        Assert.False(saved.SameTarget("example.com", 4242));       // другой порт — другой замер
+        Assert.False(saved.SameTarget("github.com", 80));          // другой адрес — другой замер
+        Assert.False(saved.NagleOff);                              // состояние настроек записано вместе с числами
+        Assert.Equal(before.ToArray(), saved.SamplesMs.ToArray());                     // числа не переокругляются
+
+        File.WriteAllText(file, "не json");
+        Assert.Null(new SmallWritesBaselineStore(file).Load());    // порченый файл — не повод врать вчерашними числами
+        Directory.Delete(dir, recursive: true);
     }
 
     // ── Оценщик DNS ──────────────────────────────────────────────────────────────────────────

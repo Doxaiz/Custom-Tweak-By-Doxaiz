@@ -661,6 +661,18 @@ public sealed class LiveBackendProofTests
         Assert.Contains("while ($start -gt 0 -and -not ($out[$start].StartsWith('- ')", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("for ($i = $start; $i -lt $out.Count; $i++)", workflow, StringComparison.Ordinal);
         Assert.Contains("$limit = 60", workflow, StringComparison.Ordinal);
+
+        // Сравнение «до/после» в самом окне: числа берутся из живого замера, состояние настроек —
+        // из реестра на момент замера, а вывод выносит то же правило интервала, что и на раннере.
+        string wiring = Read("checked-NetworkCheckWiring.cs");
+        Assert.Contains("ReadNagleState", wiring, StringComparison.Ordinal);
+        Assert.Contains("TcpAckFrequency=", wiring, StringComparison.Ordinal);
+        Assert.Contains("GainVerdict.Evaluate(earlier.SamplesMs, samples)", wiring, StringComparison.Ordinal);
+        Assert.Contains("прошлый замер", wiring, StringComparison.Ordinal);
+        Assert.Contains("сейчас — с ними", wiring, StringComparison.Ordinal);
+        // Проверка только читает: ни записи значений, ни создания ключей.
+        Assert.DoesNotContain("SetValue(", wiring, StringComparison.Ordinal);
+        Assert.DoesNotContain("CreateSubKey(", wiring, StringComparison.Ordinal);
     }
 
     private static string Read(string fileName)
