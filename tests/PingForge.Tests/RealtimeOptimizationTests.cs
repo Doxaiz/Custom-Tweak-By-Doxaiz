@@ -143,8 +143,12 @@ public sealed class RealtimeOptimizationTests
             Task.FromResult(Options);
     }
 
-    private static PathMeasurement Measurable(double rtt, double jitter = 2, double loss = 0) =>
-        new(true, rtt, jitter, loss, 12, "Замер живого потока игры (статистика TCP-соединения).");
+    private static PathMeasurement Measurable(
+        double rtt,
+        double jitter = 2,
+        double loss = 0,
+        PingForge.Core.Models.ProbeMethodUsed method = PingForge.Core.Models.ProbeMethodUsed.Unmeasurable) =>
+        new(true, rtt, jitter, loss, 12, "Замер живого потока игры (статистика TCP-соединения).", Method: method);
 
     private static PathMeasurement Unmeasurable() =>
         PathMeasurement.Unmeasurable("Ни одна проба не вернулась: узел скрыт за фильтрацией.");
@@ -805,6 +809,37 @@ public sealed class RealtimeOptimizationTests
         Assert.Contains("в пределах шума", snapshot.StatusRu, StringComparison.Ordinal);
         Assert.Contains("в пределах шума", snapshot.GainVerdictRu, StringComparison.Ordinal);
         Assert.DoesNotContain("подтверждён", snapshot.StatusRu, StringComparison.Ordinal);
+
+        // А теперь то же «до/после», но разными способами: базовые окна — ICMP-эхо, контрольные —
+        // живой поток игры. Разница в 60 мс здесь — не выигрыш от твиков, а разница методов.
+        var mixedWatcher = new StubWatcher(Fortnite());
+        var mixedRunner = new RecordingRunner();
+        var mixed = new ScriptedMeasurements(
+            Measurable(120, method: PingForge.Core.Models.ProbeMethodUsed.ActiveIcmpEcho),
+            Measurable(121, method: PingForge.Core.Models.ProbeMethodUsed.ActiveIcmpEcho),
+            Measurable(119, method: PingForge.Core.Models.ProbeMethodUsed.ActiveIcmpEcho),
+            Measurable(120, method: PingForge.Core.Models.ProbeMethodUsed.ActiveIcmpEcho),
+            Measurable(122, method: PingForge.Core.Models.ProbeMethodUsed.ActiveIcmpEcho),
+            Measurable(118, method: PingForge.Core.Models.ProbeMethodUsed.ActiveIcmpEcho),
+            Measurable(120, method: PingForge.Core.Models.ProbeMethodUsed.ActiveIcmpEcho),
+            Measurable(121, method: PingForge.Core.Models.ProbeMethodUsed.ActiveIcmpEcho))
+        {
+            Fallback = Measurable(60, method: PingForge.Core.Models.ProbeMethodUsed.LiveTcpEstats),
+        };
+
+        RealtimeOptimizer mixedOptimizer = Build(mixedWatcher, mixed, mixedRunner);
+        await mixedOptimizer.StartAsync(new RealtimeOptions(BaselineWindows: 8));
+
+        RealtimeSnapshot mixedSnapshot = mixedOptimizer.Current;
+        for (int i = 0; i < GainVerdict.MinimumSamples; i++)
+        {
+            mixedSnapshot = await mixedOptimizer.TickOnceAsync();
+        }
+
+        Assert.False(mixedSnapshot.HasMeasuredImprovement);
+        Assert.Contains("разными способами", mixedSnapshot.GainVerdictRu, StringComparison.Ordinal);
+        Assert.Contains("сравнение методов", mixedSnapshot.GainVerdictRu, StringComparison.Ordinal);
+        Assert.DoesNotContain("подтверждён", mixedSnapshot.StatusRu, StringComparison.Ordinal);
     }
 
     [Fact]

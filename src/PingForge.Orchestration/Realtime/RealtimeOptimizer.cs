@@ -1055,9 +1055,10 @@ public sealed class RealtimeOptimizer
             GainOutcome.WithinNoise =>
                 $"разница в пределах шума ({gain.MedianBeforeMs:F0} → {gain.MedianAfterMs:F0} мс, " +
                 $"95% ДИ [{gain.CiLowMs:+0.#;-0.#;0}; {gain.CiHighMs:+0.#;-0.#;0}]) — выигрышем это не считаем",
-            _ => _baselineRttMs is null
-                ? "выигрыш ещё считается"
-                : $"окон для вывода пока мало ({gain.AfterSamples} из {GainVerdict.MinimumSamples}) — выигрыш не заявляем"
+            // Причина «вывода нет» берётся из вердикта: там уже названо, чего не хватает — окон,
+            // способа замера или одного сервера. Своими словами здесь её повторять нельзя:
+            // «окон мало» при смене способа замера было бы неправдой.
+            _ => gain.SummaryRu.TrimEnd('.')
         };
 
         return $"Пинг {window.RttMedianMs:F0} мс (джиттер {window.JitterRu}, потери {window.LossRu}), {improvementText}. " +
@@ -1083,7 +1084,26 @@ public sealed class RealtimeOptimizer
         List<double> before = _baselineIsForAnotherServer ? new List<double>() : _baselineWindows;
         List<double> beforeJitter = _baselineIsForAnotherServer ? new List<double>() : _baselineJitter;
 
-        return GainVerdict.Evaluate(before, after, beforeJitter, afterJitter);
+        GainVerdict gain = GainVerdict.Evaluate(before, after, beforeJitter, afterJitter);
+
+        // Разные способы замера — это не «до/после», а сравнение двух методов. ICMP-эхо и статистика
+        // живого соединения считают разное: у них разные и задержка, и разброс. Приписать их разницу
+        // твикам значило бы выдать смену способа за выигрыш — ровно та ошибка, из-за которой «стало
+        // лучше на 2 мс» появлялось там, где ничего не менялось.
+        if (!string.IsNullOrWhiteSpace(_baselineMethodTag)
+            && !string.IsNullOrWhiteSpace(_lastMethodTag)
+            && !string.Equals(_baselineMethodTag, _lastMethodTag, StringComparison.Ordinal))
+        {
+            return gain with
+            {
+                Outcome = GainOutcome.NotMeasured,
+                SummaryRu = "Выигрыш не заявлен: «до» и «после» измерены разными способами " +
+                    $"({ProbeMethodTags.DescribePairRu(_baselineMethodTag, _lastMethodTag)}). " +
+                    "Разные способы считают разные вещи: это сравнение методов, а не сокращение задержки.",
+            };
+        }
+
+        return gain;
     }
 
     private RealtimeSnapshot BuildSnapshot()

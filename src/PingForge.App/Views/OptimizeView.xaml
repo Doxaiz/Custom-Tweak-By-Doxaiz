@@ -211,6 +211,37 @@
           </Grid>
           <TextBlock Style="{StaticResource CaptionStrong}" Margin="0,2,0,0" TextWrapping="Wrap"
                      Text="{Binding RttLineRu}" />
+          <!-- Вердикт с числами, по которым он вынесен: интервал, окна, стабильность — и условие
+               вывода. Раньше это жило только в модели: человек видел «заметного выигрыша нет», но не
+               мог проверить, на каких числах это сказано и при каком условии. -->
+          <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"
+                     Text="{Binding GainVerdictRu, TargetNullValue=''}"
+                     ToolTip="Числа, по которым вынесен вердикт: медианы «до» и «после», 95 % доверительный интервал разницы, сравнение стабильности.">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                <Setter Property="Visibility" Value="Visible" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding GainVerdictRu}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+          <TextBlock Margin="0,2,0,0" TextWrapping="Wrap"
+                     Text="{Binding GainConditionRu, TargetNullValue=''}"
+                     ToolTip="При каком условии сравнение законно: тот же сервер, та же машина и тот же способ замера.">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                <Setter Property="Visibility" Value="Visible" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding GainConditionRu}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
           <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="{Binding StatusRu}" />
           <!-- Способ замера: строка появляется, только когда служба его назвала. Пустая строка —
                не «способ: неизвестно», а отсутствие строки: выдумывать способ нельзя. -->

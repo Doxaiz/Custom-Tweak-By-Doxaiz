@@ -537,6 +537,14 @@ public sealed class LiveBackendProofTests
             viewModel,
             StringComparison.Ordinal);
         Assert.Contains("OnPropertyChanged(nameof(HeroRttIsWin));", viewModel, StringComparison.Ordinal);
+
+        // Числа, по которым вынесен вердикт, и условие вывода — на экране, а не только в модели:
+        // человек должен видеть интервал и то, при каком условии сравнение законно.
+        Assert.Contains("{Binding GainVerdictRu", optimize, StringComparison.Ordinal);
+        Assert.Contains("{Binding GainConditionRu", optimize, StringComparison.Ordinal);
+        Assert.Contains("DataTrigger Binding=\"{Binding GainConditionRu}\" Value=\"{x:Null}\"", optimize, StringComparison.Ordinal);
+        Assert.Contains("public string? GainConditionRu", viewModel, StringComparison.Ordinal);
+        Assert.Contains("Условие вывода:", viewModel, StringComparison.Ordinal);
     }
 
     [Fact]
