@@ -224,6 +224,19 @@ public class ViewModelTests
         Assert.Contains("разница в пределах шума", main.RttLineRu);
         Assert.DoesNotContain("стало лучше", main.RttLineRu);
         Assert.Contains("в пределах шума", main.GainVerdictRu!, StringComparison.Ordinal);
+
+        // Условие вывода стоит рядом с числами, а не подразумевается: тот же сервер, та же машина,
+        // тот же способ замера. Смену способа видно сразу — и тогда вердикт не про сокращение.
+        Assert.NotNull(main.GainConditionRu);
+        Assert.Contains("Условие вывода", main.GainConditionRu!, StringComparison.Ordinal);
+        Assert.Contains("3.4.5.6", main.GainConditionRu!, StringComparison.Ordinal);
+        Assert.Contains("та же машина", main.GainConditionRu!, StringComparison.Ordinal);
+        Assert.Contains("способ", main.GainConditionRu!, StringComparison.Ordinal);
+
+        // Без вердикта условия нет: пустая строка «условие: » хуже, чем ничего.
+        var quiet = new MainViewModel(new EngineClient(new FakeEngineChannel()), new FakeDialogs());
+        await quiet.OptimizeCommand.ExecuteAsync();
+        Assert.Null(quiet.GainConditionRu);
     }
 
     [Fact]

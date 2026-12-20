@@ -1,5 +1,6 @@
 using System.Windows.Input;
 using PingForge.Analysis.Charting;
+using PingForge.Core.Models;
 using PingForge.Core.Statistics;
 using PingForge.Orchestration;
 using PingForge.Service.Protocol;
@@ -296,7 +297,34 @@ public sealed class MainViewModel : ObservableObject
     public string? GainVerdictRu
     {
         get => _gainVerdictRu;
-        private set => Set(ref _gainVerdictRu, value);
+        private set
+        {
+            if (Set(ref _gainVerdictRu, value))
+            {
+                OnPropertyChanged(nameof(GainConditionRu));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Условие, при котором вынесен вердикт: тот же адрес, та же машина и — главное — тот же способ
+    /// замера. Без названного условия число «стало лучше на N мс» проверить нечем: разница может
+    /// быть сменой способа замера, а не сокращением задержки. Поэтому условие стоит рядом с выводом,
+    /// а не подразумевается.
+    /// </summary>
+    public string? GainConditionRu
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(GainVerdictRu))
+            {
+                return null;
+            }
+
+            string server = string.IsNullOrWhiteSpace(Endpoint) ? "сервер не определён" : $"тот же сервер {Endpoint}";
+            string methods = ProbeMethodTags.DescribePairRu(LiveBaselineMethodTag, LiveMethodTag);
+            return $"Условие вывода: {server}, та же машина, {methods}.";
+        }
     }
 
     /// <summary>Лучший замер сессии — «физический предел пути». null — ещё не измерено, а не ноль.</summary>
@@ -674,6 +702,7 @@ public sealed class MainViewModel : ObservableObject
             // Молчать, когда способ известен хотя бы меткой, значило бы скрыть от человека правду.
             LiveMethodRu = ReadText(root, "methodRu") ?? DescribeTagRu(LiveMethodTag);
             LiveBaselineMethodRu = ReadText(root, "baselineMethodRu") ?? DescribeTagRu(LiveBaselineMethodTag);
+            OnPropertyChanged(nameof(GainConditionRu));
 
             if (root.TryGetProperty("qualityLabelRu", out System.Text.Json.JsonElement quality) && quality.ValueKind == System.Text.Json.JsonValueKind.String)
             {
