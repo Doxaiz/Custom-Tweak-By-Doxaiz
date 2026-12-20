@@ -670,6 +670,16 @@ public sealed class LiveBackendProofTests
         Assert.DoesNotContain("for ($i = $start; $i -lt $out.Count; $i++)", workflow, StringComparison.Ordinal);
         Assert.Contains("$limit = 60", workflow, StringComparison.Ordinal);
 
+        // Страница выпуска: содержание со ссылками, таблица «что скачать» и стенограмма под спойлером.
+        // Спойлер — не способ спрятать доказательства, а способ не топить в них читателя: строки
+        // доказательств в теле остаются, их видно одним щелчком.
+        Assert.Contains("**Содержание:** [что нового](#что-нового-в-этом-обновлении)", workflow, StringComparison.Ordinal);
+        Assert.Contains("| Файл | Что это | Когда брать |", workflow, StringComparison.Ordinal);
+        Assert.Contains("<summary><b>Стенограмма целиком</b></summary>", workflow, StringComparison.Ordinal);
+        Assert.Contains("${{ steps.notes.outputs.proof }}", workflow, StringComparison.Ordinal);
+        Assert.Contains("Три шага, чтобы проверить самому", workflow, StringComparison.Ordinal);
+        Assert.Contains("Три разных числа — и что из них ваше", workflow, StringComparison.Ordinal);
+
         // Сравнение «до/после» в самом окне: числа берутся из живого замера, состояние настроек —
         // из реестра на момент замера, а вывод выносит то же правило интервала, что и на раннере.
         string wiring = Read("checked-NetworkCheckWiring.cs");
