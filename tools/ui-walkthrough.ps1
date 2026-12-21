@@ -522,16 +522,53 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
     catch { }
     Write-Diag "nav_after_invoke=$section checked=$immediately"
 
-    $navDeadline = (Get-Date).AddSeconds(6)
+    # Отметка после нажатия меняется на глазах: сначала пункт отмечен, потом — нет. Чтобы увидеть,
+    # какой пункт оказывается отмеченным и когда, снимаем короткую хронику: каждые полсекунды
+    # пишем, какие пункты меню отмечены и есть ли на экране признак нужного раздела.
+    $navDeadline = (Get-Date).AddSeconds(8)
+    $tick = 0
     while ((Get-Date) -lt $navDeadline)
     {
         $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $marked = ''
+        foreach ($name in @('Оптимизация', 'Игры', 'Твики', 'Журнал', 'Настройки', 'О программе'))
+        {
+            $radio = $null
+            foreach ($candidate in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                                   [System.Windows.Automation.Condition]::TrueCondition)))
+            {
+                try
+                {
+                    if ($candidate.Current.Name -eq "Раздел $name") { $radio = $candidate; break }
+                }
+                catch { }
+            }
+            $isOn = '?'
+            if ($null -ne $radio)
+            {
+                try
+                {
+                    $pattern = $null
+                    if ($radio.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern))
+                    {
+                        $isOn = [int]$pattern.Current.IsSelected
+                    }
+                }
+                catch { }
+            }
+            $marked += $isOn
+        }
+        if ($tick % 4 -eq 0)
+        {
+            Write-Diag "nav_timeline=$section t=$([int]($tick * 0.5))s opt/games/tweaks/journal/settings/about=$marked need=$(Test-TextInWindow $root $needle)"
+        }
+        $tick++
         if (Test-TextInWindow $root $needle)
         {
-            Write-Diag "nav_ok=$section"
+            Write-Diag "nav_ok=$section after=$([math]::Round($tick * 0.5, 1))s"
             return $true
         }
-        Start-Sleep -Milliseconds 400
+        Start-Sleep -Milliseconds 500
     }
 
     try
