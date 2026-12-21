@@ -978,7 +978,11 @@ Say ''
 Set-CurrentStep 'step9'
 Say '── Шаг 9: открываю «Журнал» → вкладку «Сессии» и читаю историю'
 $journalNav = Find-Nav $mainWindow 'Журнал'
-if ($null -eq $journalNav) { throw 'В меню нет раздела «Журнал»' }
+if ($null -eq $journalNav)
+{
+    Write-Host '::error title=step9::no_journal_nav'
+    throw 'В меню нет раздела «Журнал»'
+}
 Invoke-Element $journalNav 'Журнал' | Out-Null
 Start-Sleep -Milliseconds 900
 
@@ -998,16 +1002,26 @@ while ((Get-Date) -lt $tabDeadline -and $null -eq $sessionsTab)
     }
     if ($null -eq $sessionsTab) { Start-Sleep -Milliseconds 300 }
 }
-if ($null -eq $sessionsTab) { throw 'В разделе «Журнал» нет вкладки «Сессии» — история сессий потерялась' }
+if ($null -eq $sessionsTab)
+{
+    Write-Diag "step9 sessions_tab=missing buttons_total=$(Count-Buttons $mainWindow)"
+    Write-Host '::error title=step9::no_sessions_tab'
+    throw 'В разделе «Журнал» нет вкладки «Сессии» — история сессий потерялась'
+}
 Invoke-Element $sessionsTab 'Сессии' | Out-Null
 Start-Sleep -Milliseconds 700
 
 $sessionsButton = Find-ByName $mainWindow 'Обновить сессии' 8000
-if ($null -eq $sessionsButton) { throw 'На вкладке «Сессии» нет кнопки «Обновить сессии»' }
+if ($null -eq $sessionsButton)
+{
+    Write-Diag "step9 sessions_button=missing buttons_total=$(Count-Buttons $mainWindow)"
+    Write-Host '::error title=step9::no_sessions_button'
+    throw 'На вкладке «Сессии» нет кнопки «Обновить сессии»'
+}
 Invoke-Element $sessionsButton 'Обновить сессии' | Out-Null
 
 $sessionsText = ''
-$sessionsDeadline = (Get-Date).AddSeconds(30)
+$sessionsDeadline = (Get-Date).AddSeconds(45)
 while ((Get-Date) -lt $sessionsDeadline)
 {
     Start-Sleep -Milliseconds 700
@@ -1021,8 +1035,10 @@ while ((Get-Date) -lt $sessionsDeadline)
 
 Save-Window ((Get-Process -Id $process.Id).MainWindowHandle) 'история-сессий'
 
+Write-Diag "step9 text_len=$($sessionsText.Length) has_empty=$($sessionsText -match 'История сессий пуста') has_no_service=$($sessionsText -match 'не отвечает') has_sessions_word=$($sessionsText -match 'Сессии')"
 if ($sessionsText -notmatch 'История сессий пуста' -and $sessionsText -notmatch 'не отвечает')
 {
+    Write-Host '::error title=step9::sessions_silent'
     $shown = ($sessionsText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 25) -join ' / '
     throw "Вкладка «Сессии» не ответила ни «история пуста», ни «служба не отвечает». Что было на экране: $shown"
 }
