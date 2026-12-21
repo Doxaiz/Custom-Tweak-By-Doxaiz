@@ -436,6 +436,28 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         return $false
     }
 
+    # Факт, который отличает две разные причины отказа: пункт уже отмечен (значит нажатие ничего
+    # не изменит, и виновата не кнопка, а окно) или он не отмечен (значит не срабатывает выбор).
+    $checkedBefore = 'unknown'
+    try
+    {
+        $selPattern = $null
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selPattern))
+        {
+            $checkedBefore = $selPattern.Current.IsSelected
+        }
+        else
+        {
+            $togglePattern = $null
+            if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togglePattern))
+            {
+                $checkedBefore = [string]$togglePattern.Current.ToggleState
+            }
+        }
+    }
+    catch { }
+    Write-Diag "nav_start=$section checked_before=$checkedBefore offscreen=$($element.Current.IsOffscreen)"
+
     Invoke-Element $element $section | Out-Null
     $navDeadline = (Get-Date).AddSeconds(6)
     while ((Get-Date) -lt $navDeadline)
@@ -448,6 +470,21 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         }
         Start-Sleep -Milliseconds 400
     }
+
+    try
+    {
+        $element.SetFocus()
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+        [System.Windows.Forms.SendKeys]::SendWait(' ')
+        Start-Sleep -Milliseconds 900
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        if (Test-TextInWindow $root $needle)
+        {
+            Write-Diag "nav_ok_key=$section"
+            return $true
+        }
+    }
+    catch { }
 
     $navRect = $element.Current.BoundingRectangle
     if ($navRect.Width -gt 1 -and $navRect.Height -gt 1)
@@ -487,7 +524,17 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         }
     }
 
-    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root)"
+    $checkedAfter = 'unknown'
+    try
+    {
+        $selAfter = $null
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selAfter))
+        {
+            $checkedAfter = $selAfter.Current.IsSelected
+        }
+    }
+    catch { }
+    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter journal_title=$(Test-TextInWindow $root 'Журнал и возврат')"
     Write-ScreenDiag "nav_failed screen" $root
     Write-AppLogDiag 'nav_failed'
     return $false
