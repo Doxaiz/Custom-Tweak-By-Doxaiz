@@ -725,10 +725,10 @@ while ((Get-Date) -lt $netDeadline)
     $rootNow = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle)
     $netText = Get-TextOfMainScreen $rootNow
 
-    if ($netText -match 'Итог из 7 пунктов' -and $netText -match 'на 10 секунд займём канал') { break }
+    if ($netText -match 'Итог из 9 пунктов' -and $netText -match 'на 10 секунд займём канал') { break }
 }
 
-if ($netText -notmatch 'Итог из 7 пунктов')
+if ($netText -notmatch 'Итог из 9 пунктов')
 {
     $shown = ($netText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
     throw "Проверка сети не дошла до итога за 150 секунд. Что было на экране: $shown"
@@ -741,7 +741,27 @@ if ($netText -notmatch 'Не применимо')
 {
     throw 'Пункт Wi-Fi не сказал «не применимо» на проводном виртуальном адаптере раннера'
 }
-Say 'проверка отработала: итог из 7 пунктов на экране, Wi-Fi честно «не применимо», bufferbloat ждёт согласия'
+# Два новых пункта — те, ради которых человек и спрашивает про пинг. Каждый обязан быть на экране
+# и сказать либо числа, либо честную причину, по которой чисел нет. Молчание здесь — это провал:
+# пункт, который не показался, всё равно что не существует.
+if ($netText -notmatch 'Стек: мелкие отправки подряд')
+{
+    throw 'В проверке сети нет пункта «Стек: мелкие отправки подряд»'
+}
+if ($netText -notmatch 'Пинг до сервера игры')
+{
+    throw 'В проверке сети нет пункта «Пинг до сервера игры»'
+}
+if ($netText -notmatch 'медиана \S+ мс по \d+ обменам' -and $netText -notmatch 'не измерились')
+{
+    throw 'Пункт про мелкие отправки не сказал ни числа, ни причины отказа'
+}
+# Игры на раннере нет: пункт про пинг до сервера обязан сказать это прямо, а не показать ноль.
+if ($netText -notmatch 'сервер игры не выбран' -and $netText -notmatch 'медиана \S+ мс по \d+ откликам')
+{
+    throw 'Пункт «Пинг до сервера игры» не сказал ни числа, ни честного «сервер не выбран»'
+}
+Say 'проверка отработала: итог из 9 пунктов на экране, Wi-Fi честно «не применимо», bufferbloat ждёт согласия, оба пункта про пинг назвали себя'
 foreach ($line in ($netText -split "`r?`n" | Where-Object { $_.Trim() -match 'Итог из|приоритет|Проверено и в порядке|Без вывода|не предлагаем|можно применить' } | Select-Object -First 12))
 {
     Say "    $($line.Trim())"
