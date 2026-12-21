@@ -400,7 +400,7 @@ function Write-AppLogDiag([string]$tag)
     # Журнал запуска программы: если раздел не открывается из-за ошибки в самом окне, это видно
     # здесь. Строки переводим в латиницу — иначе до аннотации прогона они не дойдут.
     $paths = @(
-        (Join-Path $env:LOCALAPPDATA 'CustomTweakByDoxaizpp-start.log'),
+        (Join-Path $env:LOCALAPPDATA 'CustomTweakByDoxaiz\app-start.log'),
         (Join-Path $env:TEMP 'CustomTweakByDoxaiz-app-start.log')
     )
     foreach ($logPath in $paths)
