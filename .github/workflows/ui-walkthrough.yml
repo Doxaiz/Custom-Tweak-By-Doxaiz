@@ -77,7 +77,7 @@ jobs:
             $facts = ''
             $diagFile = 'dist/walkthrough/walkthrough-diag.txt'
             if (Test-Path $diagFile) {
-              $facts = ((Get-Content $diagFile -Tail 6) -join ' | ')
+              $facts = ((Get-Content $diagFile -Tail 25) -join ' | ')
             }
             Write-Host "::error title=Walkthrough::$slug $facts"
             throw
