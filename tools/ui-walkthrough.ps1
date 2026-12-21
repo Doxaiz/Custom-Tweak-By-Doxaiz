@@ -166,6 +166,52 @@ function Translit([string]$text, [int]$maxLength = 40)
     return $result
 }
 
+function Scroll-ToTop($root)
+{
+    # Окно держит одну прокрутку на все разделы: после длинной страницы новый раздел может открыться
+    # «с середины». Человек, войдя в раздел, видит его начало — возвращаем прокрутку наверх.
+    try
+    {
+        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                             [System.Windows.Automation.Condition]::TrueCondition)))
+        {
+            $pattern = $null
+            try
+            {
+                if (-not $element.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$pattern)) { continue }
+                if (-not $pattern.Current.VerticallyScrollable) { continue }
+                if ($pattern.Current.VerticalScrollPercent -le 0) { return $true }
+                $pattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0)
+                Start-Sleep -Milliseconds 250
+                return $true
+            }
+            catch { }
+        }
+    }
+    catch { }
+    return $false
+}
+
+function Get-ShownSectionFromLog
+{
+    # Что окно само записало в журнал последним: «Меню: показан раздел «Журнал»». Это ответ программы,
+    # а не догадка снаружи, — и он не зависит от того, что успел увидеть UI Automation.
+    foreach ($logPath in (Get-AppLogPaths))
+    {
+        if (-not (Test-Path $logPath)) { continue }
+        try
+        {
+            $tail = @(Get-Content $logPath -Tail 40 -ErrorAction Stop)
+            for ($i = $tail.Count - 1; $i -ge 0; $i--)
+            {
+                if ($tail[$i] -match 'показан раздел «(.+?)»') { return $Matches[1] }
+            }
+        }
+        catch { }
+    }
+    return ''
+}
+
 function Write-ElementDiag([string]$tag, $root, [string]$needle)
 {
     # Один и тот же текст в окне встречается несколько раз: переключатель, подпись внутри него,
@@ -444,14 +490,27 @@ function Invoke-Element($element, [string]$what)
     return $false
 }
 
+function Get-AppLogPaths
+{
+    # Путь может оказаться пустым (переменная не задана) — тогда Join-Path бросает исключение,
+    # и диагностика сама становится причиной отказа. Поэтому проверяем до сборки путей.
+    $paths = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA))
+    {
+        $paths += (Join-Path $env:LOCALAPPDATA 'CustomTweakByDoxaiz\\app-start.log')
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:TEMP))
+    {
+        $paths += (Join-Path $env:TEMP 'CustomTweakByDoxaiz-app-start.log')
+    }
+    return $paths
+}
+
 function Write-AppLogDiag([string]$tag)
 {
     # Журнал запуска программы: если раздел не открывается из-за ошибки в самом окне, это видно
     # здесь. Строки переводим в латиницу — иначе до аннотации прогона они не дойдут.
-    $paths = @(
-        (Join-Path $env:LOCALAPPDATA 'CustomTweakByDoxaiz\app-start.log'),
-        (Join-Path $env:TEMP 'CustomTweakByDoxaiz-app-start.log')
-    )
+    $paths = Get-AppLogPaths
     foreach ($logPath in $paths)
     {
         if (-not (Test-Path $logPath)) { continue }
@@ -565,6 +624,7 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
             Write-Diag "nav_timeline=$section t=$([int]($tick * 0.5))s opt/games/tweaks/journal/settings/about=$marked need=$(Test-TextInWindow $root $needle)"
         }
         $tick++
+        if ($tick -eq 2) { Scroll-ToTop $root | Out-Null }
         if (Test-TextInWindow $root $needle)
         {
             Write-Diag "nav_ok=$section after=$([math]::Round($tick * 0.5, 1))s"
@@ -637,7 +697,23 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
     }
     catch { }
     $foreground = [PfWin]::GetForegroundWindow()
-    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter checked_immediately=$immediately foreground_matches=$($foreground -eq $handle)"
+    # Программа сама пишет, какой раздел показала. Если она говорит «Журнал», а признака раздела
+    # снаружи не видно — это уже не вопрос нажатия, и так и надо сказать.
+    $logSays = Get-ShownSectionFromLog
+    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter checked_immediately=$immediately foreground_matches=$($foreground -eq $handle) log_says=$(Translit $logSays)"
+    if ($logSays -eq $section)
+    {
+        Scroll-ToTop ([System.Windows.Automation.AutomationElement]::FromHandle($handle)) | Out-Null
+        Start-Sleep -Milliseconds 900
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        if (Test-TextInWindow $root $needle)
+        {
+            Write-Diag "nav_ok_after_scroll=$section"
+            return $true
+        }
+        Write-Diag "nav_applied_but_content_missing=$section"
+        return $false
+    }
     Write-ElementDiag "nav_failed menu" $root $section
     Write-WindowsDiag "nav_failed" ([int]$process.Id)
     Write-ScreenDiag "nav_failed screen" $root
