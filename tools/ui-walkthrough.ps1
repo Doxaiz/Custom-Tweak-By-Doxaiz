@@ -1008,13 +1008,49 @@ if ($null -eq $sessionsTab)
     Write-Host '::error title=step9::no_sessions_tab'
     throw 'В разделе «Журнал» нет вкладки «Сессии» — история сессий потерялась'
 }
+
+# Вкладку выбираем так же, как это делает человек: пробуем через UI Automation, а если выбор
+# не состоялся (вкладка не стала выбранной), щёлкаем мышью по её собственному прямоугольнику.
 Invoke-Element $sessionsTab 'Сессии' | Out-Null
 Start-Sleep -Milliseconds 700
+$tabSelected = $false
+try
+{
+    $pattern = $null
+    if ($sessionsTab.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern))
+    {
+        $tabSelected = $pattern.Current.IsSelected
+    }
+}
+catch { }
+Write-Diag "step9 tab_selected=$tabSelected"
+if (-not $tabSelected)
+{
+    $tabRect = $sessionsTab.Current.BoundingRectangle
+    if ($tabRect.Width -gt 1 -and $tabRect.Height -gt 1)
+    {
+        $cx = [int]($tabRect.Left + $tabRect.Width / 2)
+        $cy = [int]($tabRect.Top + $tabRect.Height / 2)
+        [PfWin]::SetForegroundWindow((Get-Process -Id $process.Id).MainWindowHandle) | Out-Null
+        Start-Sleep -Milliseconds 250
+        Say "вкладка «Сессии» не выбралась через UI Automation — щёлкаю мышью в $cx,$cy"
+        [PfWin]::ClickAt($cx, $cy)
+        Start-Sleep -Milliseconds 800
+    }
+    Write-Diag "step9 tab_after_mouse=$($sessionsTab.Current.Name -ne $null)"
+}
 
-$sessionsButton = Find-ByName $mainWindow 'Обновить сессии' 8000
+# Кнопка «Обновить сессии» появляется вместе с содержимым выбранной вкладки — ждём её до 10 секунд.
+$sessionsButton = $null
+$buttonDeadline = (Get-Date).AddSeconds(10)
+while ((Get-Date) -lt $buttonDeadline -and $null -eq $sessionsButton)
+{
+    $sessionsButton = Find-ByName $mainWindow 'Обновить сессии' 500
+    if ($null -eq $sessionsButton) { Start-Sleep -Milliseconds 400 }
+}
 if ($null -eq $sessionsButton)
 {
-    Write-Diag "step9 sessions_button=missing buttons_total=$(Count-Buttons $mainWindow)"
+    Write-Diag "step9 sessions_button=missing buttons_total=$(Count-Buttons $mainWindow) tab_selected=$tabSelected"
     Write-Host '::error title=step9::no_sessions_button'
     throw 'На вкладке «Сессии» нет кнопки «Обновить сессии»'
 }
