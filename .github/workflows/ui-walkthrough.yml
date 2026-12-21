@@ -63,8 +63,19 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz\CustomTweakByDoxaiz.exe'
-          & tools/ui-walkthrough.ps1 -AppPath $exe -OutDir 'dist/walkthrough'
-          if (-not $?) { throw 'Walkthrough failed - see the log above' }
+          try {
+            & tools/ui-walkthrough.ps1 -AppPath $exe -OutDir 'dist/walkthrough'
+            if (-not $?) { throw 'Walkthrough failed - see the log above' }
+          } catch {
+            # Кириллица через консоль 5.1 превращается в мусор, поэтому в аннотацию идёт только
+            # латинский slug шага, который скрипт пишет перед каждым шагом. Это и есть диагноз:
+            # «упало в шаге 7» вместо «process exited with code 1».
+            $slug = 'unknown'
+            $stepFile = 'dist/walkthrough/current-step.txt'
+            if (Test-Path $stepFile) { $slug = (Get-Content $stepFile -Raw).Trim() }
+            Write-Host "::error title=Walkthrough::$slug"
+            throw
+          }
 
       - name: Приложить снимки и журналы
         if: always()

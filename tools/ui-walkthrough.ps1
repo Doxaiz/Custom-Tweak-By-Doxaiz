@@ -119,6 +119,15 @@ public static class PfWin
 $shots = 0
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 
+# Текущий шаг пишется в файл латиницей: если скрипт упадёт, аннотация прогона назовёт шаг, а не
+# «process exited with code 1». Кириллица в аннотации через консоль 5.1 не выживает — поэтому slug.
+# Путь к файлу — рядом со снимками, чтобы его видел и шаг сборки, и артефакт.
+$script:stepFile = Join-Path $OutDir 'current-step.txt'
+function Set-CurrentStep([string]$slug)
+{
+    try { Set-Content -Path $script:stepFile -Value $slug -Encoding ascii } catch { }
+}
+
 # Один раз на процесс: без этого снимок окна и его координаты считаются в «уменьшенных»
 # пикселях, и на экране с масштабом 125 % картинка выходит обрезанной по правому краю.
 [PfWin]::SetProcessDPIAware() | Out-Null
@@ -306,6 +315,7 @@ $notepad = Join-Path $env:WINDIR 'System32\notepad.exe'
 Say "подготовлено: путь к «игре» = $notepad (проверка запуска без установки игры)"
 
 # ── 1. Запуск как у человека ────────────────────────────────────────────────────────────────────
+Set-CurrentStep 'step1'
 Say '── Шаг 1: запускаю программу без ключей'
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $process = Start-Process $AppPath -PassThru
@@ -323,6 +333,7 @@ Say "окно открылось за $([math]::Round($watch.Elapsed.TotalSecond
 
 # ── 2. Мастер первого запуска ───────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step2'
 Say '── Шаг 2: мастер первого запуска (как в BoosterX)'
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 $startButton = Find-ByName $mainWindow 'Начать' 8000
@@ -371,6 +382,7 @@ Save-Window $handle 'главный-экран'
 
 # ── 3. Нажатие большой кнопки ───────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step3'
 Say '── Шаг 3: нажимаю «Оптимизировать соединение»'
 $button = Find-ByName $mainWindow 'Оптимизировать соединение' 10000
 if ($null -eq $button)
@@ -450,6 +462,7 @@ foreach ($line in ($answerText -split "`r?`n" | Where-Object { $_.Trim() } | Sel
 # программы: «соединение вижу, игрой его назвать не могу», с именем процесса и адресом.
 # Никакого «оптимизировал Fortnite» здесь не будет и быть не должно.
 Say ''
+Set-CurrentStep 'step3'
 Say '── Шаг 3б: проверяю движок, когда в системе есть живое соединение на игровой порт'
 Say '    (эмуляция честная: TCP на порт 3074, процесс не из списка игр, адрес публичный)'
 
@@ -555,6 +568,7 @@ finally
 
 # ── 4. Открытие игры ───────────────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step4'
 Say '── Шаг 4: открываю игру в разделе «Игры»'
 $gamesNav = Find-ByName $mainWindow 'Игры' 8000
 if ($null -eq $gamesNav) { throw 'В меню нет раздела «Игры»' }
@@ -577,6 +591,7 @@ Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # ── 5. Разделы ──────────────────────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step5'
 Say '── Шаг 5: прохожу по разделам'
 # Координаты пунктов меню внутри окна — запасной путь, если Windows не отдаёт их через
 # UI Automation (в этом прогоне так и вышло: список радиокнопок приходил пустым).
@@ -656,6 +671,7 @@ foreach ($section in $sections)
 
 # ── 6. Проверка обновлений (задача I) ──────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step6'
 Say '── Шаг 6: нажимаю «Проверить обновления» в разделе «О программе»'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
@@ -701,6 +717,7 @@ Say "исход проверки обновлений: $updateOutcome"
 
 # ── 7. Проверка сети (задача G) ────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step7'
 Say '── Шаг 7: нажимаю «Проверить сеть» в разделе «Оптимизация»'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
@@ -824,6 +841,7 @@ Say "исход bufferbloat: $bloatOutcome"
 # не отправив ни одного пакета. Это и проверяем: кнопка есть, нажимается, текст честный,
 # строк «Проб отправлено» (признак реальной трассы) на экране быть не должно.
 Say ''
+Set-CurrentStep 'step8'
 Say '── Шаг 8: нажимаю «Показать путь» в разделе «Оптимизация» (живой игры на раннере нет)'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
@@ -867,6 +885,7 @@ Say 'путь до сервера: без игры ни одного пакет�
 # вкладка «Сессии» есть, кнопка обновления работает и на экране честный ответ: «пуста» (служба
 # ответила) или «не отвечает» (службы нет). Строк «было … → стало …» появиться не может.
 Say ''
+Set-CurrentStep 'step9'
 Say '── Шаг 9: открываю «Журнал» → вкладку «Сессии» и читаю историю'
 $journalNav = Find-ByName $mainWindow 'Журнал' 8000
 if ($null -eq $journalNav) { throw 'В меню нет раздела «Журнал»' }
@@ -928,6 +947,7 @@ Say 'история сессий: вкладка на месте, пустая �
 # «Твиках» — карточка «DNS — это про вход, а не про пинг» со списком резолверов. Никаких чисел
 # «пинга до региона» здесь быть не может: игра не публикует адреса дата-центров.
 Say ''
+Set-CurrentStep 'step10'
 Say '── Шаг 10: смотрю регионы игр и карточку DNS'
 foreach ($check in @(
     @{ Section = 'Игры';  Shot = 'шаг10-регионы-игр';  Name = 'регионы игр';
