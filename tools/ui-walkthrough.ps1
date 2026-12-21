@@ -456,7 +456,7 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         }
     }
     catch { }
-    Write-Diag "nav_start=$section checked_before=$checkedBefore offscreen=$($element.Current.IsOffscreen)"
+    Write-Diag "nav_start=$section checked_before=$checkedBefore offscreen=$($element.Current.IsOffscreen) enabled=$($element.Current.IsEnabled)"
 
     Invoke-Element $element $section | Out-Null
     $navDeadline = (Get-Date).AddSeconds(6)
