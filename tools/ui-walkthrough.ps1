@@ -1538,23 +1538,28 @@ Say ''
 Set-CurrentStep 'step10'
 Say '── Шаг 10: смотрю регионы игр и карточку DNS'
 foreach ($check in @(
-    @{ Section = 'Игры';  Shot = 'шаг10-регионы-игр';  Name = 'регионы игр';
+    @{ Section = 'Игры';  Slug = 'regions'; Shot = 'шаг10-регионы-игр';  Name = 'регионы игр';
        Texts = @('Где серверы этой игры', 'Где серверы:', 'Порты') },
-    @{ Section = 'Твики'; Shot = 'шаг10-карточка-dns'; Name = 'карточка DNS';
+    @{ Section = 'Твики'; Slug = 'dns';     Shot = 'шаг10-карточка-dns'; Name = 'карточка DNS';
        Texts = @('DNS — это про вход, а не про пинг', '1.1.1.1', 'не снижает пинг в матче') }))
 {
+    # Раздел открываем так же, как в шагах 6–9: с проверкой записи самой программы и признака
+    # раздела на экране. Раньше здесь был поиск по подписи — и он находил подпись, а не пункт меню.
     $handle = (Get-Process -Id $process.Id).MainWindowHandle
-    $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-    $nav = Find-ByName $mainWindow $check.Section 8000
-    if ($null -eq $nav) { throw "В меню нет раздела «$($check.Section)» — проверять $($check.Name) не на чем" }
-    Invoke-Element $nav $check.Section | Out-Null
-    Start-Sleep -Milliseconds 900
+    if (-not (Switch-Section $handle $check.Section $check.Texts[0]))
+    {
+        Write-Diag "step10 section=$($check.Slug) opened=no"
+        Write-Host "::error title=step10::$($check.Slug)_section_not_opened"
+        throw "Раздел «$($check.Section)» не открылся — проверять $($check.Name) не на чем"
+    }
 
     $root = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle)
     foreach ($text in $check.Texts)
     {
-        if (-not (Test-TextInWindow $root $text))
+        if (-not (Test-SectionVisible $root $text))
         {
+            Write-Diag "step10 section=$($check.Slug) missing=$(Translit $text)"
+            Write-Host "::error title=step10::$($check.Slug)_text_not_found"
             throw "В разделе «$($check.Section)» не видно $($check.Name): искал текст «$text»"
         }
     }
