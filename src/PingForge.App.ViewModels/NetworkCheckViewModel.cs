@@ -300,7 +300,8 @@ public static class NetworkCheckEvaluators
         GainVerdict? gain = null,
         string? conditionRu = null,
         bool? settingsOff = null,
-        string? settingsRu = null)
+        string? settingsRu = null,
+        string? failureRu = null)
     {
         ArgumentNullException.ThrowIfNull(samplesMs);
 
@@ -311,11 +312,16 @@ public static class NetworkCheckEvaluators
 
         if (samplesMs.Count < SmallWritesMinSamples)
         {
+            // Причина называется, если она известна: «откликов 0 из 8» без причины человеку ничего
+            // не объясняет, а «соединение не открылось за 3 секунды» объясняет.
+            string why = string.IsNullOrWhiteSpace(failureRu)
+                ? $"откликов {samplesMs.Count} из {SmallWritesMinSamples}, для вывода этого мало"
+                : failureRu;
             return new NetworkCheckItemResult(NetworkCheckItemKind.SmallWrites, SmallWritesTitleRu,
                 NetworkCheckStatus.CannotCheck, NetworkCheckPriority.Info,
-                $"Две мелкие отправки подряд на {targetRu} не измерились: откликов {samplesMs.Count} из {SmallWritesMinSamples}, " +
-                "для вывода этого мало. Числа нет — и утверждения нет.",
-                "Ничего делать не нужно: без замера этот пункт ничего не говорит о вашей сети.");
+                $"Две мелкие отправки подряд на {targetRu} не измерились: {why}. Числа нет — и утверждения нет.",
+                "Ничего делать не нужно: без замера этот пункт ничего не говорит о вашей сети. " +
+                "Если адрес закрыт на вашей машине, это ограничение адреса, а не вывод о задержке.");
         }
 
         List<double> sorted = samplesMs.OrderBy(value => value).ToList();

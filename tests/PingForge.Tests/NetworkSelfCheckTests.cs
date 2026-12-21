@@ -115,6 +115,17 @@ public sealed class NetworkSelfCheckTests
         Assert.Contains("стоит поправить — 1", model.SummaryRu, StringComparison.Ordinal);
         Assert.Contains(model.FindingsRu, line => line.Contains("Проверено и в порядке", StringComparison.Ordinal));
         Assert.Equal(["MTU_SUBINTERFACE_OPTIMAL"], model.RecommendedCodes);
+
+        // Живая проверка «как человек» на Windows обязана ждать столько же пунктов, сколько их в окне,
+        // и проверять оба пункта про пинг. Иначе она молча разойдётся с окном: так и вышло — скрипт
+        // ждал «Итог из 7 пунктов», когда в окне уже было девять, и этого никто не замечал, потому что
+        // такая проверка запускается вручную.
+        string walkthrough = File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "checked-ui-walkthrough.ps1"));
+        Assert.Contains($"Итог из {model.Items.Count} пунктов", walkthrough, StringComparison.Ordinal);
+        Assert.Contains("Стек: мелкие отправки подряд", walkthrough, StringComparison.Ordinal);
+        Assert.Contains("Пинг до сервера игры", walkthrough, StringComparison.Ordinal);
+        Assert.Contains("сервер игры не выбран", walkthrough, StringComparison.Ordinal);
     }
 
     [Fact]

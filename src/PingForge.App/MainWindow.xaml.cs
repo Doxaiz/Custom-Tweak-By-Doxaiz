@@ -167,6 +167,10 @@ public partial class MainWindow : Window
     {
         if (!IsSectionReady())
         {
+            // Строка в журнале нужна не «для красоты»: по ней видно, что нажатие по меню дошло до
+            // окна и что применить раздел было ещё нельзя. Без неё «нажал — и ничего» неотличимо
+            // от «нажатие не дошло».
+            StartupLog.Note("Меню: окно ещё не собрано, раздел не применяю");
             return;   // разбор разметки ещё идёт — применим на Loaded
         }
 
@@ -177,11 +181,24 @@ public partial class MainWindow : Window
         PageSettings.Visibility = NavSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageAbout.Visibility = NavAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
+        StartupLog.Note($"Меню: показан раздел «{SectionNameRu()}»");
+
         // Журнал читается при входе в раздел, а не по таймеру: незачем дёргать службу без надобности.
         if (NavJournal.IsChecked == true && !_app.Journal.IsLoaded)
         {
             _ = _app.Journal.RefreshAsync();
         }
+    }
+
+    /// <summary>Название выбранного пункта меню — для журнала: по строке видно, какой раздел показан.</summary>
+    private string SectionNameRu()
+    {
+        if (NavGames.IsChecked == true) { return "Игры"; }
+        if (NavTweaks.IsChecked == true) { return "Твики"; }
+        if (NavJournal.IsChecked == true) { return "Журнал"; }
+        if (NavSettings.IsChecked == true) { return "Настройки"; }
+        if (NavAbout.IsChecked == true) { return "О программе"; }
+        return "Оптимизация";
     }
 
     /// <summary>

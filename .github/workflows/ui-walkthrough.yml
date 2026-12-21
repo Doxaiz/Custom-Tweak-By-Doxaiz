@@ -63,8 +63,25 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz\CustomTweakByDoxaiz.exe'
-          & tools/ui-walkthrough.ps1 -AppPath $exe -OutDir 'dist/walkthrough'
-          if (-not $?) { throw 'Walkthrough failed - see the log above' }
+          try {
+            & tools/ui-walkthrough.ps1 -AppPath $exe -OutDir 'dist/walkthrough'
+            if (-not $?) { throw 'Walkthrough failed - see the log above' }
+          } catch {
+            # Кириллица через консоль 5.1 превращается в мусор, поэтому в аннотацию идёт только
+            # латинский slug шага, который скрипт пишет перед каждым шагом. Это и есть диагноз:
+            # «упало в шаге 7» вместо «process exited with code 1».
+            $slug = 'unknown'
+            $stepFile = 'dist/walkthrough/current-step.txt'
+            if (Test-Path $stepFile) { $slug = (Get-Content $stepFile -Raw).Trim() }
+            # Факты шага — тоже в аннотацию: она единственный канал, который виден снаружи прогона.
+            $facts = ''
+            $diagFile = 'dist/walkthrough/walkthrough-diag.txt'
+            if (Test-Path $diagFile) {
+              $facts = ((Get-Content $diagFile -Tail 25) -join ' | ')
+            }
+            Write-Host "::error title=Walkthrough::$slug $facts"
+            throw
+          }
 
       - name: Приложить снимки и журналы
         if: always()
@@ -102,13 +119,20 @@ jobs:
         run: |
           # Уборка — не проверка: её задача вернуть машину в исходное состояние.
           # Скрипт может вернуть 1, если службы уже нет; это не повод краснеть всему прогону.
-          $script = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz\uninstall-service.ps1'
-          if (Test-Path $script) { & $script -KeepFiles -RemoveData 2>&1 | Out-Host; $LASTEXITCODE = 0 }
-          $service = Get-Service -Name PingForge -ErrorAction SilentlyContinue
-          if ($service) {
-            Stop-Service -Name PingForge -Force -ErrorAction SilentlyContinue
-            sc.exe delete PingForge | Out-Null
-            $LASTEXITCODE = 0
+          try {
+            $script = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz\uninstall-service.ps1'
+            if (Test-Path $script) { & $script -KeepFiles -RemoveData 2>&1 | Out-Host }
+          } catch {
+            Write-Host "уборка: скрипт снятия службы сказал: $($_.Exception.Message)"
+          }
+          try {
+            $service = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+            if ($service) {
+              Stop-Service -Name PingForge -Force -ErrorAction SilentlyContinue
+              sc.exe delete PingForge | Out-Null
+            }
+          } catch {
+            Write-Host "уборка: служба не снялась: $($_.Exception.Message)"
           }
 
           Write-Host 'Уборка закончена.'

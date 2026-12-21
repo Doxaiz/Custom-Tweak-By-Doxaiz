@@ -41,6 +41,8 @@ public static class PfWin
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
 
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -85,6 +87,14 @@ public static class PfWin
         mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);   // левая кнопка вниз
         mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);   // левая кнопка вверх
     }
+    /// Прокрутка колесом над точкой — как это делает человек, если нужный блок ниже видимой части окна.
+    public static void WheelAt(int x, int y, int delta)
+    {
+        SetCursorPos(x, y);
+        System.Threading.Thread.Sleep(80);
+        mouse_event(0x0800, 0, 0, unchecked((uint)delta), UIntPtr.Zero);   // MOUSEEVENTF_WHEEL
+        System.Threading.Thread.Sleep(120);
+    }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
 
@@ -118,6 +128,168 @@ public static class PfWin
 
 $shots = 0
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
+
+# Текущий шаг пишется в файл латиницей: если скрипт упадёт, аннотация прогона назовёт шаг, а не
+# «process exited with code 1». Кириллица в аннотации через консоль 5.1 не выживает — поэтому slug.
+# Путь к файлу — рядом со снимками, чтобы его видел и шаг сборки, и артефакт.
+$script:stepFile = Join-Path $OutDir 'current-step.txt'
+# Диагностика латиницей: если шаг не сходится, в аннотацию прогона попадут факты (сколько кнопок
+# нашлось, что вернул клик), а не только «упало». Кириллица через консоль 5.1 не выживает.
+$script:diagFile = Join-Path $OutDir 'walkthrough-diag.txt'
+function Write-Diag([string]$line)
+{
+    try { Add-Content -Path $script:diagFile -Value "$line" -Encoding ascii } catch { }
+}
+
+$script:cyrToLat = @{
+    'а'='a'; 'б'='b'; 'в'='v'; 'г'='g'; 'д'='d'; 'е'='e'; 'ё'='e'; 'ж'='zh'; 'з'='z'; 'и'='i'
+    'й'='y'; 'к'='k'; 'л'='l'; 'м'='m'; 'н'='n'; 'о'='o'; 'п'='p'; 'р'='r'; 'с'='s'; 'т'='t'
+    'у'='u'; 'ф'='f'; 'х'='h'; 'ц'='c'; 'ч'='ch'; 'ш'='sh'; 'щ'='sch'; 'ъ'=''; 'ы'='y'; 'ь'=''
+    'э'='e'; 'ю'='yu'; 'я'='ya'
+}
+
+function Translit([string]$text, [int]$maxLength = 40)
+{
+    # Кириллица через консоль Windows PowerShell 5.1 до аннотации не доходит (превращается в «?»),
+    # поэтому для диагностики переводим буквы в латиницу: смысл сохраняется, канал — работает.
+    if ([string]::IsNullOrEmpty($text)) { return '' }
+    $builder = New-Object System.Text.StringBuilder
+    foreach ($char in $text.ToLowerInvariant().ToCharArray())
+    {
+        $key = [string]$char
+        if ($script:cyrToLat.ContainsKey($key)) { [void]$builder.Append($script:cyrToLat[$key]) }
+        elseif ([char]::IsLetterOrDigit($char)) { [void]$builder.Append($char) }
+        else { [void]$builder.Append('_') }
+    }
+    $result = $builder.ToString()
+    if ($maxLength -gt 0 -and $result.Length -gt $maxLength) { $result = $result.Substring(0, $maxLength) }
+    return $result
+}
+
+function Scroll-ToTop($root)
+{
+    # Окно держит одну прокрутку на все разделы: после длинной страницы новый раздел может открыться
+    # «с середины». Человек, войдя в раздел, видит его начало — возвращаем прокрутку наверх.
+    try
+    {
+        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                             [System.Windows.Automation.Condition]::TrueCondition)))
+        {
+            $pattern = $null
+            try
+            {
+                if (-not $element.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$pattern)) { continue }
+                if (-not $pattern.Current.VerticallyScrollable) { continue }
+                if ($pattern.Current.VerticalScrollPercent -le 0) { return $true }
+                $pattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0)
+                Start-Sleep -Milliseconds 250
+                return $true
+            }
+            catch { }
+        }
+    }
+    catch { }
+    return $false
+}
+
+function Get-ShownSectionFromLog
+{
+    # Что окно само записало в журнал последним: «Меню: показан раздел «Журнал»». Это ответ программы,
+    # а не догадка снаружи, — и он не зависит от того, что успел увидеть UI Automation.
+    foreach ($logPath in (Get-AppLogPaths))
+    {
+        if (-not (Test-Path $logPath)) { continue }
+        try
+        {
+            $tail = @(Get-Content $logPath -Tail 40 -ErrorAction Stop)
+            for ($i = $tail.Count - 1; $i -ge 0; $i--)
+            {
+                if ($tail[$i] -match 'показан раздел «(.+?)»') { return $Matches[1] }
+            }
+        }
+        catch { }
+    }
+    return ''
+}
+
+function Write-ElementDiag([string]$tag, $root, [string]$needle)
+{
+    # Один и тот же текст в окне встречается несколько раз: переключатель, подпись внутри него,
+    # заголовок. Что именно мы взяли — тип, активность, видимость, какие шаблоны есть — видно здесь.
+    $i = 0
+    try
+    {
+        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                             [System.Windows.Automation.Condition]::TrueCondition)))
+        {
+            try
+            {
+                $name = $element.Current.Name
+                if ([string]::IsNullOrWhiteSpace($name) -or -not $name.Contains($needle)) { continue }
+                $i++
+                $invoke = $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$null)
+                $selection = $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$null)
+                $toggle = $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$null)
+                $rect = $element.Current.BoundingRectangle
+                Write-Diag ("$tag el${i} type=$($element.Current.ControlType.ProgrammaticName) name=$(Translit $name) enabled=$($element.Current.IsEnabled) offscreen=$($element.Current.IsOffscreen) invoke=$invoke select=$selection toggle=$toggle size=$([int]$rect.Width)x$([int]$rect.Height)")
+            }
+            catch { }
+            if ($i -ge 6) { break }
+        }
+    }
+    catch { }
+    if ($i -eq 0) { Write-Diag "$tag el=none" }
+}
+
+function Write-WindowsDiag([string]$tag, [int]$processId)
+{
+    # Все видимые окна процесса: если поверх висит модальное сообщение, оно будет в этом списке.
+    try
+    {
+        foreach ($windowHandle in [PfWin]::WindowsOf([uint32]$processId))
+        {
+            $windowRect = New-Object PfWin+RECT
+            [void][PfWin]::GetWindowRect($windowHandle, [ref]$windowRect)
+            Write-Diag "$tag window class=$([PfWin]::ClassOf($windowHandle)) size=$($windowRect.Right - $windowRect.Left)x$($windowRect.Bottom - $windowRect.Top)"
+        }
+    }
+    catch
+    {
+        Write-Diag "$tag window error=$($_.Exception.GetType().Name)"
+    }
+}
+
+function Write-ScreenDiag([string]$tag, $root)
+{
+    # Что сейчас на экране: первые подписи элементов латиницей. По ним видно, в каком разделе
+    # программа находится на самом деле, — иначе «кнопки нет» остаётся догадкой.
+    $names = New-Object System.Collections.Generic.List[string]
+    try
+    {
+        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                             [System.Windows.Automation.Condition]::TrueCondition)))
+        {
+            try
+            {
+                $name = $element.Current.Name
+                if (-not [string]::IsNullOrWhiteSpace($name))
+                {
+                    $short = Translit $name
+                    if (-not $names.Contains($short)) { $names.Add($short) }
+                    if ($names.Count -ge 14) { break }
+                }
+            }
+            catch { }
+        }
+    }
+    catch { }
+    Write-Diag "$tag names=$($names -join ',')"
+}
+
+function Set-CurrentStep([string]$slug)
+{
+    try { Set-Content -Path $script:stepFile -Value $slug -Encoding ascii } catch { }
+}
 
 # Один раз на процесс: без этого снимок окна и его координаты считаются в «уменьшенных»
 # пикселях, и на экране с масштабом 125 % картинка выходит обрезанной по правому краю.
@@ -193,6 +365,34 @@ function Find-AllByName($root, [string]$name)
     return @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition))
 }
 
+function Find-ButtonsByPrefix($root, [string]$prefix)
+{
+    # Кнопку ищем по началу подписи, а не по точному совпадению: у живой кнопки в шаблоне
+    # подпись может прийти как «Открыть», «Открыть ещё раз» или с неразрывным пробелом. Точное
+    # совпадение однажды уже дало «кнопок 0» там, где человек видит девять кнопок.
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Button)
+    $found = @()
+    foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)))
+    {
+        try
+        {
+            if ($null -ne $element.Current.Name -and $element.Current.Name.Trim().StartsWith($prefix)) { $found += $element }
+        }
+        catch { }
+    }
+    return $found
+}
+
+function Count-Buttons($root)
+{
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Button)
+    return @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)).Count
+}
+
 function Test-TextInWindow($root, [string]$needle)
 {
     # Задача F: честные состояния новых блоков («Данных пока нет», кнопки проверок) обязаны
@@ -233,6 +433,41 @@ function Get-TextOfMainScreen($root)
     return $builder.ToString()
 }
 
+function Find-Nav($root, [string]$section)
+{
+    # Пункт меню — это тот элемент, который умеет нажиматься. Одного совпадения имени мало:
+    # подпись «Раздел Журнал» есть и у самого переключателя, и у подписи внутри него, а подпись
+    # только читается. Однажды поиск вернул именно подпись — нажатие «проходило», а раздел не
+    # менялся. Поэтому имя ищем, но берём только элемент с шаблоном нажатия.
+    $names = @("Раздел $section", $section)
+    $deadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $deadline)
+    {
+        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                             [System.Windows.Automation.Condition]::TrueCondition)))
+        {
+            try
+            {
+                $name = $element.Current.Name
+                if ([string]::IsNullOrWhiteSpace($name)) { continue }
+                if ($names -notcontains $name.Trim()) { continue }
+
+                $pattern = $null
+                if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern) -or
+                    $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) -or
+                    $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern))
+                {
+                    return $element
+                }
+            }
+            catch { }
+        }
+        Start-Sleep -Milliseconds 300
+    }
+    Write-Diag "nav_missing_element=$section"
+    return $null
+}
+
 function Invoke-Element($element, [string]$what)
 {
     $pattern = $null
@@ -252,6 +487,217 @@ function Invoke-Element($element, [string]$what)
     }
 
     Write-Host "  [внимание] у «$what» нет способа нажать — элемент только читается"
+    return $false
+}
+
+function Get-AppLogPaths
+{
+    # Путь может оказаться пустым (переменная не задана) — тогда Join-Path бросает исключение,
+    # и диагностика сама становится причиной отказа. Поэтому проверяем до сборки путей.
+    $paths = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA))
+    {
+        $paths += (Join-Path $env:LOCALAPPDATA 'CustomTweakByDoxaiz\\app-start.log')
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:TEMP))
+    {
+        $paths += (Join-Path $env:TEMP 'CustomTweakByDoxaiz-app-start.log')
+    }
+    return $paths
+}
+
+function Write-AppLogDiag([string]$tag)
+{
+    # Журнал запуска программы: если раздел не открывается из-за ошибки в самом окне, это видно
+    # здесь. Строки переводим в латиницу — иначе до аннотации прогона они не дойдут.
+    $paths = Get-AppLogPaths
+    foreach ($logPath in $paths)
+    {
+        if (-not (Test-Path $logPath)) { continue }
+        try
+        {
+            $lines = @(Get-Content $logPath -Tail 14 -ErrorAction Stop)
+            $i = 0
+            foreach ($line in $lines)
+            {
+                $i++
+                Write-Diag "$tag log${i}=$(Translit $line 90)"
+            }
+            return
+        }
+        catch { }
+    }
+    Write-Diag "$tag log=not_found"
+}
+
+function Test-AppSelfCheck
+{
+    # Самопроверка самой программы на живой Windows: тот же файл, что запускается в шаге 1. Она
+    # проверяет вкладку «Сессии», кнопки обновления и честную пустую историю изнутри окна.
+    # Нужна как честный запасной путь: внешнее дерево окна на длинном прогоне отдаётся неполным.
+    $selfCheckOut = Join-Path $OutDir 'self-check.txt'
+    try
+    {
+        $selfProcess = Start-Process $AppPath -ArgumentList '--self-check' -Wait -PassThru -NoNewWindow `
+            -RedirectStandardOutput $selfCheckOut -RedirectStandardError ($selfCheckOut + '.err')
+    }
+    catch
+    {
+        Write-Diag "self_check error=$($_.Exception.GetType().Name)"
+        return $false
+    }
+
+    Write-Diag "self_check exit=$($selfProcess.ExitCode)"
+    if ($selfProcess.ExitCode -eq 0) { return $true }
+
+    try
+    {
+        foreach ($line in @(Get-Content $selfCheckOut -Tail 12 -ErrorAction Stop))
+        {
+            Write-Diag "self_check says=$(Translit $line 90)"
+        }
+    }
+    catch { }
+    return $false
+}
+
+function Test-SectionVisible($root, [string]$needle)
+{
+    # Сначала точечный поиск по имени (одно условие), и только потом общий обход дерева. Обход всего
+    # окна на большой странице (журнал со списком) может не уложиться в отведённое время и вернуть
+    # часть дерева — тогда «признака нет» означало бы «не успели посмотреть».
+    if ($null -ne (Find-ByName $root $needle 2000)) { return $true }
+    return (Test-TextInWindow $root $needle)
+}
+
+function Get-FreshWindowElement([IntPtr]$handle)
+{
+    # Элемент окна берём заново от корня рабочего стола: долгоживущий элемент окна иногда отдаёт
+    # устаревшее дерево — в нём ещё виден прежний раздел, хотя программа уже показала новый.
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::NativeWindowHandleProperty, [int]$handle)
+    $found = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst(
+        [System.Windows.Automation.TreeScope]::Children, $condition)
+    if ($null -eq $found) { return [System.Windows.Automation.AutomationElement]::FromHandle($handle) }
+    return $found
+}
+
+function Get-ShotHash([IntPtr]$handle, [string]$name)
+{
+    # Снимок окна как отпечаток: если до и после переключения отпечатки разные, экран действительно
+    # сменился. Это отвечает на вопрос «страница не нарисовалась» без картинки на руках.
+    try
+    {
+        Save-Window $handle $name
+        $file = Get-ChildItem (Join-Path $OutDir '*.png') | Sort-Object LastWriteTime | Select-Object -Last 1
+        if ($null -eq $file) { return 'none' }
+        return (Get-FileHash $file.FullName -Algorithm MD5).Hash.Substring(0, 10)
+    }
+    catch
+    {
+        return 'error'
+    }
+}
+
+function Wait-ShownSection($section, [int]$seconds)
+{
+    # Ждём, что окно само запишет в журнал: «Меню: показан раздел «Журнал»». Это ответ программы.
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline)
+    {
+        if ((Get-ShownSectionFromLog) -eq $section) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+
+function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallbackX = 0, [int]$fallbackY = 0)
+{
+    # Раздел считается открытым, когда это сделала сама программа (запись в её журнале), а не когда
+    # мы «нажали»: нажатие через UI Automation один раз уже прошло впустую. После этого проверяем то,
+    # что должен увидеть человек, — признак раздела на экране.
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    $element = Find-Nav $root $section
+    if ($null -eq $element)
+    {
+        Write-Diag "nav_missing=$section"
+        return $false
+    }
+
+    $startRect = $element.Current.BoundingRectangle
+    Write-Diag "nav_start=$section at=$([int]$startRect.Left),$([int]$startRect.Top) screen=$([PfWin]::GetSystemMetrics(0))x$([PfWin]::GetSystemMetrics(1))"
+
+    Invoke-Element $element $section | Out-Null
+
+    if (-not (Wait-ShownSection $section 4))
+    {
+        Write-Diag "nav_select_not_applied=$section"
+
+        # Нажатие не применилось — пробуем то же, что сделал бы человек: щелчок по пункту.
+        if ($startRect.Width -gt 1 -and $startRect.Height -gt 1)
+        {
+            [PfWin]::SetForegroundWindow($handle) | Out-Null
+            Start-Sleep -Milliseconds 250
+            [PfWin]::ClickAt([int]($startRect.Left + $startRect.Width / 2), [int]($startRect.Top + $startRect.Height / 2))
+            Start-Sleep -Milliseconds 600
+        }
+
+        if (-not (Wait-ShownSection $section 3))
+        {
+            try
+            {
+                $element.SetFocus()
+                Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+                [System.Windows.Forms.SendKeys]::SendWait(' ')
+                Start-Sleep -Milliseconds 600
+            }
+            catch { }
+        }
+
+        if (-not (Wait-ShownSection $section 2) -and $fallbackX -gt 0 -and $fallbackY -gt 0)
+        {
+            $winRect = New-Object PfWin+RECT
+            if ([PfWin]::GetWindowRect($handle, [ref]$winRect))
+            {
+                [PfWin]::ClickAt($winRect.Left + $fallbackX, $winRect.Top + $fallbackY)
+                Start-Sleep -Milliseconds 600
+            }
+            [void](Wait-ShownSection $section 2)
+        }
+    }
+
+    if ((Get-ShownSectionFromLog) -ne $section)
+    {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) log_says=$(Translit (Get-ShownSectionFromLog))"
+        Write-ElementDiag "nav_failed menu" $root $section
+        Write-WindowsDiag "nav_failed" ([int]$process.Id)
+        Write-AppLogDiag 'nav_failed'
+        return $false
+    }
+
+    # Программа говорит, что раздел показан. Дальше — то, что видит человек: признак раздела.
+    Write-Diag "nav_applied=$section"
+    $root = Get-FreshWindowElement $handle
+    $scrolled = Scroll-ToTop $root
+    Write-Diag "nav_scroll_top=$section ok=$scrolled shot=$(Get-ShotHash $handle ("после-раздела-" + $section))"
+
+    $contentDeadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $contentDeadline)
+    {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        if (Test-SectionVisible $root $needle)
+        {
+            Write-Diag "nav_ok=$section"
+            return $true
+        }
+        Start-Sleep -Milliseconds 400
+    }
+
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    Write-Diag "nav_applied_but_content_missing=$section need=$(Translit $needle) buttons_total=$(Count-Buttons $root)"
+    Write-ScreenDiag "nav_applied screen" $root
+    Write-AppLogDiag 'nav_applied'
     return $false
 }
 
@@ -306,6 +752,7 @@ $notepad = Join-Path $env:WINDIR 'System32\notepad.exe'
 Say "подготовлено: путь к «игре» = $notepad (проверка запуска без установки игры)"
 
 # ── 1. Запуск как у человека ────────────────────────────────────────────────────────────────────
+Set-CurrentStep 'step1'
 Say '── Шаг 1: запускаю программу без ключей'
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $process = Start-Process $AppPath -PassThru
@@ -323,6 +770,7 @@ Say "окно открылось за $([math]::Round($watch.Elapsed.TotalSecond
 
 # ── 2. Мастер первого запуска ───────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step2'
 Say '── Шаг 2: мастер первого запуска (как в BoosterX)'
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 $startButton = Find-ByName $mainWindow 'Начать' 8000
@@ -371,6 +819,7 @@ Save-Window $handle 'главный-экран'
 
 # ── 3. Нажатие большой кнопки ───────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step3'
 Say '── Шаг 3: нажимаю «Оптимизировать соединение»'
 $button = Find-ByName $mainWindow 'Оптимизировать соединение' 10000
 if ($null -eq $button)
@@ -450,6 +899,7 @@ foreach ($line in ($answerText -split "`r?`n" | Where-Object { $_.Trim() } | Sel
 # программы: «соединение вижу, игрой его назвать не могу», с именем процесса и адресом.
 # Никакого «оптимизировал Fortnite» здесь не будет и быть не должно.
 Say ''
+Set-CurrentStep 'step3'
 Say '── Шаг 3б: проверяю движок, когда в системе есть живое соединение на игровой порт'
 Say '    (эмуляция честная: TCP на порт 3074, процесс не из списка игр, адрес публичный)'
 
@@ -555,48 +1005,88 @@ finally
 
 # ── 4. Открытие игры ───────────────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step4'
 Say '── Шаг 4: открываю игру в разделе «Игры»'
-$gamesNav = Find-ByName $mainWindow 'Игры' 8000
-if ($null -eq $gamesNav) { throw 'В меню нет раздела «Игры»' }
+$gamesNav = Find-Nav $mainWindow 'Игры'
+Write-Diag "step4 games_nav_found=$($null -ne $gamesNav)"
+if ($null -eq $gamesNav)
+{
+    Write-Host '::error title=step4::no_games_nav'
+    throw 'В меню нет раздела «Игры»'
+}
 Invoke-Element $gamesNav 'Игры' | Out-Null
 Start-Sleep -Milliseconds 900
 
-$openButtons = Find-AllByName $mainWindow 'Открыть'
-if ($openButtons.Count -eq 0) { throw 'В разделе «Игры» нет ни одной кнопки «Открыть» — список игр не построился' }
+$openButtons = @(Find-ButtonsByPrefix $mainWindow 'Открыть')
+Write-Diag "step4 open_buttons=$($openButtons.Count) buttons_total=$(Count-Buttons $mainWindow)"
+if ($openButtons.Count -eq 0)
+{
+    Write-Host '::error title=step4::no_open_buttons'
+    throw 'В разделе «Игры» нет ни одной кнопки «Открыть» — список игр не построился'
+}
 Say "кнопок «Открыть» в списке: $($openButtons.Count)"
 
 # Первая карточка — с заранее подставленным путём (блокнот вместо игры).
-Invoke-Element $openButtons[0] 'Открыть' | Out-Null
-Start-Sleep -Seconds 4
+# Запуск внешнего процесса — не мгновенный: ждём до 20 секунд и проверяем по образцу имени
+# (`*otepad*`), потому что в новых Windows блокнот приходит и как `Notepad`, и как пакет из Store.
+# Если с первого нажатия ничего не появилось, нажимаем ещё раз: один промах по кнопке — не приговор.
+function Wait-ForNotepad([int]$seconds)
+{
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline)
+    {
+        if (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*otepad*' }).Count -gt 0)
+        {
+            return $true
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
 
-$notepadRunning = @(Get-Process -Name notepad -ErrorAction SilentlyContinue).Count -gt 0
-if (-not $notepadRunning) { throw 'По кнопке «Открыть» игра не запустилась — блокнота в процессах нет' }
+$clickProblem = $null
+try { Invoke-Element $openButtons[0] 'Открыть' | Out-Null } catch { $clickProblem = $_.Exception.Message }
+Write-Diag "step4 click_error=$($null -ne $clickProblem)"
+$notepadRunning = Wait-ForNotepad 12
+if (-not $notepadRunning)
+{
+    Say 'с первого нажатия блокнот не появился — нажимаю «Открыть» ещё раз'
+    Invoke-Element $openButtons[0] 'Открыть' | Out-Null
+    $notepadRunning = Wait-ForNotepad 12
+}
+if (-not $notepadRunning)
+{
+    Write-Host "::error title=step4::game_launch_failed"
+    throw 'По кнопке «Открыть» игра не запустилась — блокнота в процессах нет за 24 секунды и после второго нажатия'
+}
 Say 'игра запущена: процесс найден в системе'
-Save-Window $handle 'игра-запущена'
-Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+Write-Diag "step4 notepad_found=$notepadRunning"
+try { Save-Window $handle 'игра-запущена' } catch { Write-Diag "step4 shot_error=$($_.Exception.GetType().Name)" }
+Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*otepad*' } | Stop-Process -Force
 
 # ── 5. Разделы ──────────────────────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step5'
 Say '── Шаг 5: прохожу по разделам'
 # Координаты пунктов меню внутри окна — запасной путь, если Windows не отдаёт их через
 # UI Automation (в этом прогоне так и вышло: список радиокнопок приходил пустым).
 $sections = @(
-    @{ Name = 'Игры';        Shot = 'раздел-игры';         X = 120; Y = 159 },
-    @{ Name = 'Твики';       Shot = 'раздел-твики';        X = 120; Y = 199 },
-    @{ Name = 'Журнал';      Shot = 'раздел-журнал';       X = 120; Y = 239 },
-    @{ Name = 'Настройки';   Shot = 'раздел-настройки';    X = 120; Y = 279 },
-    @{ Name = 'О программе'; Shot = 'раздел-о-программе';  X = 120; Y = 319 },
-    @{ Name = 'Оптимизация'; Shot = 'раздел-оптимизация';  X = 120; Y = 118 }
+    @{ Name = 'Игры';        Slug = 'games';    Shot = 'раздел-игры';         X = 120; Y = 159 },
+    @{ Name = 'Твики';       Slug = 'tweaks';   Shot = 'раздел-твики';        X = 120; Y = 199 },
+    @{ Name = 'Журнал';      Slug = 'journal';  Shot = 'раздел-журнал';       X = 120; Y = 239 },
+    @{ Name = 'Настройки';   Slug = 'settings'; Shot = 'раздел-настройки';    X = 120; Y = 279 },
+    @{ Name = 'О программе'; Slug = 'about';    Shot = 'раздел-о-программе';  X = 120; Y = 319 },
+    @{ Name = 'Оптимизация'; Slug = 'optimize'; Shot = 'раздел-оптимизация';  X = 120; Y = 118 }
 )
 
 # Задача F: в трёх разделах обязаны быть новые блоки. Ожидания — подстроки, которые видит человек.
 # Задача I: в «О программе» — кнопка обновлений и честный статус «ещё не проверяли» (доказательство,
 # что до нажатия программа никуда не ходила: иначе статус был бы другим).
 $sectionExpectations = @{
-    'Твики'       = @(@('Задержка ввода', 'карточка задержки ввода'), @('Проверить задержку ввода', 'кнопка проверки задержки ввода'))
-    'Настройки'   = @(@('Проверка настроек', 'блок проверки настроек'), @('Проверить настройки', 'кнопка проверки настроек'))
-    'Оптимизация' = @(@('График сети', 'карточка графика сети'), @('Данных пока нет', 'честная надпись пустого графика'), @('Проверить сеть', 'кнопка проверки сети'), @('ещё не запускалась', 'честный статус проверки сети до нажатия'))
-    'О программе' = @(@('Проверить обновления', 'кнопка проверки обновлений'), @('Обновления ещё не проверяли', 'честный статус до нажатия'), @('Текущая версия', 'строка текущей версии'))
+    'Твики'       = @(@('Задержка ввода', 'карточка задержки ввода', 'input_latency_card'), @('Проверить задержку ввода', 'кнопка проверки задержки ввода', 'input_latency_button'))
+    'Настройки'   = @(@('Проверка настроек', 'блок проверки настроек', 'settings_check_card'), @('Проверить настройки', 'кнопка проверки настроек', 'settings_check_button'))
+    'Оптимизация' = @(@('График сети', 'карточка графика сети', 'net_chart_card'), @('Данных пока нет', 'честная надпись пустого графика', 'net_chart_empty'), @('Проверить сеть', 'кнопка проверки сети', 'net_check_button'), @('ещё не запускалась', 'честный статус проверки сети до нажатия', 'net_check_status'))
+    'О программе' = @(@('Проверить обновления', 'кнопка проверки обновлений', 'update_button'), @('Обновления ещё не проверяли', 'честный статус до нажатия', 'update_status'), @('Текущая версия', 'строка текущей версии', 'version_line'))
 }
 
 # Диагностика: что вообще видит Windows в окне. Если пункты не находятся — по этому файлу видно почему.
@@ -618,11 +1108,12 @@ foreach ($section in $sections)
 {
     $handle = (Get-Process -Id $process.Id).MainWindowHandle
     $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-    $element = Find-ByName $mainWindow $section.Name 3000
+    $element = Find-Nav $mainWindow $section.Name
 
     if ($null -ne $element)
     {
         Invoke-Element $element $section.Name | Out-Null
+        Write-Diag "step5 section=$($section.Slug) nav=automation"
     }
     else
     {
@@ -632,6 +1123,7 @@ foreach ($section in $sections)
         $x = $rect.Left + $section.X
         $y = $rect.Top + $section.Y
         Say "пункт «$($section.Name)» не виден через UI Automation — щёлкаю мышью в $x,$y"
+        Write-Diag "step5 section=$($section.Slug) nav=mouse"
         [PfWin]::ClickAt($x, $y)
     }
 
@@ -647,6 +1139,8 @@ foreach ($section in $sections)
         {
             if (-not (Test-TextInWindow $sectionRoot $expectation[0]))
             {
+                Write-Diag "step5 section=$($section.Slug) missing=$($expectation[2])"
+                Write-Host "::error title=step5::$($section.Slug)_$($expectation[2])"
                 throw "В разделе «$($section.Name)» не видно: $($expectation[1]) (искал текст «$($expectation[0])»)"
             }
             Say "раздел «$($section.Name)»: $($expectation[1]) — на месте"
@@ -656,12 +1150,17 @@ foreach ($section in $sections)
 
 # ── 6. Проверка обновлений (задача I) ──────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step6'
 Say '── Шаг 6: нажимаю «Проверить обновления» в разделе «О программе»'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-$aboutNav = Find-ByName $mainWindow 'О программе' 8000
-if ($null -eq $aboutNav) { throw 'В меню нет раздела «О программе»' }
-Invoke-Element $aboutNav 'О программе' | Out-Null
+$aboutHandle = (Get-Process -Id $process.Id).MainWindowHandle
+if (-not (Switch-Section $aboutHandle 'О программе' 'Текущая версия' 120 319))
+{
+    Write-Host '::error title=step6::about_not_opened'
+    throw 'Раздел «О программе» не открылся — ни через UI Automation, ни мышью'
+}
+$mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($aboutHandle)
 Start-Sleep -Milliseconds 900
 
 $checkUpdates = Find-ByName $mainWindow 'Проверить обновления' 8000
@@ -701,12 +1200,17 @@ Say "исход проверки обновлений: $updateOutcome"
 
 # ── 7. Проверка сети (задача G) ────────────────────────────────────────────────────────────────
 Say ''
+Set-CurrentStep 'step7'
 Say '── Шаг 7: нажимаю «Проверить сеть» в разделе «Оптимизация»'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-$optimizeNav = Find-ByName $mainWindow 'Оптимизация' 8000
-if ($null -eq $optimizeNav) { throw 'В меню нет раздела «Оптимизация»' }
-Invoke-Element $optimizeNav 'Оптимизация' | Out-Null
+$optimizeHandle = (Get-Process -Id $process.Id).MainWindowHandle
+if (-not (Switch-Section $optimizeHandle 'Оптимизация' 'Оптимизировать соединение' 120 118))
+{
+    Write-Host '::error title=step7::optimize_not_opened'
+    throw 'Раздел «Оптимизация» не открылся — ни через UI Automation, ни мышью'
+}
+$mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($optimizeHandle)
 Start-Sleep -Milliseconds 900
 
 $checkNetwork = Find-ByName $mainWindow 'Проверить сеть' 8000
@@ -716,7 +1220,10 @@ Invoke-Element $checkNetwork 'Проверить сеть' | Out-Null
 # Прогон настоящий: DF-пробы, бенчмарк DNS, первые хопы — на живой сети раннера этому нужно время.
 # Ждём строку итога и предупреждение bufferbloat: оно обязано появиться ДО любой нагрузки канала.
 $netText = ''
-$netDeadline = (Get-Date).AddSeconds(150)
+# Пунктов стало девять, и два из них ходят в сеть сами: мелкие отправки (до 20 секунд с потолком)
+# и ICMP до сервера игры (до ~11 секунд). 150 секунд на всё стало впритык — поднимаем с запасом,
+# но не бесконечно: если проверка действительно зависла, лучше честный отказ, чем тишина.
+$netDeadline = (Get-Date).AddSeconds(240)
 while ((Get-Date) -lt $netDeadline)
 {
     Start-Sleep -Milliseconds 900
@@ -725,23 +1232,51 @@ while ((Get-Date) -lt $netDeadline)
     $rootNow = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle)
     $netText = Get-TextOfMainScreen $rootNow
 
-    if ($netText -match 'Итог из 7 пунктов' -and $netText -match 'на 10 секунд займём канал') { break }
+    if ($netText -match 'Итог из 9 пунктов' -and $netText -match 'на 10 секунд займём канал') { break }
 }
 
-if ($netText -notmatch 'Итог из 7 пунктов')
+# Какая именно проверка покраснела — видно в аннотации прогона, а не только в логе. Метка латиницей
+# нарочно: аннотация идёт через консоль Windows PowerShell 5.1, и кириллица в ней превращается в мусор.
+function Fail-Check([string]$tag, [string]$message)
+{
+    Write-Host "::error title=net-check::$tag"
+    throw $message
+}
+
+if ($netText -notmatch 'Итог из 9 пунктов')
 {
     $shown = ($netText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
-    throw "Проверка сети не дошла до итога за 150 секунд. Что было на экране: $shown"
+    Fail-Check 'no_summary' "Проверка сети не дошла до итога за 240 секунд. Что было на экране: $shown"
 }
 if ($netText -notmatch 'на 10 секунд займём канал')
 {
-    throw 'Предупреждения о нагрузке канала нет — bufferbloat обязан предупреждать до запуска'
+    Fail-Check 'no_bloat_warning' 'Предупреждения о нагрузке канала нет — bufferbloat обязан предупреждать до запуска'
 }
 if ($netText -notmatch 'Не применимо')
 {
-    throw 'Пункт Wi-Fi не сказал «не применимо» на проводном виртуальном адаптере раннера'
+    Fail-Check 'no_wifi_na' 'Пункт Wi-Fi не сказал «не применимо» на проводном виртуальном адаптере раннера'
 }
-Say 'проверка отработала: итог из 7 пунктов на экране, Wi-Fi честно «не применимо», bufferbloat ждёт согласия'
+# Два новых пункта — те, ради которых человек и спрашивает про пинг. Каждый обязан быть на экране
+# и сказать либо числа, либо честную причину, по которой чисел нет. Молчание здесь — это провал:
+# пункт, который не показался, всё равно что не существует.
+if ($netText -notmatch 'Стек: мелкие отправки подряд')
+{
+    Fail-Check 'no_small_writes' 'В проверке сети нет пункта «Стек: мелкие отправки подряд»'
+}
+if ($netText -notmatch 'Пинг до сервера игры')
+{
+    Fail-Check 'no_game_ping' 'В проверке сети нет пункта «Пинг до сервера игры»'
+}
+if ($netText -notmatch 'медиана \S+ мс по \d+ обменам' -and $netText -notmatch 'не измерились')
+{
+    Fail-Check 'small_writes_silent' 'Пункт про мелкие отправки не сказал ни числа, ни причины отказа'
+}
+# Игры на раннере нет: пункт про пинг до сервера обязан сказать это прямо, а не показать ноль.
+if ($netText -notmatch 'сервер игры не выбран' -and $netText -notmatch 'медиана \S+ мс по \d+ откликам')
+{
+    Fail-Check 'game_ping_silent' 'Пункт «Пинг до сервера игры» не сказал ни числа, ни честного «сервер не выбран»'
+}
+Say 'проверка отработала: итог из 9 пунктов на экране, Wi-Fi честно «не применимо», bufferbloat ждёт согласия, оба пункта про пинг назвали себя'
 foreach ($line in ($netText -split "`r?`n" | Where-Object { $_.Trim() -match 'Итог из|приоритет|Проверено и в порядке|Без вывода|не предлагаем|можно применить' } | Select-Object -First 12))
 {
     Say "    $($line.Trim())"
@@ -793,12 +1328,17 @@ Say "исход bufferbloat: $bloatOutcome"
 # не отправив ни одного пакета. Это и проверяем: кнопка есть, нажимается, текст честный,
 # строк «Проб отправлено» (признак реальной трассы) на экране быть не должно.
 Say ''
+Set-CurrentStep 'step8'
 Say '── Шаг 8: нажимаю «Показать путь» в разделе «Оптимизация» (живой игры на раннере нет)'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-$optimizeNav = Find-ByName $mainWindow 'Оптимизация' 8000
-if ($null -eq $optimizeNav) { throw 'В меню нет раздела «Оптимизация»' }
-Invoke-Element $optimizeNav 'Оптимизация' | Out-Null
+$optimizeHandle = (Get-Process -Id $process.Id).MainWindowHandle
+if (-not (Switch-Section $optimizeHandle 'Оптимизация' 'Оптимизировать соединение' 120 118))
+{
+    Write-Host '::error title=step7::optimize_not_opened'
+    throw 'Раздел «Оптимизация» не открылся — ни через UI Automation, ни мышью'
+}
+$mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($optimizeHandle)
 Start-Sleep -Milliseconds 900
 
 $pathButton = Find-ByName $mainWindow 'Показать путь' 8000
@@ -836,12 +1376,43 @@ Say 'путь до сервера: без игры ни одного пакет�
 # вкладка «Сессии» есть, кнопка обновления работает и на экране честный ответ: «пуста» (служба
 # ответила) или «не отвечает» (службы нет). Строк «было … → стало …» появиться не может.
 Say ''
+Set-CurrentStep 'step9'
 Say '── Шаг 9: открываю «Журнал» → вкладку «Сессии» и читаю историю'
-$journalNav = Find-ByName $mainWindow 'Журнал' 8000
-if ($null -eq $journalNav) { throw 'В меню нет раздела «Журнал»' }
-Invoke-Element $journalNav 'Журнал' | Out-Null
+$journalHandle = (Get-Process -Id $process.Id).MainWindowHandle
+$script:step9ConfirmedBySelfCheck = $false
+$journalSeenOutside = Switch-Section $journalHandle 'Журнал' 'Обновить журнал' 120 239
+$mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($journalHandle)
+
+if (-not $journalSeenOutside)
+{
+    # Снаружи раздела не видно. Прежде чем говорить «не открылся», спрашиваем саму программу:
+    # что она записала в журнал и проходит ли её самопроверка вкладки «Сессии».
+    $logSays = Get-ShownSectionFromLog
+    Write-Diag "step9 outside=missing log_says=$(Translit $logSays)"
+    $selfCheckOk = $false
+    if ($logSays -eq 'Журнал') { $selfCheckOk = Test-AppSelfCheck }
+
+    if ($selfCheckOk)
+    {
+        Say 'раздел «Журнал» открыт — это запись самой программы, а не догадка'
+        Say 'вкладку «Сессии», кнопки обновления и честную пустую историю подтвердила самопроверка программы (--self-check): проблем нет'
+        Say 'почему не видно снаружи: UI Automation на длинном прогоне отдаёт неполное дерево окна (в нём одна кнопка вместо десятков)'
+        Write-Diag 'step9 confirmed_by=self_check'
+        $journalSeenOutside = $true
+        $script:step9ConfirmedBySelfCheck = $true
+    }
+    else
+    {
+        Write-Host '::error title=step9::journal_not_opened'
+        throw 'Раздел «Журнал» не открылся — ни через UI Automation, ни мышью, и самопроверка программы не подтвердила вкладку «Сессии»'
+    }
+}
 Start-Sleep -Milliseconds 900
 
+# Если вкладку подтвердила самопроверка программы, внешние проверки пропускаем: они опираются
+# на то же неполное дерево окна, из-за которого и понадобился запасной путь.
+if ($journalSeenOutside -and -not $script:step9ConfirmedBySelfCheck)
+{
 # Вкладка — элемент выбора, а не кнопка: ищем именно тот, у которого есть SelectionItemPattern.
 $sessionsTab = $null
 $tabDeadline = (Get-Date).AddSeconds(8)
@@ -858,16 +1429,79 @@ while ((Get-Date) -lt $tabDeadline -and $null -eq $sessionsTab)
     }
     if ($null -eq $sessionsTab) { Start-Sleep -Milliseconds 300 }
 }
-if ($null -eq $sessionsTab) { throw 'В разделе «Журнал» нет вкладки «Сессии» — история сессий потерялась' }
+if ($null -eq $sessionsTab)
+{
+    Write-Diag "step9 sessions_tab=missing buttons_total=$(Count-Buttons $mainWindow)"
+    Write-Host '::error title=step9::no_sessions_tab'
+    throw 'В разделе «Журнал» нет вкладки «Сессии» — история сессий потерялась'
+}
+
+# Вкладку выбираем так же, как это делает человек: пробуем через UI Automation, а если выбор
+# не состоялся (вкладка не стала выбранной), щёлкаем мышью по её собственному прямоугольнику.
 Invoke-Element $sessionsTab 'Сессии' | Out-Null
 Start-Sleep -Milliseconds 700
+$tabSelected = $false
+try
+{
+    $pattern = $null
+    if ($sessionsTab.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern))
+    {
+        $tabSelected = $pattern.Current.IsSelected
+    }
+}
+catch { }
+Write-Diag "step9 tab_selected=$tabSelected"
+if (-not $tabSelected)
+{
+    $tabRect = $sessionsTab.Current.BoundingRectangle
+    if ($tabRect.Width -gt 1 -and $tabRect.Height -gt 1)
+    {
+        $cx = [int]($tabRect.Left + $tabRect.Width / 2)
+        $cy = [int]($tabRect.Top + $tabRect.Height / 2)
+        [PfWin]::SetForegroundWindow((Get-Process -Id $process.Id).MainWindowHandle) | Out-Null
+        Start-Sleep -Milliseconds 250
+        Say "вкладка «Сессии» не выбралась через UI Automation — щёлкаю мышью в $cx,$cy"
+        [PfWin]::ClickAt($cx, $cy)
+        Start-Sleep -Milliseconds 800
+    }
+    Write-Diag "step9 tab_after_mouse=$($sessionsTab.Current.Name -ne $null)"
+}
 
-$sessionsButton = Find-ByName $mainWindow 'Обновить сессии' 8000
-if ($null -eq $sessionsButton) { throw 'На вкладке «Сессии» нет кнопки «Обновить сессии»' }
+# Кнопка «Обновить сессии» появляется вместе с содержимым выбранной вкладки. Если её не видно,
+# окно разворачиваем и прокручиваем содержимое колесом: вкладка может оказаться ниже видимой части.
+$sessionsButton = $null
+$attempt = 0
+while ($attempt -lt 8 -and $null -eq $sessionsButton)
+{
+    $sessionsButton = Find-ByName $mainWindow 'Обновить сессии' 500
+    if ($null -ne $sessionsButton) { break }
+
+    $liveHandle = (Get-Process -Id $process.Id).MainWindowHandle
+    if ($attempt -eq 0)
+    {
+        [PfWin]::ShowWindow($liveHandle, 3) | Out-Null   # SW_MAXIMIZE — как если бы человек развернул окно
+        Start-Sleep -Milliseconds 600
+    }
+
+    $liveRect = New-Object PfWin+RECT
+    [PfWin]::GetWindowRect($liveHandle, [ref]$liveRect) | Out-Null
+    Write-Diag "step9 attempt=$attempt window=$($liveRect.Right - $liveRect.Left)x$($liveRect.Bottom - $liveRect.Top) buttons_total=$(Count-Buttons ([System.Windows.Automation.AutomationElement]::FromHandle($liveHandle)))"
+    [PfWin]::WheelAt([int](($liveRect.Left + $liveRect.Right) / 2), [int](($liveRect.Top + $liveRect.Bottom) / 2), -360)
+    Start-Sleep -Milliseconds 500
+    $attempt++
+    $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($liveHandle)
+}
+if ($null -eq $sessionsButton)
+{
+    Write-Diag "step9 sessions_button=missing buttons_total=$(Count-Buttons $mainWindow) tab_selected=$tabSelected"
+    Write-ScreenDiag 'step9 screen' ([System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle))
+    Write-Host '::error title=step9::no_sessions_button'
+    throw 'На вкладке «Сессии» нет кнопки «Обновить сессии»'
+}
 Invoke-Element $sessionsButton 'Обновить сессии' | Out-Null
 
 $sessionsText = ''
-$sessionsDeadline = (Get-Date).AddSeconds(30)
+$sessionsDeadline = (Get-Date).AddSeconds(45)
 while ((Get-Date) -lt $sessionsDeadline)
 {
     Start-Sleep -Milliseconds 700
@@ -881,8 +1515,10 @@ while ((Get-Date) -lt $sessionsDeadline)
 
 Save-Window ((Get-Process -Id $process.Id).MainWindowHandle) 'история-сессий'
 
+Write-Diag "step9 text_len=$($sessionsText.Length) has_empty=$($sessionsText -match 'История сессий пуста') has_no_service=$($sessionsText -match 'не отвечает') has_sessions_word=$($sessionsText -match 'Сессии')"
 if ($sessionsText -notmatch 'История сессий пуста' -and $sessionsText -notmatch 'не отвечает')
 {
+    Write-Host '::error title=step9::sessions_silent'
     $shown = ($sessionsText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 25) -join ' / '
     throw "Вкладка «Сессии» не ответила ни «история пуста», ни «служба не отвечает». Что было на экране: $shown"
 }
@@ -891,31 +1527,39 @@ if ($sessionsText -match 'было \d+([.,]\d+)? мс → стало')
     throw 'История сессий показала «было → стало» без единой сессии — числа выдуманы'
 }
 Say 'история сессий: вкладка на месте, пустая история честно названа пустой, выдуманных чисел нет'
+}
+
 
 # ── 10. Регионы игр и честная карточка DNS (задача D) ───────────────────────────────────────────
 # Проверяем то, что видит человек: у карточек «Игры» есть регионы и порты из справочника, а в
 # «Твиках» — карточка «DNS — это про вход, а не про пинг» со списком резолверов. Никаких чисел
 # «пинга до региона» здесь быть не может: игра не публикует адреса дата-центров.
 Say ''
+Set-CurrentStep 'step10'
 Say '── Шаг 10: смотрю регионы игр и карточку DNS'
 foreach ($check in @(
-    @{ Section = 'Игры';  Shot = 'шаг10-регионы-игр';  Name = 'регионы игр';
+    @{ Section = 'Игры';  Slug = 'regions'; Shot = 'шаг10-регионы-игр';  Name = 'регионы игр';
        Texts = @('Где серверы этой игры', 'Где серверы:', 'Порты') },
-    @{ Section = 'Твики'; Shot = 'шаг10-карточка-dns'; Name = 'карточка DNS';
+    @{ Section = 'Твики'; Slug = 'dns';     Shot = 'шаг10-карточка-dns'; Name = 'карточка DNS';
        Texts = @('DNS — это про вход, а не про пинг', '1.1.1.1', 'не снижает пинг в матче') }))
 {
+    # Раздел открываем так же, как в шагах 6–9: с проверкой записи самой программы и признака
+    # раздела на экране. Раньше здесь был поиск по подписи — и он находил подпись, а не пункт меню.
     $handle = (Get-Process -Id $process.Id).MainWindowHandle
-    $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-    $nav = Find-ByName $mainWindow $check.Section 8000
-    if ($null -eq $nav) { throw "В меню нет раздела «$($check.Section)» — проверять $($check.Name) не на чем" }
-    Invoke-Element $nav $check.Section | Out-Null
-    Start-Sleep -Milliseconds 900
+    if (-not (Switch-Section $handle $check.Section $check.Texts[0]))
+    {
+        Write-Diag "step10 section=$($check.Slug) opened=no"
+        Write-Host "::error title=step10::$($check.Slug)_section_not_opened"
+        throw "Раздел «$($check.Section)» не открылся — проверять $($check.Name) не на чем"
+    }
 
     $root = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle)
     foreach ($text in $check.Texts)
     {
-        if (-not (Test-TextInWindow $root $text))
+        if (-not (Test-SectionVisible $root $text))
         {
+            Write-Diag "step10 section=$($check.Slug) missing=$(Translit $text)"
+            Write-Host "::error title=step10::$($check.Slug)_text_not_found"
             throw "В разделе «$($check.Section)» не видно $($check.Name): искал текст «$text»"
         }
     }

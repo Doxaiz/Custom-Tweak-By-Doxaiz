@@ -90,7 +90,8 @@ internal static class NetworkCheckWiring
             const string host = "example.com";
             const int port = 80;
 
-            List<double> samples = await MeasurePipelinedExchangeAsync(host, port, exchanges: 15, ct).ConfigureAwait(false);
+            (List<double> samples, string? failureRu) =
+                await MeasurePipelinedExchangeAsync(host, port, exchanges: 15, ct).ConfigureAwait(false);
 
             // Состояние записи читается в момент замера, а не берётся из настроек программы: сравнение
             // «до/после» имеет смысл только тогда, когда известно, что именно изменилось между замерами.
@@ -129,7 +130,8 @@ internal static class NetworkCheckWiring
                 gain,
                 conditionRu,
                 settingsOff: nagleOff,
-                settingsRu: stateRu);
+                settingsRu: stateRu,
+                failureRu: failureRu);
         }
 
         /// <summary>
@@ -307,7 +309,13 @@ internal static class NetworkCheckWiring
         /// настройками по умолчанию — TCP_NODELAY не выставляется, иначе замер сам отключил бы то,
         /// что измеряет.
         /// </summary>
-        private static async Task<List<double>> MeasurePipelinedExchangeAsync(
+        /// <summary>
+        /// Замер мелких отправок с жёсткими сроками. Сроки здесь не украшение: без них пункт, у которого
+        /// адрес молчит (а на сборочной машине чужие порты часто закрыты), висел бы вместе со всей
+        /// проверкой, и человек не увидел бы ни итога, ни причины. Живая проверка «как человек» поймала
+        /// ровно это: проверка сети не дошла до итога за 150 секунд.
+        /// </summary>
+        private static async Task<(List<double> Samples, string? FailureRu)> MeasurePipelinedExchangeAsync(
             string host, int port, int exchanges, CancellationToken ct)
         {
             var samples = new List<double>();
@@ -318,31 +326,50 @@ internal static class NetworkCheckWiring
             {
                 await client.ConnectAsync(host, port, connectTimeout.Token).ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return samples;
+                return (samples, $"соединение с {host}:{port} не открылось за 3 секунды.");
             }
+            catch (Exception ex)
+            {
+                return (samples, $"соединение с {host}:{port} не открылось: {ex.GetType().Name}.");
+            }
+
+            // Потолок на весь замер: пятнадцать обменов по две секунды — это уже полминуты, больше
+            // проверка ждать не должна.
+            using var total = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            total.CancelAfter(TimeSpan.FromSeconds(20));
 
             using NetworkStream stream = client.GetStream();
             byte[] request = Encoding.ASCII.GetBytes(
                 $"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: keep-alive\r\n\r\n");
             var buffer = new byte[4096];
 
+            bool ranOutOfTime = false;
             for (int i = 0; i < exchanges; i++)
             {
                 ct.ThrowIfCancellationRequested();
+                if (total.IsCancellationRequested)
+                {
+                    ranOutOfTime = true;
+                    break;
+                }
+
+                using var exchangeTimeout = CancellationTokenSource.CreateLinkedTokenSource(total.Token);
+                exchangeTimeout.CancelAfter(TimeSpan.FromSeconds(2));
+
                 var watch = Stopwatch.StartNew();
                 try
                 {
-                    await stream.WriteAsync(request, ct).ConfigureAwait(false);
-                    await stream.WriteAsync(request, ct).ConfigureAwait(false);
-                    await stream.FlushAsync(ct).ConfigureAwait(false);
+                    await stream.WriteAsync(request, exchangeTimeout.Token).ConfigureAwait(false);
+                    await stream.WriteAsync(request, exchangeTimeout.Token).ConfigureAwait(false);
+                    await stream.FlushAsync(exchangeTimeout.Token).ConfigureAwait(false);
 
                     string answer = string.Empty;
                     int seen = 0;
                     while (seen < 2)
                     {
-                        int read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false);
+                        int read = await stream.ReadAsync(buffer, exchangeTimeout.Token).ConfigureAwait(false);
                         if (read <= 0)
                         {
                             break;
@@ -358,16 +385,36 @@ internal static class NetworkCheckWiring
                         samples.Add(watch.Elapsed.TotalMilliseconds);
                     }
                 }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    watch.Stop();
+                    ranOutOfTime = true;
+                    break;
+                }
                 catch (Exception)
                 {
                     watch.Stop();
                     break;
                 }
 
-                await Task.Delay(100, ct).ConfigureAwait(false);
+                try
+                {
+                    await Task.Delay(100, total.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    ranOutOfTime = true;
+                    break;
+                }
             }
 
-            return samples;
+            string? failure = samples.Count > 0
+                ? null
+                : ranOutOfTime
+                    ? $"обмен с {host}:{port} не уложился в 2 секунды — адрес на этой машине не отвечает."
+                    : $"соединение с {host}:{port} закрылось, не дав двух ответов подряд.";
+
+            return (samples, failure);
         }
 
         /// <summary>
