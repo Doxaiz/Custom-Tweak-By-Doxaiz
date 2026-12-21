@@ -164,6 +164,53 @@ function Translit([string]$text)
     return $result
 }
 
+function Write-ElementDiag([string]$tag, $root, [string]$needle)
+{
+    # Один и тот же текст в окне встречается несколько раз: переключатель, подпись внутри него,
+    # заголовок. Что именно мы взяли — тип, активность, видимость, какие шаблоны есть — видно здесь.
+    $i = 0
+    try
+    {
+        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                             [System.Windows.Automation.Condition]::TrueCondition)))
+        {
+            try
+            {
+                $name = $element.Current.Name
+                if ([string]::IsNullOrWhiteSpace($name) -or -not $name.Contains($needle)) { continue }
+                $i++
+                $invoke = $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$null)
+                $selection = $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$null)
+                $toggle = $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$null)
+                $rect = $element.Current.BoundingRectangle
+                Write-Diag ("$tag el${i} type=$($element.Current.ControlType.ProgrammaticName) name=$(Translit $name) enabled=$($element.Current.IsEnabled) offscreen=$($element.Current.IsOffscreen) invoke=$invoke select=$selection toggle=$toggle size=$([int]$rect.Width)x$([int]$rect.Height)")
+            }
+            catch { }
+            if ($i -ge 6) { break }
+        }
+    }
+    catch { }
+    if ($i -eq 0) { Write-Diag "$tag el=none" }
+}
+
+function Write-WindowsDiag([string]$tag, [int]$processId)
+{
+    # Все видимые окна процесса: если поверх висит модальное сообщение, оно будет в этом списке.
+    try
+    {
+        foreach ($windowHandle in [PfWin]::WindowsOf([uint32]$processId))
+        {
+            $windowRect = New-Object PfWin+RECT
+            [void][PfWin]::GetWindowRect($windowHandle, [ref]$windowRect)
+            Write-Diag "$tag window class=$([PfWin]::ClassOf($windowHandle)) size=$($windowRect.Right - $windowRect.Left)x$($windowRect.Bottom - $windowRect.Top)"
+        }
+    }
+    catch
+    {
+        Write-Diag "$tag window error=$($_.Exception.GetType().Name)"
+    }
+}
+
 function Write-ScreenDiag([string]$tag, $root)
 {
     # Что сейчас на экране: первые подписи элементов латиницей. По ним видно, в каком разделе
@@ -534,7 +581,9 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         }
     }
     catch { }
-    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter journal_title=$(Test-TextInWindow $root 'Журнал и возврат')"
+    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter"
+    Write-ElementDiag "nav_failed menu" $root $section
+    Write-WindowsDiag "nav_failed" ([int]$processId)
     Write-ScreenDiag "nav_failed screen" $root
     Write-AppLogDiag 'nav_failed'
     return $false
