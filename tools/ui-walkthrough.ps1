@@ -372,6 +372,55 @@ function Invoke-Element($element, [string]$what)
     return $false
 }
 
+function Switch-Section($handle, [string]$section, [string]$needle)
+{
+    # Переключение раздела с проверкой, что раздел действительно открылся. UI Automation может
+    # «выбрать» пункт меню, а раздел при этом не смениться — так и случилось на шаге 9: программа
+    # осталась в «Оптимизации». Поэтому после выбора ждём признак нового раздела; если признака
+    # нет — щёлкаем по пункту мышью, как это сделал бы человек.
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    $element = Find-Nav $root $section
+    if ($null -eq $element)
+    {
+        Write-Diag "nav_missing=$section"
+        return $false
+    }
+
+    Invoke-Element $element $section | Out-Null
+    $navDeadline = (Get-Date).AddSeconds(6)
+    while ((Get-Date) -lt $navDeadline)
+    {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        if (Test-TextInWindow $root $needle)
+        {
+            Write-Diag "nav_ok=$section"
+            return $true
+        }
+        Start-Sleep -Milliseconds 400
+    }
+
+    $navRect = $element.Current.BoundingRectangle
+    if ($navRect.Width -gt 1 -and $navRect.Height -gt 1)
+    {
+        [PfWin]::SetForegroundWindow($handle) | Out-Null
+        Start-Sleep -Milliseconds 250
+        $navX = [int]($navRect.Left + $navRect.Width / 2)
+        $navY = [int]($navRect.Top + $navRect.Height / 2)
+        Say "раздел «$section» не открылся через UI Automation — щёлкаю мышью в $navX,$navY"
+        [PfWin]::ClickAt($navX, $navY)
+        Start-Sleep -Milliseconds 900
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        if (Test-TextInWindow $root $needle)
+        {
+            Write-Diag "nav_ok_mouse=$section"
+            return $true
+        }
+    }
+
+    Write-Diag "nav_failed=$section"
+    return $false
+}
+
 function Close-Dialogs([int]$processId, [IntPtr]$mainHandle, [string]$shotName = 'сообщение')
 {
     # Сообщения программы — окна класса #32770 того же процесса. Раньше здесь был UI Automation,
@@ -825,9 +874,13 @@ Set-CurrentStep 'step6'
 Say '── Шаг 6: нажимаю «Проверить обновления» в разделе «О программе»'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-$aboutNav = Find-Nav $mainWindow 'О программе'
-if ($null -eq $aboutNav) { throw 'В меню нет раздела «О программе»' }
-Invoke-Element $aboutNav 'О программе' | Out-Null
+$aboutHandle = (Get-Process -Id $process.Id).MainWindowHandle
+if (-not (Switch-Section $aboutHandle 'О программе' 'Текущая версия'))
+{
+    Write-Host '::error title=step6::about_not_opened'
+    throw 'Раздел «О программе» не открылся — ни через UI Automation, ни мышью'
+}
+$mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($aboutHandle)
 Start-Sleep -Milliseconds 900
 
 $checkUpdates = Find-ByName $mainWindow 'Проверить обновления' 8000
@@ -871,9 +924,13 @@ Set-CurrentStep 'step7'
 Say '── Шаг 7: нажимаю «Проверить сеть» в разделе «Оптимизация»'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-$optimizeNav = Find-Nav $mainWindow 'Оптимизация'
-if ($null -eq $optimizeNav) { throw 'В меню нет раздела «Оптимизация»' }
-Invoke-Element $optimizeNav 'Оптимизация' | Out-Null
+$optimizeHandle = (Get-Process -Id $process.Id).MainWindowHandle
+if (-not (Switch-Section $optimizeHandle 'Оптимизация' 'Оптимизировать соединение'))
+{
+    Write-Host '::error title=step7::optimize_not_opened'
+    throw 'Раздел «Оптимизация» не открылся — ни через UI Automation, ни мышью'
+}
+$mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($optimizeHandle)
 Start-Sleep -Milliseconds 900
 
 $checkNetwork = Find-ByName $mainWindow 'Проверить сеть' 8000
@@ -995,9 +1052,13 @@ Set-CurrentStep 'step8'
 Say '── Шаг 8: нажимаю «Показать путь» в разделе «Оптимизация» (живой игры на раннере нет)'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-$optimizeNav = Find-Nav $mainWindow 'Оптимизация'
-if ($null -eq $optimizeNav) { throw 'В меню нет раздела «Оптимизация»' }
-Invoke-Element $optimizeNav 'Оптимизация' | Out-Null
+$optimizeHandle = (Get-Process -Id $process.Id).MainWindowHandle
+if (-not (Switch-Section $optimizeHandle 'Оптимизация' 'Оптимизировать соединение'))
+{
+    Write-Host '::error title=step7::optimize_not_opened'
+    throw 'Раздел «Оптимизация» не открылся — ни через UI Automation, ни мышью'
+}
+$mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($optimizeHandle)
 Start-Sleep -Milliseconds 900
 
 $pathButton = Find-ByName $mainWindow 'Показать путь' 8000
@@ -1037,13 +1098,13 @@ Say 'путь до сервера: без игры ни одного пакет�
 Say ''
 Set-CurrentStep 'step9'
 Say '── Шаг 9: открываю «Журнал» → вкладку «Сессии» и читаю историю'
-$journalNav = Find-Nav $mainWindow 'Журнал'
-if ($null -eq $journalNav)
+$journalHandle = (Get-Process -Id $process.Id).MainWindowHandle
+if (-not (Switch-Section $journalHandle 'Журнал' 'Сессии'))
 {
-    Write-Host '::error title=step9::no_journal_nav'
-    throw 'В меню нет раздела «Журнал»'
+    Write-Host '::error title=step9::journal_not_opened'
+    throw 'Раздел «Журнал» не открылся — ни через UI Automation, ни мышью'
 }
-Invoke-Element $journalNav 'Журнал' | Out-Null
+$mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($journalHandle)
 Start-Sleep -Milliseconds 900
 
 # Вкладка — элемент выбора, а не кнопка: ищем именно тот, у которого есть SelectionItemPattern.
