@@ -455,7 +455,7 @@ function Write-AppLogDiag([string]$tag)
         if (-not (Test-Path $logPath)) { continue }
         try
         {
-            $lines = @(Get-Content $logPath -Tail 8 -ErrorAction Stop)
+            $lines = @(Get-Content $logPath -Tail 14 -ErrorAction Stop)
             $i = 0
             foreach ($line in $lines)
             {
