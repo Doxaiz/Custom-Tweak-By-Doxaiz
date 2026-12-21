@@ -530,12 +530,23 @@ function Write-AppLogDiag([string]$tag)
     Write-Diag "$tag log=not_found"
 }
 
+function Wait-ShownSection($section, [int]$seconds)
+{
+    # Ждём, что окно само запишет в журнал: «Меню: показан раздел «Журнал»». Это ответ программы.
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline)
+    {
+        if ((Get-ShownSectionFromLog) -eq $section) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+
 function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallbackX = 0, [int]$fallbackY = 0)
 {
-    # Переключение раздела с проверкой, что раздел действительно открылся. UI Automation может
-    # «выбрать» пункт меню, а раздел при этом не смениться — так и случилось на шаге 9: программа
-    # осталась в «Оптимизации». Поэтому после выбора ждём признак нового раздела; если признака
-    # нет — щёлкаем по пункту мышью, как это сделал бы человек.
+    # Раздел считается открытым, когда это сделала сама программа (запись в её журнале), а не когда
+    # мы «нажали»: нажатие через UI Automation один раз уже прошло впустую. После этого проверяем то,
+    # что должен увидеть человек, — признак раздела на экране.
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
     $element = Find-Nav $root $section
     if ($null -eq $element)
@@ -544,180 +555,79 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         return $false
     }
 
-    # Факт, который отличает две разные причины отказа: пункт уже отмечен (значит нажатие ничего
-    # не изменит, и виновата не кнопка, а окно) или он не отмечен (значит не срабатывает выбор).
-    $checkedBefore = 'unknown'
-    try
-    {
-        $selPattern = $null
-        if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selPattern))
-        {
-            $checkedBefore = $selPattern.Current.IsSelected
-        }
-        else
-        {
-            $togglePattern = $null
-            if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togglePattern))
-            {
-                $checkedBefore = [string]$togglePattern.Current.ToggleState
-            }
-        }
-    }
-    catch { }
     $startRect = $element.Current.BoundingRectangle
-    Write-Diag "nav_start=$section checked_before=$checkedBefore offscreen=$($element.Current.IsOffscreen) enabled=$($element.Current.IsEnabled) at=$([int]$startRect.Left),$([int]$startRect.Top) screen=$([PfWin]::GetSystemMetrics(0))x$([PfWin]::GetSystemMetrics(1))"
+    Write-Diag "nav_start=$section at=$([int]$startRect.Left),$([int]$startRect.Top) screen=$([PfWin]::GetSystemMetrics(0))x$([PfWin]::GetSystemMetrics(1))"
 
     Invoke-Element $element $section | Out-Null
 
-    # Отметка сразу после нажатия — это и есть развилка: если она True, значит нажатие сработало,
-    # а раздел вернулся назад уже потом (тогда виновато не нажатие); если False — не сработало нажатие.
-    $immediately = 'unknown'
-    try
+    if (-not (Wait-ShownSection $section 4))
     {
-        $selNow = $null
-        if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selNow))
-        {
-            $immediately = $selNow.Current.IsSelected
-        }
-    }
-    catch { }
-    Write-Diag "nav_after_invoke=$section checked=$immediately"
+        Write-Diag "nav_select_not_applied=$section"
 
-    # Отметка после нажатия меняется на глазах: сначала пункт отмечен, потом — нет. Чтобы увидеть,
-    # какой пункт оказывается отмеченным и когда, снимаем короткую хронику: каждые полсекунды
-    # пишем, какие пункты меню отмечены и есть ли на экране признак нужного раздела.
-    $navDeadline = (Get-Date).AddSeconds(8)
-    $tick = 0
-    while ((Get-Date) -lt $navDeadline)
-    {
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        $marked = ''
-        foreach ($name in @('Оптимизация', 'Игры', 'Твики', 'Журнал', 'Настройки', 'О программе'))
-        {
-            $radio = $null
-            foreach ($candidate in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                                                   [System.Windows.Automation.Condition]::TrueCondition)))
-            {
-                try
-                {
-                    if ($candidate.Current.Name -eq "Раздел $name") { $radio = $candidate; break }
-                }
-                catch { }
-            }
-            $isOn = '?'
-            if ($null -ne $radio)
-            {
-                try
-                {
-                    $pattern = $null
-                    if ($radio.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern))
-                    {
-                        $isOn = [int]$pattern.Current.IsSelected
-                    }
-                }
-                catch { }
-            }
-            $marked += $isOn
-        }
-        if ($tick % 4 -eq 0)
-        {
-            Write-Diag "nav_timeline=$section t=$([int]($tick * 0.5))s opt/games/tweaks/journal/settings/about=$marked need=$(Test-TextInWindow $root $needle)"
-        }
-        $tick++
-        if ($tick -eq 2) { Scroll-ToTop $root | Out-Null }
-        if (Test-TextInWindow $root $needle)
-        {
-            Write-Diag "nav_ok=$section after=$([math]::Round($tick * 0.5, 1))s"
-            return $true
-        }
-        Start-Sleep -Milliseconds 500
-    }
-
-    try
-    {
-        $element.SetFocus()
-        Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-        [System.Windows.Forms.SendKeys]::SendWait(' ')
-        Start-Sleep -Milliseconds 900
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        if (Test-TextInWindow $root $needle)
-        {
-            Write-Diag "nav_ok_key=$section"
-            return $true
-        }
-    }
-    catch { }
-
-    $navRect = $element.Current.BoundingRectangle
-    if ($navRect.Width -gt 1 -and $navRect.Height -gt 1)
-    {
-        [PfWin]::SetForegroundWindow($handle) | Out-Null
-        Start-Sleep -Milliseconds 250
-        $navX = [int]($navRect.Left + $navRect.Width / 2)
-        $navY = [int]($navRect.Top + $navRect.Height / 2)
-        Say "раздел «$section» не открылся через UI Automation — щёлкаю мышью в $navX,$navY"
-        [PfWin]::ClickAt($navX, $navY)
-        Start-Sleep -Milliseconds 900
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        if (Test-TextInWindow $root $needle)
-        {
-            Write-Diag "nav_ok_mouse=$section"
-            return $true
-        }
-    }
-
-    # Последняя попытка — по месту, где пункт меню нарисован, если он вообще не отдался через
-    # UI Automation (такое уже случалось: список радиокнопок приходил пустым).
-    if ($fallbackX -gt 0 -and $fallbackY -gt 0)
-    {
-        $winRect = New-Object PfWin+RECT
-        if ([PfWin]::GetWindowRect($handle, [ref]$winRect))
+        # Нажатие не применилось — пробуем то же, что сделал бы человек: щелчок по пункту.
+        if ($startRect.Width -gt 1 -and $startRect.Height -gt 1)
         {
             [PfWin]::SetForegroundWindow($handle) | Out-Null
             Start-Sleep -Milliseconds 250
-            [PfWin]::ClickAt($winRect.Left + $fallbackX, $winRect.Top + $fallbackY)
-            Start-Sleep -Milliseconds 900
-            $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-            if (Test-TextInWindow $root $needle)
+            [PfWin]::ClickAt([int]($startRect.Left + $startRect.Width / 2), [int]($startRect.Top + $startRect.Height / 2))
+            Start-Sleep -Milliseconds 600
+        }
+
+        if (-not (Wait-ShownSection $section 3))
+        {
+            try
             {
-                Write-Diag "nav_ok_point=$section"
-                return $true
+                $element.SetFocus()
+                Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+                [System.Windows.Forms.SendKeys]::SendWait(' ')
+                Start-Sleep -Milliseconds 600
             }
+            catch { }
+        }
+
+        if (-not (Wait-ShownSection $section 2) -and $fallbackX -gt 0 -and $fallbackY -gt 0)
+        {
+            $winRect = New-Object PfWin+RECT
+            if ([PfWin]::GetWindowRect($handle, [ref]$winRect))
+            {
+                [PfWin]::ClickAt($winRect.Left + $fallbackX, $winRect.Top + $fallbackY)
+                Start-Sleep -Milliseconds 600
+            }
+            [void](Wait-ShownSection $section 2)
         }
     }
 
-    $checkedAfter = 'unknown'
-    try
+    if ((Get-ShownSectionFromLog) -ne $section)
     {
-        $selAfter = $null
-        if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selAfter))
-        {
-            $checkedAfter = $selAfter.Current.IsSelected
-        }
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) log_says=$(Translit (Get-ShownSectionFromLog))"
+        Write-ElementDiag "nav_failed menu" $root $section
+        Write-WindowsDiag "nav_failed" ([int]$process.Id)
+        Write-AppLogDiag 'nav_failed'
+        return $false
     }
-    catch { }
-    $foreground = [PfWin]::GetForegroundWindow()
-    # Программа сама пишет, какой раздел показала. Если она говорит «Журнал», а признака раздела
-    # снаружи не видно — это уже не вопрос нажатия, и так и надо сказать.
-    $logSays = Get-ShownSectionFromLog
-    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter checked_immediately=$immediately foreground_matches=$($foreground -eq $handle) log_says=$(Translit $logSays)"
-    if ($logSays -eq $section)
+
+    # Программа говорит, что раздел показан. Дальше — то, что видит человек: признак раздела.
+    Write-Diag "nav_applied=$section"
+    $scrolled = Scroll-ToTop ([System.Windows.Automation.AutomationElement]::FromHandle($handle))
+    Write-Diag "nav_scroll_top=$section ok=$scrolled"
+
+    $contentDeadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $contentDeadline)
     {
-        Scroll-ToTop ([System.Windows.Automation.AutomationElement]::FromHandle($handle)) | Out-Null
-        Start-Sleep -Milliseconds 900
         $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
         if (Test-TextInWindow $root $needle)
         {
-            Write-Diag "nav_ok_after_scroll=$section"
+            Write-Diag "nav_ok=$section"
             return $true
         }
-        Write-Diag "nav_applied_but_content_missing=$section"
-        return $false
+        Start-Sleep -Milliseconds 400
     }
-    Write-ElementDiag "nav_failed menu" $root $section
-    Write-WindowsDiag "nav_failed" ([int]$process.Id)
-    Write-ScreenDiag "nav_failed screen" $root
-    Write-AppLogDiag 'nav_failed'
+
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    Write-Diag "nav_applied_but_content_missing=$section need=$(Translit $needle) buttons_total=$(Count-Buttons $root)"
+    Write-ScreenDiag "nav_applied screen" $root
+    Write-AppLogDiag 'nav_applied'
     return $false
 }
 
