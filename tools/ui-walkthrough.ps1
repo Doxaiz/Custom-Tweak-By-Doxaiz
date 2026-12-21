@@ -85,6 +85,14 @@ public static class PfWin
         mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);   // левая кнопка вниз
         mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);   // левая кнопка вверх
     }
+    /// Прокрутка колесом над точкой — как это делает человек, если нужный блок ниже видимой части окна.
+    public static void WheelAt(int x, int y, int delta)
+    {
+        SetCursorPos(x, y);
+        System.Threading.Thread.Sleep(80);
+        mouse_event(0x0800, 0, 0, unchecked((uint)delta), UIntPtr.Zero);   // MOUSEEVENTF_WHEEL
+        System.Threading.Thread.Sleep(120);
+    }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
 
@@ -1040,13 +1048,29 @@ if (-not $tabSelected)
     Write-Diag "step9 tab_after_mouse=$($sessionsTab.Current.Name -ne $null)"
 }
 
-# Кнопка «Обновить сессии» появляется вместе с содержимым выбранной вкладки — ждём её до 10 секунд.
+# Кнопка «Обновить сессии» появляется вместе с содержимым выбранной вкладки. Если её не видно,
+# окно разворачиваем и прокручиваем содержимое колесом: вкладка может оказаться ниже видимой части.
 $sessionsButton = $null
-$buttonDeadline = (Get-Date).AddSeconds(10)
-while ((Get-Date) -lt $buttonDeadline -and $null -eq $sessionsButton)
+$attempt = 0
+while ($attempt -lt 8 -and $null -eq $sessionsButton)
 {
     $sessionsButton = Find-ByName $mainWindow 'Обновить сессии' 500
-    if ($null -eq $sessionsButton) { Start-Sleep -Milliseconds 400 }
+    if ($null -ne $sessionsButton) { break }
+
+    $liveHandle = (Get-Process -Id $process.Id).MainWindowHandle
+    if ($attempt -eq 0)
+    {
+        [PfWin]::ShowWindow($liveHandle, 3) | Out-Null   # SW_MAXIMIZE — как если бы человек развернул окно
+        Start-Sleep -Milliseconds 600
+    }
+
+    $liveRect = New-Object PfWin+RECT
+    [PfWin]::GetWindowRect($liveHandle, [ref]$liveRect) | Out-Null
+    Write-Diag "step9 attempt=$attempt window=$($liveRect.Right - $liveRect.Left)x$($liveRect.Bottom - $liveRect.Top) buttons_total=$(Count-Buttons ([System.Windows.Automation.AutomationElement]::FromHandle($liveHandle)))"
+    [PfWin]::WheelAt([int](($liveRect.Left + $liveRect.Right) / 2), [int](($liveRect.Top + $liveRect.Bottom) / 2), -360)
+    Start-Sleep -Milliseconds 500
+    $attempt++
+    $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($liveHandle)
 }
 if ($null -eq $sessionsButton)
 {
