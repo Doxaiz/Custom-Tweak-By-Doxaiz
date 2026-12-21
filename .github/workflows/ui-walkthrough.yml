@@ -73,7 +73,13 @@ jobs:
             $slug = 'unknown'
             $stepFile = 'dist/walkthrough/current-step.txt'
             if (Test-Path $stepFile) { $slug = (Get-Content $stepFile -Raw).Trim() }
-            Write-Host "::error title=Walkthrough::$slug"
+            # Факты шага — тоже в аннотацию: она единственный канал, который виден снаружи прогона.
+            $facts = ''
+            $diagFile = 'dist/walkthrough/walkthrough-diag.txt'
+            if (Test-Path $diagFile) {
+              $facts = ((Get-Content $diagFile -Tail 6) -join ' | ')
+            }
+            Write-Host "::error title=Walkthrough::$slug $facts"
             throw
           }
 

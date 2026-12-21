@@ -123,6 +123,14 @@ if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Forc
 # «process exited with code 1». Кириллица в аннотации через консоль 5.1 не выживает — поэтому slug.
 # Путь к файлу — рядом со снимками, чтобы его видел и шаг сборки, и артефакт.
 $script:stepFile = Join-Path $OutDir 'current-step.txt'
+# Диагностика латиницей: если шаг не сходится, в аннотацию прогона попадут факты (сколько кнопок
+# нашлось, что вернул клик), а не только «упало». Кириллица через консоль 5.1 не выживает.
+$script:diagFile = Join-Path $OutDir 'walkthrough-diag.txt'
+function Write-Diag([string]$line)
+{
+    try { Add-Content -Path $script:diagFile -Value "$line" -Encoding ascii } catch { }
+}
+
 function Set-CurrentStep([string]$slug)
 {
     try { Set-Content -Path $script:stepFile -Value $slug -Encoding ascii } catch { }
@@ -571,12 +579,22 @@ Say ''
 Set-CurrentStep 'step4'
 Say '── Шаг 4: открываю игру в разделе «Игры»'
 $gamesNav = Find-ByName $mainWindow 'Игры' 8000
-if ($null -eq $gamesNav) { throw 'В меню нет раздела «Игры»' }
+Write-Diag "step4 games_nav_found=$($null -ne $gamesNav)"
+if ($null -eq $gamesNav)
+{
+    Write-Host '::error title=step4::no_games_nav'
+    throw 'В меню нет раздела «Игры»'
+}
 Invoke-Element $gamesNav 'Игры' | Out-Null
 Start-Sleep -Milliseconds 900
 
 $openButtons = Find-AllByName $mainWindow 'Открыть'
-if ($openButtons.Count -eq 0) { throw 'В разделе «Игры» нет ни одной кнопки «Открыть» — список игр не построился' }
+Write-Diag "step4 open_buttons=$($openButtons.Count)"
+if ($openButtons.Count -eq 0)
+{
+    Write-Host '::error title=step4::no_open_buttons'
+    throw 'В разделе «Игры» нет ни одной кнопки «Открыть» — список игр не построился'
+}
 Say "кнопок «Открыть» в списке: $($openButtons.Count)"
 
 # Первая карточка — с заранее подставленным путём (блокнот вместо игры).
@@ -597,7 +615,9 @@ function Wait-ForNotepad([int]$seconds)
     return $false
 }
 
-Invoke-Element $openButtons[0] 'Открыть' | Out-Null
+$clickProblem = $null
+try { Invoke-Element $openButtons[0] 'Открыть' | Out-Null } catch { $clickProblem = $_.Exception.Message }
+Write-Diag "step4 click_error=$($null -ne $clickProblem)"
 $notepadRunning = Wait-ForNotepad 12
 if (-not $notepadRunning)
 {
@@ -611,7 +631,8 @@ if (-not $notepadRunning)
     throw 'По кнопке «Открыть» игра не запустилась — блокнота в процессах нет за 24 секунды и после второго нажатия'
 }
 Say 'игра запущена: процесс найден в системе'
-Save-Window $handle 'игра-запущена'
+Write-Diag "step4 notepad_found=$notepadRunning"
+try { Save-Window $handle 'игра-запущена' } catch { Write-Diag "step4 shot_error=$($_.Exception.GetType().Name)" }
 Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*otepad*' } | Stop-Process -Force
 
 # ── 5. Разделы ──────────────────────────────────────────────────────────────────────────────────
