@@ -530,6 +530,35 @@ function Write-AppLogDiag([string]$tag)
     Write-Diag "$tag log=not_found"
 }
 
+function Get-FreshWindowElement([IntPtr]$handle)
+{
+    # Элемент окна берём заново от корня рабочего стола: долгоживущий элемент окна иногда отдаёт
+    # устаревшее дерево — в нём ещё виден прежний раздел, хотя программа уже показала новый.
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::NativeWindowHandleProperty, [int]$handle)
+    $found = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst(
+        [System.Windows.Automation.TreeScope]::Children, $condition)
+    if ($null -eq $found) { return [System.Windows.Automation.AutomationElement]::FromHandle($handle) }
+    return $found
+}
+
+function Get-ShotHash([IntPtr]$handle, [string]$name)
+{
+    # Снимок окна как отпечаток: если до и после переключения отпечатки разные, экран действительно
+    # сменился. Это отвечает на вопрос «страница не нарисовалась» без картинки на руках.
+    try
+    {
+        Save-Window $handle $name
+        $file = Get-ChildItem (Join-Path $OutDir '*.png') | Sort-Object LastWriteTime | Select-Object -Last 1
+        if ($null -eq $file) { return 'none' }
+        return (Get-FileHash $file.FullName -Algorithm MD5).Hash.Substring(0, 10)
+    }
+    catch
+    {
+        return 'error'
+    }
+}
+
 function Wait-ShownSection($section, [int]$seconds)
 {
     # Ждём, что окно само запишет в журнал: «Меню: показан раздел «Журнал»». Это ответ программы.
@@ -609,8 +638,9 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
 
     # Программа говорит, что раздел показан. Дальше — то, что видит человек: признак раздела.
     Write-Diag "nav_applied=$section"
-    $scrolled = Scroll-ToTop ([System.Windows.Automation.AutomationElement]::FromHandle($handle))
-    Write-Diag "nav_scroll_top=$section ok=$scrolled"
+    $root = Get-FreshWindowElement $handle
+    $scrolled = Scroll-ToTop $root
+    Write-Diag "nav_scroll_top=$section ok=$scrolled shot=$(Get-ShotHash $handle ("после-раздела-" + $section))"
 
     $contentDeadline = (Get-Date).AddSeconds(8)
     while ((Get-Date) -lt $contentDeadline)
