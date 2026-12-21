@@ -210,6 +210,34 @@ function Find-AllByName($root, [string]$name)
     return @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition))
 }
 
+function Find-ButtonsByPrefix($root, [string]$prefix)
+{
+    # Кнопку ищем по началу подписи, а не по точному совпадению: у живой кнопки в шаблоне
+    # подпись может прийти как «Открыть», «Открыть ещё раз» или с неразрывным пробелом. Точное
+    # совпадение однажды уже дало «кнопок 0» там, где человек видит девять кнопок.
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Button)
+    $found = @()
+    foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)))
+    {
+        try
+        {
+            if ($null -ne $element.Current.Name -and $element.Current.Name.Trim().StartsWith($prefix)) { $found += $element }
+        }
+        catch { }
+    }
+    return $found
+}
+
+function Count-Buttons($root)
+{
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Button)
+    return @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)).Count
+}
+
 function Test-TextInWindow($root, [string]$needle)
 {
     # Задача F: честные состояния новых блоков («Данных пока нет», кнопки проверок) обязаны
@@ -588,8 +616,8 @@ if ($null -eq $gamesNav)
 Invoke-Element $gamesNav 'Игры' | Out-Null
 Start-Sleep -Milliseconds 900
 
-$openButtons = Find-AllByName $mainWindow 'Открыть'
-Write-Diag "step4 open_buttons=$($openButtons.Count)"
+$openButtons = @(Find-ButtonsByPrefix $mainWindow 'Открыть')
+Write-Diag "step4 open_buttons=$($openButtons.Count) buttons_total=$(Count-Buttons $mainWindow)"
 if ($openButtons.Count -eq 0)
 {
     Write-Host '::error title=step4::no_open_buttons'
