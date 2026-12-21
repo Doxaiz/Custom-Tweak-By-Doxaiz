@@ -372,7 +372,7 @@ function Invoke-Element($element, [string]$what)
     return $false
 }
 
-function Switch-Section($handle, [string]$section, [string]$needle)
+function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallbackX = 0, [int]$fallbackY = 0)
 {
     # Переключение раздела с проверкой, что раздел действительно открылся. UI Automation может
     # «выбрать» пункт меню, а раздел при этом не смениться — так и случилось на шаге 9: программа
@@ -414,6 +414,26 @@ function Switch-Section($handle, [string]$section, [string]$needle)
         {
             Write-Diag "nav_ok_mouse=$section"
             return $true
+        }
+    }
+
+    # Последняя попытка — по месту, где пункт меню нарисован, если он вообще не отдался через
+    # UI Automation (такое уже случалось: список радиокнопок приходил пустым).
+    if ($fallbackX -gt 0 -and $fallbackY -gt 0)
+    {
+        $winRect = New-Object PfWin+RECT
+        if ([PfWin]::GetWindowRect($handle, [ref]$winRect))
+        {
+            [PfWin]::SetForegroundWindow($handle) | Out-Null
+            Start-Sleep -Milliseconds 250
+            [PfWin]::ClickAt($winRect.Left + $fallbackX, $winRect.Top + $fallbackY)
+            Start-Sleep -Milliseconds 900
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+            if (Test-TextInWindow $root $needle)
+            {
+                Write-Diag "nav_ok_point=$section"
+                return $true
+            }
         }
     }
 
@@ -875,7 +895,7 @@ Say '── Шаг 6: нажимаю «Проверить обновления»
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 $aboutHandle = (Get-Process -Id $process.Id).MainWindowHandle
-if (-not (Switch-Section $aboutHandle 'О программе' 'Текущая версия'))
+if (-not (Switch-Section $aboutHandle 'О программе' 'Текущая версия' 120 319))
 {
     Write-Host '::error title=step6::about_not_opened'
     throw 'Раздел «О программе» не открылся — ни через UI Automation, ни мышью'
@@ -925,7 +945,7 @@ Say '── Шаг 7: нажимаю «Проверить сеть» в разд
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 $optimizeHandle = (Get-Process -Id $process.Id).MainWindowHandle
-if (-not (Switch-Section $optimizeHandle 'Оптимизация' 'Оптимизировать соединение'))
+if (-not (Switch-Section $optimizeHandle 'Оптимизация' 'Оптимизировать соединение' 120 118))
 {
     Write-Host '::error title=step7::optimize_not_opened'
     throw 'Раздел «Оптимизация» не открылся — ни через UI Automation, ни мышью'
@@ -1053,7 +1073,7 @@ Say '── Шаг 8: нажимаю «Показать путь» в разде
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 $optimizeHandle = (Get-Process -Id $process.Id).MainWindowHandle
-if (-not (Switch-Section $optimizeHandle 'Оптимизация' 'Оптимизировать соединение'))
+if (-not (Switch-Section $optimizeHandle 'Оптимизация' 'Оптимизировать соединение' 120 118))
 {
     Write-Host '::error title=step7::optimize_not_opened'
     throw 'Раздел «Оптимизация» не открылся — ни через UI Automation, ни мышью'
@@ -1099,7 +1119,7 @@ Say ''
 Set-CurrentStep 'step9'
 Say '── Шаг 9: открываю «Журнал» → вкладку «Сессии» и читаю историю'
 $journalHandle = (Get-Process -Id $process.Id).MainWindowHandle
-if (-not (Switch-Section $journalHandle 'Журнал' 'Сессии'))
+if (-not (Switch-Section $journalHandle 'Журнал' 'Обновить журнал' 120 239))
 {
     Write-Host '::error title=step9::journal_not_opened'
     throw 'Раздел «Журнал» не открылся — ни через UI Automation, ни мышью'
