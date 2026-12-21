@@ -503,9 +503,25 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         }
     }
     catch { }
-    Write-Diag "nav_start=$section checked_before=$checkedBefore offscreen=$($element.Current.IsOffscreen) enabled=$($element.Current.IsEnabled)"
+    $startRect = $element.Current.BoundingRectangle
+    Write-Diag "nav_start=$section checked_before=$checkedBefore offscreen=$($element.Current.IsOffscreen) enabled=$($element.Current.IsEnabled) at=$([int]$startRect.Left),$([int]$startRect.Top) screen=$([PfWin]::GetSystemMetrics(0))x$([PfWin]::GetSystemMetrics(1))"
 
     Invoke-Element $element $section | Out-Null
+
+    # Отметка сразу после нажатия — это и есть развилка: если она True, значит нажатие сработало,
+    # а раздел вернулся назад уже потом (тогда виновато не нажатие); если False — не сработало нажатие.
+    $immediately = 'unknown'
+    try
+    {
+        $selNow = $null
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selNow))
+        {
+            $immediately = $selNow.Current.IsSelected
+        }
+    }
+    catch { }
+    Write-Diag "nav_after_invoke=$section checked=$immediately"
+
     $navDeadline = (Get-Date).AddSeconds(6)
     while ((Get-Date) -lt $navDeadline)
     {
@@ -581,9 +597,9 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         }
     }
     catch { }
-    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter"
+    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter checked_immediately=$immediately"
     Write-ElementDiag "nav_failed menu" $root $section
-    Write-WindowsDiag "nav_failed" ([int]$processId)
+    Write-WindowsDiag "nav_failed" ([int]$process.Id)
     Write-ScreenDiag "nav_failed screen" $root
     Write-AppLogDiag 'nav_failed'
     return $false
