@@ -372,6 +372,33 @@ function Invoke-Element($element, [string]$what)
     return $false
 }
 
+function Write-AppLogDiag([string]$tag)
+{
+    # Журнал запуска программы: если раздел не открывается из-за ошибки в самом окне, это видно
+    # здесь. Строки переводим в латиницу — иначе до аннотации прогона они не дойдут.
+    $paths = @(
+        (Join-Path $env:LOCALAPPDATA 'CustomTweakByDoxaizpp-start.log'),
+        (Join-Path $env:TEMP 'CustomTweakByDoxaiz-app-start.log')
+    )
+    foreach ($logPath in $paths)
+    {
+        if (-not (Test-Path $logPath)) { continue }
+        try
+        {
+            $lines = @(Get-Content $logPath -Tail 8 -ErrorAction Stop)
+            $i = 0
+            foreach ($line in $lines)
+            {
+                $i++
+                Write-Diag "$tag log${i}=$(Translit $line)"
+            }
+            return
+        }
+        catch { }
+    }
+    Write-Diag "$tag log=not_found"
+}
+
 function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallbackX = 0, [int]$fallbackY = 0)
 {
     # Переключение раздела с проверкой, что раздел действительно открылся. UI Automation может
@@ -437,7 +464,9 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         }
     }
 
-    Write-Diag "nav_failed=$section"
+    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root)"
+    Write-ScreenDiag "nav_failed screen" $root
+    Write-AppLogDiag 'nav_failed'
     return $false
 }
 
