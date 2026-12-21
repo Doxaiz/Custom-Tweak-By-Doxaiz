@@ -340,14 +340,37 @@ function Get-TextOfMainScreen($root)
 
 function Find-Nav($root, [string]$section)
 {
-    # Пункты меню слева названы для программ чтения с экрана «Раздел Игры», «Раздел Твики» и так
-    # далее (AutomationProperties.Name в разметке). Поиск по видимой подписи «Игры» находил
-    # чужой элемент, нажатие ничего не переключало — и шаг падал на пустом месте. Ищем сначала
-    # по имени для чтения с экрана, потом по подписи.
-    $element = Find-ByName $root "Раздел $section" 8000
-    if ($null -ne $element) { return $element }
-    Write-Diag "nav_fallback=$section"
-    return (Find-ByName $root $section 3000)
+    # Пункт меню — это тот элемент, который умеет нажиматься. Одного совпадения имени мало:
+    # подпись «Раздел Журнал» есть и у самого переключателя, и у подписи внутри него, а подпись
+    # только читается. Однажды поиск вернул именно подпись — нажатие «проходило», а раздел не
+    # менялся. Поэтому имя ищем, но берём только элемент с шаблоном нажатия.
+    $names = @("Раздел $section", $section)
+    $deadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $deadline)
+    {
+        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                             [System.Windows.Automation.Condition]::TrueCondition)))
+        {
+            try
+            {
+                $name = $element.Current.Name
+                if ([string]::IsNullOrWhiteSpace($name)) { continue }
+                if ($names -notcontains $name.Trim()) { continue }
+
+                $pattern = $null
+                if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern) -or
+                    $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) -or
+                    $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern))
+                {
+                    return $element
+                }
+            }
+            catch { }
+        }
+        Start-Sleep -Milliseconds 300
+    }
+    Write-Diag "nav_missing_element=$section"
+    return $null
 }
 
 function Invoke-Element($element, [string]$what)
