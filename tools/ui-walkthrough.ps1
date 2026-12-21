@@ -278,6 +278,18 @@ function Get-TextOfMainScreen($root)
     return $builder.ToString()
 }
 
+function Find-Nav($root, [string]$section)
+{
+    # Пункты меню слева названы для программ чтения с экрана «Раздел Игры», «Раздел Твики» и так
+    # далее (AutomationProperties.Name в разметке). Поиск по видимой подписи «Игры» находил
+    # чужой элемент, нажатие ничего не переключало — и шаг падал на пустом месте. Ищем сначала
+    # по имени для чтения с экрана, потом по подписи.
+    $element = Find-ByName $root "Раздел $section" 8000
+    if ($null -ne $element) { return $element }
+    Write-Diag "nav_fallback=$section"
+    return (Find-ByName $root $section 3000)
+}
+
 function Invoke-Element($element, [string]$what)
 {
     $pattern = $null
@@ -606,7 +618,7 @@ finally
 Say ''
 Set-CurrentStep 'step4'
 Say '── Шаг 4: открываю игру в разделе «Игры»'
-$gamesNav = Find-ByName $mainWindow 'Игры' 8000
+$gamesNav = Find-Nav $mainWindow 'Игры'
 Write-Diag "step4 games_nav_found=$($null -ne $gamesNav)"
 if ($null -eq $gamesNav)
 {
@@ -749,7 +761,7 @@ Set-CurrentStep 'step6'
 Say '── Шаг 6: нажимаю «Проверить обновления» в разделе «О программе»'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-$aboutNav = Find-ByName $mainWindow 'О программе' 8000
+$aboutNav = Find-Nav $mainWindow 'О программе'
 if ($null -eq $aboutNav) { throw 'В меню нет раздела «О программе»' }
 Invoke-Element $aboutNav 'О программе' | Out-Null
 Start-Sleep -Milliseconds 900
@@ -795,7 +807,7 @@ Set-CurrentStep 'step7'
 Say '── Шаг 7: нажимаю «Проверить сеть» в разделе «Оптимизация»'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-$optimizeNav = Find-ByName $mainWindow 'Оптимизация' 8000
+$optimizeNav = Find-Nav $mainWindow 'Оптимизация'
 if ($null -eq $optimizeNav) { throw 'В меню нет раздела «Оптимизация»' }
 Invoke-Element $optimizeNav 'Оптимизация' | Out-Null
 Start-Sleep -Milliseconds 900
@@ -919,7 +931,7 @@ Set-CurrentStep 'step8'
 Say '── Шаг 8: нажимаю «Показать путь» в разделе «Оптимизация» (живой игры на раннере нет)'
 $handle = (Get-Process -Id $process.Id).MainWindowHandle
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-$optimizeNav = Find-ByName $mainWindow 'Оптимизация' 8000
+$optimizeNav = Find-Nav $mainWindow 'Оптимизация'
 if ($null -eq $optimizeNav) { throw 'В меню нет раздела «Оптимизация»' }
 Invoke-Element $optimizeNav 'Оптимизация' | Out-Null
 Start-Sleep -Milliseconds 900
@@ -961,7 +973,7 @@ Say 'путь до сервера: без игры ни одного пакет�
 Say ''
 Set-CurrentStep 'step9'
 Say '── Шаг 9: открываю «Журнал» → вкладку «Сессии» и читаю историю'
-$journalNav = Find-ByName $mainWindow 'Журнал' 8000
+$journalNav = Find-Nav $mainWindow 'Журнал'
 if ($null -eq $journalNav) { throw 'В меню нет раздела «Журнал»' }
 Invoke-Element $journalNav 'Журнал' | Out-Null
 Start-Sleep -Milliseconds 900
