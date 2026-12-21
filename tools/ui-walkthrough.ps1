@@ -580,14 +580,39 @@ if ($openButtons.Count -eq 0) { throw 'В разделе «Игры» нет н�
 Say "кнопок «Открыть» в списке: $($openButtons.Count)"
 
 # Первая карточка — с заранее подставленным путём (блокнот вместо игры).
-Invoke-Element $openButtons[0] 'Открыть' | Out-Null
-Start-Sleep -Seconds 4
+# Запуск внешнего процесса — не мгновенный: ждём до 20 секунд и проверяем по образцу имени
+# (`*otepad*`), потому что в новых Windows блокнот приходит и как `Notepad`, и как пакет из Store.
+# Если с первого нажатия ничего не появилось, нажимаем ещё раз: один промах по кнопке — не приговор.
+function Wait-ForNotepad([int]$seconds)
+{
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline)
+    {
+        if (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*otepad*' }).Count -gt 0)
+        {
+            return $true
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
 
-$notepadRunning = @(Get-Process -Name notepad -ErrorAction SilentlyContinue).Count -gt 0
-if (-not $notepadRunning) { throw 'По кнопке «Открыть» игра не запустилась — блокнота в процессах нет' }
+Invoke-Element $openButtons[0] 'Открыть' | Out-Null
+$notepadRunning = Wait-ForNotepad 12
+if (-not $notepadRunning)
+{
+    Say 'с первого нажатия блокнот не появился — нажимаю «Открыть» ещё раз'
+    Invoke-Element $openButtons[0] 'Открыть' | Out-Null
+    $notepadRunning = Wait-ForNotepad 12
+}
+if (-not $notepadRunning)
+{
+    Write-Host "::error title=step4::game_launch_failed"
+    throw 'По кнопке «Открыть» игра не запустилась — блокнота в процессах нет за 24 секунды и после второго нажатия'
+}
 Say 'игра запущена: процесс найден в системе'
 Save-Window $handle 'игра-запущена'
-Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '*otepad*' } | Stop-Process -Force
 
 # ── 5. Разделы ──────────────────────────────────────────────────────────────────────────────────
 Say ''
