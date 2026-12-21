@@ -716,7 +716,10 @@ Invoke-Element $checkNetwork 'Проверить сеть' | Out-Null
 # Прогон настоящий: DF-пробы, бенчмарк DNS, первые хопы — на живой сети раннера этому нужно время.
 # Ждём строку итога и предупреждение bufferbloat: оно обязано появиться ДО любой нагрузки канала.
 $netText = ''
-$netDeadline = (Get-Date).AddSeconds(150)
+# Пунктов стало девять, и два из них ходят в сеть сами: мелкие отправки (до 20 секунд с потолком)
+# и ICMP до сервера игры (до ~11 секунд). 150 секунд на всё стало впритык — поднимаем с запасом,
+# но не бесконечно: если проверка действительно зависла, лучше честный отказ, чем тишина.
+$netDeadline = (Get-Date).AddSeconds(240)
 while ((Get-Date) -lt $netDeadline)
 {
     Start-Sleep -Milliseconds 900
@@ -731,7 +734,7 @@ while ((Get-Date) -lt $netDeadline)
 if ($netText -notmatch 'Итог из 9 пунктов')
 {
     $shown = ($netText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
-    throw "Проверка сети не дошла до итога за 150 секунд. Что было на экране: $shown"
+    throw "Проверка сети не дошла до итога за 240 секунд. Что было на экране: $shown"
 }
 if ($netText -notmatch 'на 10 секунд займём канал')
 {

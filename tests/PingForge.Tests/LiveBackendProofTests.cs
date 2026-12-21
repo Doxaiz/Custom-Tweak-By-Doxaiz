@@ -688,6 +688,12 @@ public sealed class LiveBackendProofTests
         Assert.Contains("GainVerdict.Evaluate(earlier.SamplesMs, samples)", wiring, StringComparison.Ordinal);
         Assert.Contains("прошлый замер", wiring, StringComparison.Ordinal);
         Assert.Contains("сейчас — с ними", wiring, StringComparison.Ordinal);
+        // У каждого сетевого замера в окне есть срок: без него молчащий адрес вешает всю проверку,
+        // и человек не видит ни итога, ни причины. Живая проверка поймала именно это.
+        Assert.Contains("не открылось за 3 секунды", wiring, StringComparison.Ordinal);
+        Assert.Contains("не уложился в 2 секунды", wiring, StringComparison.Ordinal);
+        Assert.Contains("CancelAfter(TimeSpan.FromSeconds(20))", wiring, StringComparison.Ordinal);
+
         // Пинг до сервера игры: тот замер, о котором человек спрашивает, с названным способом.
         Assert.Contains("CheckGamePingAsync", wiring, StringComparison.Ordinal);
         Assert.Contains("MeasureIcmpEchoAsync", wiring, StringComparison.Ordinal);
