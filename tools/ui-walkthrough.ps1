@@ -41,6 +41,8 @@ public static class PfWin
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
 
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -146,7 +148,7 @@ $script:cyrToLat = @{
     'э'='e'; 'ю'='yu'; 'я'='ya'
 }
 
-function Translit([string]$text)
+function Translit([string]$text, [int]$maxLength = 40)
 {
     # Кириллица через консоль Windows PowerShell 5.1 до аннотации не доходит (превращается в «?»),
     # поэтому для диагностики переводим буквы в латиницу: смысл сохраняется, канал — работает.
@@ -160,7 +162,7 @@ function Translit([string]$text)
         else { [void]$builder.Append('_') }
     }
     $result = $builder.ToString()
-    if ($result.Length -gt 40) { $result = $result.Substring(0, 40) }
+    if ($maxLength -gt 0 -and $result.Length -gt $maxLength) { $result = $result.Substring(0, $maxLength) }
     return $result
 }
 
@@ -460,7 +462,7 @@ function Write-AppLogDiag([string]$tag)
             foreach ($line in $lines)
             {
                 $i++
-                Write-Diag "$tag log${i}=$(Translit $line)"
+                Write-Diag "$tag log${i}=$(Translit $line 90)"
             }
             return
         }
@@ -634,7 +636,8 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
         }
     }
     catch { }
-    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter checked_immediately=$immediately"
+    $foreground = [PfWin]::GetForegroundWindow()
+    Write-Diag "nav_failed=$section enabled=$($root.Current.IsEnabled) buttons_total=$(Count-Buttons $root) checked_after=$checkedAfter checked_immediately=$immediately foreground_matches=$($foreground -eq $handle)"
     Write-ElementDiag "nav_failed menu" $root $section
     Write-WindowsDiag "nav_failed" ([int]$process.Id)
     Write-ScreenDiag "nav_failed screen" $root
