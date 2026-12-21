@@ -139,6 +139,58 @@ function Write-Diag([string]$line)
     try { Add-Content -Path $script:diagFile -Value "$line" -Encoding ascii } catch { }
 }
 
+$script:cyrToLat = @{
+    'а'='a'; 'б'='b'; 'в'='v'; 'г'='g'; 'д'='d'; 'е'='e'; 'ё'='e'; 'ж'='zh'; 'з'='z'; 'и'='i'
+    'й'='y'; 'к'='k'; 'л'='l'; 'м'='m'; 'н'='n'; 'о'='o'; 'п'='p'; 'р'='r'; 'с'='s'; 'т'='t'
+    'у'='u'; 'ф'='f'; 'х'='h'; 'ц'='c'; 'ч'='ch'; 'ш'='sh'; 'щ'='sch'; 'ъ'=''; 'ы'='y'; 'ь'=''
+    'э'='e'; 'ю'='yu'; 'я'='ya'
+}
+
+function Translit([string]$text)
+{
+    # Кириллица через консоль Windows PowerShell 5.1 до аннотации не доходит (превращается в «?»),
+    # поэтому для диагностики переводим буквы в латиницу: смысл сохраняется, канал — работает.
+    if ([string]::IsNullOrEmpty($text)) { return '' }
+    $builder = New-Object System.Text.StringBuilder
+    foreach ($char in $text.ToLowerInvariant().ToCharArray())
+    {
+        $key = [string]$char
+        if ($script:cyrToLat.ContainsKey($key)) { [void]$builder.Append($script:cyrToLat[$key]) }
+        elseif ([char]::IsLetterOrDigit($char)) { [void]$builder.Append($char) }
+        else { [void]$builder.Append('_') }
+    }
+    $result = $builder.ToString()
+    if ($result.Length -gt 40) { $result = $result.Substring(0, 40) }
+    return $result
+}
+
+function Write-ScreenDiag([string]$tag, $root)
+{
+    # Что сейчас на экране: первые подписи элементов латиницей. По ним видно, в каком разделе
+    # программа находится на самом деле, — иначе «кнопки нет» остаётся догадкой.
+    $names = New-Object System.Collections.Generic.List[string]
+    try
+    {
+        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                                             [System.Windows.Automation.Condition]::TrueCondition)))
+        {
+            try
+            {
+                $name = $element.Current.Name
+                if (-not [string]::IsNullOrWhiteSpace($name))
+                {
+                    $short = Translit $name
+                    if (-not $names.Contains($short)) { $names.Add($short) }
+                    if ($names.Count -ge 14) { break }
+                }
+            }
+            catch { }
+        }
+    }
+    catch { }
+    Write-Diag "$tag names=$($names -join ',')"
+}
+
 function Set-CurrentStep([string]$slug)
 {
     try { Set-Content -Path $script:stepFile -Value $slug -Encoding ascii } catch { }
@@ -1075,6 +1127,7 @@ while ($attempt -lt 8 -and $null -eq $sessionsButton)
 if ($null -eq $sessionsButton)
 {
     Write-Diag "step9 sessions_button=missing buttons_total=$(Count-Buttons $mainWindow) tab_selected=$tabSelected"
+    Write-ScreenDiag 'step9 screen' ([System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle))
     Write-Host '::error title=step9::no_sessions_button'
     throw 'На вкладке «Сессии» нет кнопки «Обновить сессии»'
 }
