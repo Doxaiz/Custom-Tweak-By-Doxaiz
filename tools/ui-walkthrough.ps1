@@ -530,6 +530,15 @@ function Write-AppLogDiag([string]$tag)
     Write-Diag "$tag log=not_found"
 }
 
+function Test-SectionVisible($root, [string]$needle)
+{
+    # Сначала точечный поиск по имени (одно условие), и только потом общий обход дерева. Обход всего
+    # окна на большой странице (журнал со списком) может не уложиться в отведённое время и вернуть
+    # часть дерева — тогда «признака нет» означало бы «не успели посмотреть».
+    if ($null -ne (Find-ByName $root $needle 2000)) { return $true }
+    return (Test-TextInWindow $root $needle)
+}
+
 function Get-FreshWindowElement([IntPtr]$handle)
 {
     # Элемент окна берём заново от корня рабочего стола: долгоживущий элемент окна иногда отдаёт
@@ -646,7 +655,7 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
     while ((Get-Date) -lt $contentDeadline)
     {
         $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        if (Test-TextInWindow $root $needle)
+        if (Test-SectionVisible $root $needle)
         {
             Write-Diag "nav_ok=$section"
             return $true
