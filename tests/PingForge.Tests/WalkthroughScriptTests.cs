@@ -110,12 +110,19 @@ public sealed class WalkthroughScriptTests
         string[] lines = Script.Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
-            if (!lines[i].Contains('─', StringComparison.Ordinal))
+            int dash = lines[i].IndexOf('─', StringComparison.Ordinal);
+            if (dash < 0)
             {
                 continue;
             }
 
-            if (!lines[i].TrimStart().StartsWith("#", StringComparison.Ordinal))
+            // Разделитель законен в двух местах: в комментарии (# перед ним) и в строке («Say '── Шаг'»).
+            // Всё остальное — огрызок разрезанной строки, и скрипт не разберётся целиком.
+            string before = lines[i][..dash];
+            bool commented = before.Contains('#', StringComparison.Ordinal);
+            bool inText = before.Contains('\'', StringComparison.Ordinal) ||
+                          before.Contains('"', StringComparison.Ordinal);
+            if (!commented && !inText)
             {
                 broken.Add($"строка {i + 1}: {lines[i].Trim()}");
             }
