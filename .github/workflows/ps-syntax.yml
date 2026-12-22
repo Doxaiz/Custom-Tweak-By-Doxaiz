@@ -1,0 +1,54 @@
+# Разбор PowerShell-скриптов без запуска.
+#
+# Зачем отдельный шаг: скрипты tools/*.ps1 проверяются только на живой Windows, и ошибка разбора
+# стоит семнадцать минут прогона. Так уже было: правка по якорю разрезала строку-комментарий, скрипт
+# не разбирался целиком, а аннотация говорила «unknown» — то есть без диагноза.
+#
+# Здесь тот же разборщик, которым пользуется сама PowerShell: ошибки называются файлом, строкой и
+# текстом. Занимает меньше минуты и не требует ни .NET, ни установки программы.
+
+name: Разбор PowerShell-скриптов
+
+on:
+  pull_request:
+    paths:
+      - '**.ps1'
+      - '.github/workflows/ps-syntax.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parse:
+    name: Скрипты разбираются без ошибок
+    runs-on: windows-latest
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v7
+
+      - name: Разобрать каждый скрипт
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path tools, scripts, installer -Filter *.ps1 -Recurse -ErrorAction SilentlyContinue)
+          if ($files.Count -eq 0) { throw 'Скриптов не нашлось — проверь пути' }
+
+          $broken = 0
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors -and $errors.Count -gt 0) {
+              $broken++
+              foreach ($e in $errors) {
+                $line = $e.Extent.StartLineNumber
+                $text = ($e.Message -replace '%', '%25' -replace "`r", '' -replace "`n", ' ')
+                Write-Host "::error file=$($file.Name),line=$line::$text"
+              }
+            } else {
+              Write-Host "разбирается: $($file.Name)"
+            }
+          }
+
+          Write-Host "::notice::скриптов проверено: $($files.Count), с ошибками разбора: $broken"
+          if ($broken -gt 0) { throw "Скриптов с ошибками разбора: $broken" }

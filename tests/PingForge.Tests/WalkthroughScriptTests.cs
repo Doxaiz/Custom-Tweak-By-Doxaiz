@@ -101,6 +101,77 @@ public sealed class WalkthroughScriptTests
     }
 
     [Fact]
+    public void Живые_проверки_не_красят_зелёный_прогон_красным()
+    {
+        // Три красные аннотации висели на зелёном прогоне: «--route-measure exit=2», «--realtime exit=2»,
+        // «--apply-hold exit=2». Проверки эти коды приняли и записали доказательство, а стенограмма
+        // успела покрасить их раньше. Красить вправе только Note-Failure — он ставит вердикт.
+        string live = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "checked-c7-live-checks.ps1"));
+        foreach (string name in new[] { "function Run-Smoke(", "function Run-SmokeCapture(" })
+        {
+            int start = live.IndexOf(name, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"{name} не найден — сторож ослеп");
+            int end = live.IndexOf("\n}", start, StringComparison.Ordinal);
+            Assert.True(end > start, $"Тело {name} не закрылось — сторож ослеп");
+            string body = live[start..end];
+
+            Assert.DoesNotContain("'error'", body, StringComparison.Ordinal);
+            Assert.Contains("Ann 'notice'", body, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Наблюдение_не_становится_предупреждением()
+    {
+        // Предупреждение на зелёном прогоне — шум, если оно не называет, что исправить. Так висело
+        // «Minecraft: игра и адрес названы, но способ замера не назван вовсе»: предмет проверки был
+        // назван, чисел не было вовсе, и называть источник было нечему. Вердикт ставит список $failures,
+        // а наблюдение остаётся наблюдением — иначе зелёный прогон выглядит подозрительным без причины.
+        //
+        // Законные предупреждения остаются: «наружу не пустили — эта часть пропущена, а не зачтена» это
+        // и есть предупреждение, потому что прогон неполный.
+        string games = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "checked-games-live-checks.ps1"));
+
+        Assert.DoesNotContain("способ замера не назван", games, StringComparison.Ordinal);
+        Assert.Contains("чисел нет (эмулятор молчит)", games, StringComparison.Ordinal);
+        Assert.Contains("число дали пробы", games, StringComparison.Ordinal);
+        Assert.Contains("наружу на порт 25565 не пустили", games, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Разделители_в_скрипте_остаются_комментариями()
+    {
+        // Так уже случилось дважды: правка по якорю разрезала строку-комментарий «# ── Н. Шаг ────»
+        // и оставляла огрызок без решётки. Скрипт падал целиком ещё до первого шага, а снаружи
+        // это выглядело как «аннотация unknown» — то есть без диагноза и через семнадцать минут.
+        var broken = new List<string>();
+        string[] lines = Script.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            int dash = lines[i].IndexOf('─', StringComparison.Ordinal);
+            if (dash < 0)
+            {
+                continue;
+            }
+
+            // Разделитель законен в двух местах: в комментарии (# перед ним) и в строке («Say '── Шаг'»).
+            // Всё остальное — огрызок разрезанной строки, и скрипт не разберётся целиком.
+            string before = lines[i][..dash];
+            bool commented = before.Contains('#', StringComparison.Ordinal);
+            bool inText = before.Contains('\'', StringComparison.Ordinal) ||
+                          before.Contains('"', StringComparison.Ordinal);
+            if (!commented && !inText)
+            {
+                broken.Add($"строка {i + 1}: {lines[i].Trim()}");
+            }
+        }
+
+        Assert.True(
+            broken.Count == 0,
+            "Строка с разделителем не является комментарием — скрипт не разберётся:\n" + string.Join('\n', broken));
+    }
+
+    [Fact]
     public void Хвосты_журналов_не_красят_зелёный_прогон_красным()
     {
         // Цвет аннотации — обещание. Пока хвосты журналов печатались уровнем error, зелёный прогон

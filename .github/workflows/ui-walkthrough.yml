@@ -84,7 +84,13 @@ jobs:
             if (Test-Path $diagFile) {
               $facts = ((Get-Content $diagFile -Tail 25) -join ' | ')
             }
-            Write-Host "::error title=Walkthrough::$slug $facts"
+            # Текст ошибки тоже в аннотацию: кириллицу консоль 5.1 не пропускает, поэтому всё,
+            # что не ASCII, заменяется точкой — латинские слова ошибки («Missing closing '}'»)
+            # доживают до аннотации и называют причину без второго прогона.
+            $errText = ($_.Exception.Message -replace '[^\x20-\x7E]', '.')
+            $stackText = ($_.ScriptStackTrace -replace '[^\x20-\x7E]', '.')
+            if ($stackText.Length -gt 200) { $stackText = $stackText.Substring(0, 200) }
+            Write-Host "::error title=Walkthrough::$slug $facts | err=$errText | stack=$stackText"
             throw
           }
 

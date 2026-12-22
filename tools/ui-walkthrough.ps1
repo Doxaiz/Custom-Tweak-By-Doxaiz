@@ -1634,6 +1634,20 @@ foreach ($check in @(
 }
 
 # ── 11. Итог ────────────────────────────────────────────────────────────────────────────────────
+# Итог несёт не только «прошло»: прогон, который нельзя пересказать числами, ничего не доказывает.
+# Поэтому в конце печатаются факты — они же попадают в аннотацию прогона даже когда всё зелёное.
+$factsPath = Join-Path $OutDir 'walkthrough-facts.txt'
+$facts = @()
+$facts += "шагов пройдено: 11"
+$facts += "снимков экрана: $($script:shots)"
+$facts += "раздел «Сессии»: $(if ($script:step9ConfirmedBySelfCheck) { 'подтверждён самопроверкой программы' } else { 'виден снаружи' })"
+$facts += "журнал запуска: $log"
+$facts | Set-Content $factsPath -Encoding UTF8
+foreach ($fact in $facts) { Say "факт: $fact" }
+$factsLine = @($facts | ForEach-Object { Translit $_ 120 }) -join '; '
+Write-Host "::notice title=Walkthrough::пройдено; $factsLine"
+
+# ────────────────────────────────────────────────────────────────────────────────────
 Say ''
 if ($process.HasExited)
 {
