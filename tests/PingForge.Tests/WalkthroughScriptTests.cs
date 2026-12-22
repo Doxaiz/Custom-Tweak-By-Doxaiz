@@ -1,0 +1,99 @@
+using Xunit;
+
+namespace PingForge.Tests;
+
+/// <summary>
+/// Ручная проверка «как человек» видна только на живой Windows, и её ошибки возвращаются молча.
+/// Так и случилось в круге 57: скрипт «нажимал» подпись внутри пункта меню, раздел не менялся, а
+/// прогон падал с «process completed with exit code 1». Поэтому правила проверки держим тестами:
+///   • пункт меню — только тот элемент, который умеет нажиматься;
+///   • каждый отказ называет себя латинской меткой, иначе в аннотации прогона нет диагноза;
+///   • «раздел открыт» подтверждает сама программа записью в своём журнале;
+///   • если подтверждение пришло самопроверкой, а не кликом, это прямо сказано в выводе шага.
+/// </summary>
+public sealed class WalkthroughScriptTests
+{
+    private static readonly string[] MenuSections =
+        ["Игры", "Твики", "Журнал", "Настройки", "О программе", "Оптимизация"];
+
+    private static string Script => File.ReadAllText(
+        Path.Combine(AppContext.BaseDirectory, "checked-ui-walkthrough.ps1"));
+
+    [Fact]
+    public void Пункты_меню_ищутся_только_нажимаемыми_элементами()
+    {
+        string[] lines = Script.Split('\n');
+        foreach (string line in lines)
+        {
+            if (!line.Contains("Find-ByName $mainWindow", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (string section in MenuSections)
+            {
+                bool byCaption = line.Contains($"'{section}'", StringComparison.Ordinal);
+                Assert.False(
+                    byCaption,
+                    $"Пункт меню ищется по подписи: «{line.Trim()}». Та же подпись есть у текста внутри пункта, и нажатие уходит в пустоту — нужен Find-Nav.");
+            }
+        }
+
+        Assert.Contains("function Find-Nav", Script, StringComparison.Ordinal);
+        Assert.Contains("InvokePattern", Script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Каждый_отказ_называет_себя_меткой()
+    {
+        string[] lines = Script.Split('\n');
+        var silent = new List<string>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (!lines[i].TrimStart().StartsWith("throw ", StringComparison.Ordinal) &&
+                !lines[i].TrimStart().StartsWith("throw\"", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            bool labelled = false;
+            for (int back = Math.Max(0, i - 6); back < i; back++)
+            {
+                if (lines[back].Contains("::error title=", StringComparison.Ordinal))
+                {
+                    labelled = true;
+                    break;
+                }
+            }
+
+            if (!labelled)
+            {
+                silent.Add($"строка {i + 1}: {lines[i].Trim()}");
+            }
+        }
+
+        Assert.True(
+            silent.Count == 0,
+            "Отказы без метки (в аннотации прогона не будет диагноза):\n" + string.Join('\n', silent));
+    }
+
+    [Fact]
+    public void Раздел_считается_открытым_по_записи_самой_программы()
+    {
+        Assert.Contains("Get-ShownSectionFromLog", Script, StringComparison.Ordinal);
+        Assert.Contains("Wait-ShownSection", Script, StringComparison.Ordinal);
+        Assert.Contains("показан раздел", Script, StringComparison.Ordinal);
+
+        // Запись в журнале — не то же самое, что видимый раздел: если запись есть, а признака на
+        // экране нет, отказ так и называется, а не «не открылся» и не «всё хорошо».
+        Assert.Contains("nav_applied_but_content_missing", Script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Подтверждение_самопроверкой_названо_своим_именем()
+    {
+        Assert.Contains("--self-check", Script, StringComparison.Ordinal);
+        Assert.Contains("подтвердила самопроверка программы", Script, StringComparison.Ordinal);
+        Assert.Contains("UI Automation", Script, StringComparison.Ordinal);
+    }
+}
