@@ -1644,7 +1644,8 @@ $facts += "раздел «Сессии»: $(if ($script:step9ConfirmedBySelfChec
 $facts += "журнал запуска: $log"
 $facts | Set-Content $factsPath -Encoding UTF8
 foreach ($fact in $facts) { Say "факт: $fact" }
-Write-Host "::notice title=Walkthrough::пройдено; $([string]::Join('; ', $facts | ForEach-Object { Translit $_ 120 }))"
+$factsLine = @($facts | ForEach-Object { Translit $_ 120 }) -join '; '
+Write-Host "::notice title=Walkthrough::пройдено; $factsLine"
 
 # ────────────────────────────────────────────────────────────────────────────────────
 Say ''
