@@ -19,6 +19,9 @@ public sealed class WalkthroughScriptTests
     private static string Script => File.ReadAllText(
         Path.Combine(AppContext.BaseDirectory, "checked-ui-walkthrough.ps1"));
 
+    private static string Workflow => File.ReadAllText(
+        Path.Combine(AppContext.BaseDirectory, "checked-ui-walkthrough-workflow.yml"));
+
     [Fact]
     public void Пункты_меню_ищутся_только_нажимаемыми_элементами()
     {
@@ -95,5 +98,33 @@ public sealed class WalkthroughScriptTests
         Assert.Contains("--self-check", Script, StringComparison.Ordinal);
         Assert.Contains("подтвердила самопроверка программы", Script, StringComparison.Ordinal);
         Assert.Contains("UI Automation", Script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Хвосты_журналов_не_красят_зелёный_прогон_красным()
+    {
+        // Цвет аннотации — обещание. Пока хвосты журналов печатались уровнем error, зелёный прогон
+        // висел с красными строками, и красный перестал что-либо значить.
+        string build = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "checked-build.yml"));
+        int tail = build.IndexOf("function Show-Tail", StringComparison.Ordinal);
+        Assert.True(tail > 0, "в сборке нет Show-Tail — проверь, не переименовали ли диагностику");
+
+        int tailEnd = build.IndexOf("$state = @()", tail, StringComparison.Ordinal);
+        Assert.True(tailEnd > tail, "не нашёл конец функции Show-Tail");
+
+        string function = build[tail..tailEnd];
+        Assert.Contains("::notice", function, StringComparison.Ordinal);
+        Assert.DoesNotContain("::error", function, StringComparison.Ordinal);
+        Assert.DoesNotContain("::warning", function, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ручная_проверка_запускается_не_только_руками()
+    {
+        // Проверка, которую запускают только по кнопке, стареет молча: расхождение с окном живёт,
+        // пока кто-нибудь не вспомнит. Расписание в неделю — это и есть «не забыли».
+        Assert.Contains("workflow_dispatch", Workflow, StringComparison.Ordinal);
+        Assert.Contains("schedule:", Workflow, StringComparison.Ordinal);
+        Assert.Contains("cron:", Workflow, StringComparison.Ordinal);
     }
 }

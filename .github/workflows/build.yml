@@ -871,14 +871,16 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          # Хвосты журналов — это доказательство, а не отказ. Раньше они печатались уровнем
+          # error, и в зелёном прогоне висели красные аннотации: цвет переставал что-то значить.
           function Show-Tail([string]$title, [string]$path, [int]$count = 50) {
             if (-not (Test-Path $path)) {
-              Write-Host "::warning file=.github/workflows/build.yml,line=1::no file $title ($path)"
+              Write-Host "::notice file=.github/workflows/build.yml,line=1::журнала нет: $title ($path)"
               return
             }
             $lines = Get-Content $path -Tail $count | ForEach-Object { $_ -replace '%', '%25' -replace "`r", '' }
             $body = [string]::Join('%0A', $lines)
-            Write-Host "::error file=.github/workflows/build.yml,line=1::$title : $body"
+            Write-Host "::notice file=.github/workflows/build.yml,line=1::$title : $body"
           }
           $svc = Get-Service -Name PingForge -ErrorAction SilentlyContinue
           $installDir = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
@@ -895,7 +897,7 @@ jobs:
           $svcLog = Join-Path $env:ProgramData 'PingForge\service.log'
           if (Test-Path $svcLog) { Copy-Item $svcLog test-results\service.log -Force }
           $hits = Select-String -Path $svcLog -Pattern 'Слушаю канал|Подключился|ОТКАЗ|Команда|ошиб|Клиент отключился' -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { $_.Line -replace '%', '%25' }
-          if ($hits) { Write-Host "::error file=.github/workflows/build.yml,line=1::service.log hits : $([string]::Join('%0A', $hits))" }
+          if ($hits) { Write-Host "::notice file=.github/workflows/build.yml,line=1::service.log hits : $([string]::Join('%0A', $hits))" }
           $proc = Get-Process -Name 'CustomTweakByDoxaiz.Service' -ErrorAction SilentlyContinue
           Write-Host "::notice file=.github/workflows/build.yml,line=1::service process: $($proc.Id -join ',') path=$($proc.Path -join ',')"
           Write-Host "::notice file=.github/workflows/build.yml,line=1::service.log length=$((Get-Item $svcLog -ErrorAction SilentlyContinue).Length) modified=$((Get-Item $svcLog -ErrorAction SilentlyContinue).LastWriteTime)"

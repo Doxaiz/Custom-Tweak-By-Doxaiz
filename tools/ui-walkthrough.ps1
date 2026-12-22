@@ -490,6 +490,35 @@ function Invoke-Element($element, [string]$what)
     return $false
 }
 
+function Write-AppLogErrors([string]$tag)
+{
+    # Ошибки, которые программа записала сама. Если раздел не нарисовался из-за исключения, оно
+    # будет здесь — и тогда причина называется, а не остаётся догадкой про UI Automation.
+    foreach ($logPath in (Get-AppLogPaths))
+    {
+        if (-not (Test-Path $logPath)) { continue }
+        try
+        {
+            $hits = @(Select-String -Path $logPath -Pattern 'Ошибка|Не удалось|ИСКЛЮЧЕНИЕ|Problem' -ErrorAction Stop |
+                Select-Object -Last 4)
+            if ($hits.Count -eq 0)
+            {
+                Write-Diag "$tag app_errors=none"
+                return
+            }
+            $i = 0
+            foreach ($hit in $hits)
+            {
+                $i++
+                Write-Diag "$tag app_error${i}=$(Translit $hit.Line 90)"
+            }
+            return
+        }
+        catch { }
+    }
+    Write-Diag "$tag app_errors=log_missing"
+}
+
 function Get-AppLogPaths
 {
     # Путь может оказаться пустым (переменная не задана) — тогда Join-Path бросает исключение,
@@ -572,14 +601,25 @@ function Test-SectionVisible($root, [string]$needle)
 
 function Get-FreshWindowElement([IntPtr]$handle)
 {
-    # Элемент окна берём заново от корня рабочего стола: долгоживущий элемент окна иногда отдаёт
-    # устаревшее дерево — в нём ещё виден прежний раздел, хотя программа уже показала новый.
-    $condition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::NativeWindowHandleProperty, [int]$handle)
-    $found = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst(
-        [System.Windows.Automation.TreeScope]::Children, $condition)
-    if ($null -eq $found) { return [System.Windows.Automation.AutomationElement]::FromHandle($handle) }
-    return $found
+    # То же окно, но прочитанное заново от рабочего стола. Нужно потому, что долгоживущий элемент
+    # окна иногда отдаёт устаревшее дерево: программа уже показала раздел, а снаружи всё ещё виден
+    # прежний. Совпадение проверяем по дескриптору окна — иначе можно вернуть чужое окно того же
+    # процесса и «увидеть» не то, что на экране.
+    try
+    {
+        foreach ($window in @([System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+                [System.Windows.Automation.TreeScope]::Children,
+                [System.Windows.Automation.Condition]::TrueCondition)))
+        {
+            try
+            {
+                if ([IntPtr]::new($window.Current.NativeWindowHandle) -eq $handle) { return $window }
+            }
+            catch { }
+        }
+    }
+    catch { }
+    return $null
 }
 
 function Get-ShotHash([IntPtr]$handle, [string]$name)
@@ -683,19 +723,30 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
     Write-Diag "nav_scroll_top=$section ok=$scrolled shot=$(Get-ShotHash $handle ("после-раздела-" + $section))"
 
     $contentDeadline = (Get-Date).AddSeconds(8)
+    $freshUsed = 'no'
     while ((Get-Date) -lt $contentDeadline)
     {
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $fresh = Get-FreshWindowElement $handle
+        if ($null -ne $fresh)
+        {
+            $freshUsed = 'yes'
+            $root = $fresh
+        }
+        else
+        {
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        }
+
         if (Test-SectionVisible $root $needle)
         {
-            Write-Diag "nav_ok=$section"
+            Write-Diag "nav_ok=$section fresh_window=$freshUsed"
             return $true
         }
         Start-Sleep -Milliseconds 400
     }
 
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-    Write-Diag "nav_applied_but_content_missing=$section need=$(Translit $needle) buttons_total=$(Count-Buttons $root)"
+    Write-Diag "nav_applied_but_content_missing=$section need=$(Translit $needle) buttons_total=$(Count-Buttons $root) fresh_window=$freshUsed"
     Write-ScreenDiag "nav_applied screen" $root
     Write-AppLogDiag 'nav_applied'
     return $false
@@ -1402,6 +1453,7 @@ if (-not $journalSeenOutside)
     # что она записала в журнал и проходит ли её самопроверка вкладки «Сессии».
     $logSays = Get-ShownSectionFromLog
     Write-Diag "step9 outside=missing log_says=$(Translit $logSays)"
+    Write-AppLogErrors 'step9'
     $selfCheckOk = $false
     if ($logSays -eq 'Журнал') { $selfCheckOk = Test-AppSelfCheck }
 

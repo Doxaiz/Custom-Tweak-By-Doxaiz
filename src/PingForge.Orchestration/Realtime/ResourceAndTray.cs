@@ -202,7 +202,7 @@ public static class TrayMenuBuilder
             return Fit("Пинга нет — замеров пока не было", snapshot.State, null, null);
         }
 
-        string improvement = snapshot.ImprovementMs is { } gain
+        string? improvement = snapshot.ImprovementMs is { } gain
             ? gain >= 1 ? $"выигрыш {gain:0} мс" : "выигрыша нет"
             : null;
 

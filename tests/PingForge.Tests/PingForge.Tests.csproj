@@ -52,6 +52,7 @@
     <None Include="..\..\src\PingForge.App\SplashWindow.xaml" Link="checked-SplashWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.App\Views\JournalView.xaml" Link="checked-JournalView.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\tools\ui-walkthrough.ps1" Link="checked-ui-walkthrough.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\.github\workflows\ui-walkthrough.yml" Link="checked-ui-walkthrough-workflow.yml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\.github\workflows\build.yml" Link="checked-build.yml" CopyToOutputDirectory="PreserveNewest" />
     <!-- Настройки пользователя: сторож читает порт реестра и живую проверку как текст. -->
     <None Include="..\..\src\PingForge.Tweaks.Windows\WindowsRegistryPort.cs" Link="checked-WindowsRegistryPort.cs" CopyToOutputDirectory="PreserveNewest" />
