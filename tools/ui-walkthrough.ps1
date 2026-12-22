@@ -1646,7 +1646,7 @@ $facts | Set-Content $factsPath -Encoding UTF8
 foreach ($fact in $facts) { Say "факт: $fact" }
 Write-Host "::notice title=Walkthrough::пройдено; $([string]::Join('; ', $facts | ForEach-Object { Translit $_ 120 }))"
 
- ────────────────────────────────────────────────────────────────────────────────────
+# ────────────────────────────────────────────────────────────────────────────────────
 Say ''
 if ($process.HasExited)
 {

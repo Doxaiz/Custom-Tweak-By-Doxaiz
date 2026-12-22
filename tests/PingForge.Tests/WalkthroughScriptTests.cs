@@ -101,6 +101,32 @@ public sealed class WalkthroughScriptTests
     }
 
     [Fact]
+    public void Разделители_в_скрипте_остаются_комментариями()
+    {
+        // Так уже случилось дважды: правка по якорю разрезала строку-комментарий «# ── Н. Шаг ────»
+        // и оставляла огрызок без решётки. Скрипт падал целиком ещё до первого шага, а снаружи
+        // это выглядело как «аннотация unknown» — то есть без диагноза и через семнадцать минут.
+        var broken = new List<string>();
+        string[] lines = Script.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (!lines[i].Contains('─', StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!lines[i].TrimStart().StartsWith("#", StringComparison.Ordinal))
+            {
+                broken.Add($"строка {i + 1}: {lines[i].Trim()}");
+            }
+        }
+
+        Assert.True(
+            broken.Count == 0,
+            "Строка с разделителем не является комментарием — скрипт не разберётся:\n" + string.Join('\n', broken));
+    }
+
+    [Fact]
     public void Хвосты_журналов_не_красят_зелёный_прогон_красным()
     {
         // Цвет аннотации — обещание. Пока хвосты журналов печатались уровнем error, зелёный прогон
