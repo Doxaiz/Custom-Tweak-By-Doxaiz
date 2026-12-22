@@ -222,7 +222,7 @@ public sealed class GainVerdictTests
 
         Assert.True(verdict.IsMeasured);
         Assert.True(verdict.GainMs > 30, "выигрыш должен считаться по чистым замерам");
-        Assert.Empty(GainVerdict.Evaluate([], []).SummaryRu.Where(char.IsControl));
+        Assert.DoesNotContain(GainVerdict.Evaluate([], []).SummaryRu, char.IsControl);
         Assert.Equal(GainOutcome.NotMeasured, GainVerdict.Evaluate([], []).Outcome);
     }
 
