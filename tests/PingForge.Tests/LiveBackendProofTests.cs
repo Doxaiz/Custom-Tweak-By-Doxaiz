@@ -411,7 +411,7 @@ public sealed class LiveBackendProofTests
         // Minecraft назывался, но строка доказательства появлялась только в одном из четырёх
         // исходов: на странице выпуска о нём была тишина. Теперь строка есть при любом исходе,
         // где игра и адрес названы.
-        Assert.Contains("способ замера не назван (молчащий эмулятор)", script, StringComparison.Ordinal);
+        Assert.Contains("чисел нет (эмулятор молчит)", script, StringComparison.Ordinal);
         Assert.Contains("число дали пробы («$($result.Method)»), источник чисел проверяется самопроверкой", script, StringComparison.Ordinal);
     }
 
