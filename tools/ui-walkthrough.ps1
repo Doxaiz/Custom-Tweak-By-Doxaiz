@@ -762,6 +762,7 @@ $watch.Stop()
 if ($handle -eq [IntPtr]::Zero)
 {
     if ($process.HasExited) { throw "Программа завершилась сама, код $($process.ExitCode) — окна нет" }
+    Write-Host '::error title=step1::window_timeout'
     throw "Окно не открылось за $WindowTimeoutSeconds секунд"
 }
 
@@ -800,6 +801,7 @@ if ($null -ne $startButton)
     Save-Window $handle 'мастер-совет'
     if ($adviceText -notmatch 'Низкий пинг' -and $adviceText -notmatch 'Что предлагаю')
     {
+        Write-Host '::error title=step2::no_advice'
         throw 'Мастер не показал совет после трёх ответов — проверьте текст выше'
     }
 
@@ -824,6 +826,7 @@ Say '── Шаг 3: нажимаю «Оптимизировать соедин
 $button = Find-ByName $mainWindow 'Оптимизировать соединение' 10000
 if ($null -eq $button)
 {
+    Write-Host '::error title=step3::no_optimize_button'
     throw 'Кнопки «Оптимизировать соединение» нет в окне — главная страница не заполнилась'
 }
 
@@ -843,6 +846,7 @@ while ((Get-Date) -lt $deadline)
     if (-not [PfWin]::IsResponding($handle))
     {
         Save-Window $handle 'окно-не-отвечает'
+        Write-Host '::error title=step3::window_hung'
         throw 'Окно программы перестало отвечать на сообщения Windows («Not Responding») — это отказ'
     }
 
@@ -860,6 +864,7 @@ while ((Get-Date) -lt $deadline)
 
 if ($process.HasExited)
 {
+    Write-Host '::error title=step3::exited_after_click'
     throw "Программа закрылась после нажатия кнопки (код $($process.ExitCode)). Это отказ."
 }
 
@@ -873,9 +878,11 @@ if ($answerText -notmatch 'Запущенная игра не найдена' -a
 
     if ($answerText -match 'не подключён')
     {
+        Write-Host '::error title=step3::engine_not_connected'
         throw 'Сетевой слой не подключён: кнопка ответила «движок не подключён». Это значит, что служба собрана без сетевого движка.'
     }
 
+    Write-Host '::error title=step3::no_answer_30s'
     throw "Программа не ответила на нажатие за 30 секунд. Что было на экране: $shown"
 }
 
@@ -980,11 +987,13 @@ try
         if ($flowText -notmatch 'не вход(ит|ят) в список известных игр')
         {
             $shown = ($flowText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
+            Write-Host '::error title=step3::no_game_socket'
             throw "Движок не увидел живое соединение на игровом порту. Что было на экране: $shown"
         }
 
         if ($flowText -notmatch '3074')
         {
+            Write-Host '::error title=step3::no_address_in_answer'
             throw 'В ответе нет адреса и порта найденного соединения — человек не поймёт, о чём речь'
         }
 
@@ -1190,6 +1199,7 @@ Save-Window ((Get-Process -Id $process.Id).MainWindowHandle) 'обновлени
 if ($updateText -notmatch 'Доступна версия|Обновлений нет|Проверить не удалось')
 {
     $shown = ($updateText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
+    Write-Host '::error title=step6::update_no_honest_result'
     throw "Проверка обновлений не дала честного итога за 60 секунд. Что было на экране: $shown"
 }
 
@@ -1316,6 +1326,7 @@ Save-Window ((Get-Process -Id $process.Id).MainWindowHandle) 'сеть-пров�
 if (-not $bloatDone)
 {
     $shown = ($netText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
+    Write-Host '::error title=step7::bufferbloat_timeout'
     throw "Bufferbloat после согласия не завершился за 90 секунд. Что было на экране: $shown"
 }
 
@@ -1363,10 +1374,12 @@ Save-Window ((Get-Process -Id $process.Id).MainWindowHandle) 'путь-до-се
 if ($pathText -notmatch 'Сначала запустите игру')
 {
     $shown = ($pathText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
+    Write-Host '::error title=step8::route_not_honest'
     throw "Блок «Путь до сервера» не сказал честно «Сначала запустите игру». Что было на экране: $shown"
 }
 if ($pathText -match 'Проб отправлено')
 {
+    Write-Host '::error title=step8::trace_without_game'
     throw 'Трасса отчиталась об отправленных пробах без живой игры — так быть не должно'
 }
 Say 'путь до сервера: без игры ни одного пакета, на экране честное «Сначала запустите игру»'
@@ -1572,6 +1585,7 @@ foreach ($check in @(
 Say ''
 if ($process.HasExited)
 {
+    Write-Host '::error title=step10::app_exited'
     throw "Программа закрылась во время проверки (код $($process.ExitCode))"
 }
 
