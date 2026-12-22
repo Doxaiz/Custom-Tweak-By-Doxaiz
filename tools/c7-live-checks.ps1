@@ -50,7 +50,11 @@ function Run-Smoke([string[]]$arguments, [string]$title) {
     $out = Get-Content $tmp -Raw
     Remove-Item $tmp -ErrorAction SilentlyContinue
     Write-Host $out
-    Ann $(if ($code -eq 0) { 'notice' } else { 'error' }) "$title exit=$code : $out"
+    # Это стенограмма, а не приговор: код возврата здесь ещё не значит провал. Проверка ниже сама
+    # решает, что делать с ненулевым кодом, — и если ответ объяснён («игра не найдена», «нечего
+    # измерять»), она запишет доказательство. Красная аннотация остаётся за Note-Failure, иначе
+    # зелёный прогон носит красные метки за то, что проверка уже приняла.
+    Ann 'notice' "$title exit=$code : $out"
     Write-Host "   exit: $code"
     return $code
 }
@@ -65,7 +69,11 @@ function Run-SmokeCapture([string[]]$arguments, [string]$title) {
     $out = Get-Content $tmp -Raw
     Remove-Item $tmp -ErrorAction SilentlyContinue
     Write-Host $out
-    Ann $(if ($code -eq 0) { 'notice' } else { 'error' }) "$title exit=$code : $out"
+    # Это стенограмма, а не приговор: код возврата здесь ещё не значит провал. Проверка ниже сама
+    # решает, что делать с ненулевым кодом, — и если ответ объяснён («игра не найдена», «нечего
+    # измерять»), она запишет доказательство. Красная аннотация остаётся за Note-Failure, иначе
+    # зелёный прогон носит красные метки за то, что проверка уже приняла.
+    Ann 'notice' "$title exit=$code : $out"
     Write-Host "   exit: $code"
     return @{ Code = $code; Output = "$out" }
 }
