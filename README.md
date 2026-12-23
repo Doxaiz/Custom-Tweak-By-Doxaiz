@@ -194,6 +194,10 @@ node tools/check_app_site.js   docs/custom-tweak-by-doxaiz.html
 | `PingForge.App`, `PingForge.App.ViewModels` | окно WPF и модели представления (без оконной логики в моделях) |
 | `PingForge.SystemState`, `PingForge.Orchestration` | чтение состояния системы, оркестрация изменений и откатов |
 | `tools/` | вывод каталога, проверка службы, генераторы макета |
+| `.github/workflows/build.yml` | сборка, автотесты, живая проверка на Windows, выпуск на тег |
+| `.github/workflows/ps-syntax.yml` | разбор PowerShell-скриптов без запуска: ошибка видна за минуту, а не за прогон |
+| `.github/workflows/ui-walkthrough.yml` | проход «как человек»: клики, снимки; по понедельникам и по кнопке |
+| `.gitlab-ci.yml`, `azure-pipelines.yml` | конфигурации для форков; в этом репозитории не запускаются и не проверялись |
 
 Подробнее — [`docs/АРХИТЕКТУРА.md`](docs/АРХИТЕКТУРА.md) и [`docs/КАНАЛЫ-СЛУЖБЫ.md`](docs/КАНАЛЫ-СЛУЖБЫ.md).
 
