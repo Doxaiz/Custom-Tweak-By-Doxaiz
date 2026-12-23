@@ -410,6 +410,39 @@ function Test-TextInWindow($root, [string]$needle)
     return $false
 }
 
+function Get-TreeCensus($root)
+{
+    # «Неполное дерево» — это утверждение без числа, пока дерево не посчитано. Человек с программой
+    # чтения с экрана сказал, что на странице «Журнал» видит не всё; спорить с этим или соглашаться
+    # без чисел нельзя. Поэтому каждая вкладка считается отдельно: сколько всего элементов, сколько
+    # с подписью (именно их читает вслух программа чтения), сколько текстов, строк и кнопок.
+    $census = @{ total = 0; named = 0; text = 0; items = 0; tabs = 0; buttons = 0 }
+    try
+    {
+        $all = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition))
+        $census.total = $all.Count
+        foreach ($element in $all)
+        {
+            try
+            {
+                switch ($element.Current.ControlType.ProgrammaticName)
+                {
+                    'ControlType.Text'     { $census.text++ }
+                    'ControlType.ListItem' { $census.items++ }
+                    'ControlType.DataItem' { $census.items++ }
+                    'ControlType.TabItem'  { $census.tabs++ }
+                    'ControlType.Button'   { $census.buttons++ }
+                }
+                if (-not [string]::IsNullOrWhiteSpace($element.Current.Name)) { $census.named++ }
+            }
+            catch { }
+        }
+    }
+    catch { }
+    return $census
+}
+
 function Get-TextOfMainScreen($root)
 {
     # Собираем все тексты, которые видит человек: по ним понятно, что программа ответила.
@@ -1445,6 +1478,49 @@ Say '── Шаг 9: открываю «Журнал» → вкладку «С�
 $journalHandle = (Get-Process -Id $process.Id).MainWindowHandle
 $script:step9ConfirmedBySelfCheck = $false
 $journalSeenOutside = Switch-Section $journalHandle 'Журнал' 'Обновить журнал' 120 239
+
+# Перепись дерева «Журнала» по вкладкам. Раздел открыт, вкладки на месте — считаем, что снаружи
+# действительно видно. Числа уходят в диагностику и в итог прогона: если у человека дерево короче,
+# у него будет с чем сравнить, а не «мне кажется, что не всё».
+$script:journalCensus = @()
+$censusFlag = if ($journalSeenOutside) { 'раздел виден снаружи' } else { 'раздел снаружи не подтвердился — числа могут быть от другой страницы' }
+Write-Diag "a11y journal_outside=$journalSeenOutside"
+# Считаем всегда, даже когда раздел снаружи не подтвердился: у человека дерево короче нашего —
+# значит именно наше короткое дерево и надо назвать числом, а не прятать за «пропуском».
+foreach ($tabName in @('Изменения', 'Сессии'))
+{
+    try
+    {
+        $tab = $null
+        foreach ($candidate in (Find-AllByName $mainWindow $tabName))
+        {
+            $selPattern = $null
+            if ($candidate.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selPattern))
+            {
+                $tab = $candidate
+                break
+            }
+        }
+        if ($null -ne $tab)
+        {
+            Invoke-Element $tab $tabName | Out-Null
+            Start-Sleep -Milliseconds 700
+        }
+
+        $censusRoot = Get-FreshWindowElement $journalHandle
+        if ($null -eq $censusRoot) { $censusRoot = $mainWindow }
+        $census = Get-TreeCensus $censusRoot
+        $line = "«$tabName»: всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), кнопок $($census.buttons) ($censusFlag)"
+        $script:journalCensus += $line
+        Write-Diag "a11y tab=$tabName total=$($census.total) named=$($census.named) text=$($census.text) items=$($census.items) buttons=$($census.buttons)"
+        Say "дерево «Журнала», вкладка «$tabName»: $line"
+    }
+    catch
+    {
+        $script:journalCensus += "«$tabName»: перепись не снялась — $($_.Exception.Message)"
+        Write-Diag "a11y tab=$tabName census=failed"
+    }
+}
 $mainWindow = [System.Windows.Automation.AutomationElement]::FromHandle($journalHandle)
 
 if (-not $journalSeenOutside)
@@ -1641,10 +1717,15 @@ $facts = @()
 $facts += "шагов пройдено: 11"
 $facts += "снимков экрана: $($script:shots)"
 $facts += "раздел «Сессии»: $(if ($script:step9ConfirmedBySelfCheck) { 'подтверждён самопроверкой программы' } else { 'виден снаружи' })"
+if ($script:journalCensus -and $script:journalCensus.Count -gt 0) {
+    $facts += "дерево «Журнала» по вкладкам: $($script:journalCensus -join '; ')"
+}
 $facts += "журнал запуска: $log"
 $facts | Set-Content $factsPath -Encoding UTF8
 foreach ($fact in $facts) { Say "факт: $fact" }
-$factsLine = @($facts | ForEach-Object { Translit $_ 120 }) -join '; '
+# 300 знаков на факт: перепись дерева — это несколько чисел в одной строке, и обрезка на 120
+# съедала вторую вкладку целиком. Аннотация GitHub вмещает куда больше.
+$factsLine = @($facts | ForEach-Object { Translit $_ 300 }) -join '; '
 Write-Host "::notice title=Walkthrough::пройдено; $factsLine"
 
 # ────────────────────────────────────────────────────────────────────────────────────
