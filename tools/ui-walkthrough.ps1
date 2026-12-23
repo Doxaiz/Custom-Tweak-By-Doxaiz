@@ -1501,18 +1501,29 @@ foreach ($tabName in @('Изменения', 'Сессии'))
                 break
             }
         }
+        $tabWasSelected = $false
         if ($null -ne $tab)
         {
             Invoke-Element $tab $tabName | Out-Null
             Start-Sleep -Milliseconds 700
+            try
+            {
+                $check = $null
+                if ($tab.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$check))
+                {
+                    $tabWasSelected = $check.Current.IsSelected
+                }
+            }
+            catch { }
         }
 
         $censusRoot = Get-FreshWindowElement $journalHandle
         if ($null -eq $censusRoot) { $censusRoot = $mainWindow }
         $census = Get-TreeCensus $censusRoot
-        $line = "«$tabName»: всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), кнопок $($census.buttons) ($censusFlag)"
+        $selectedText = if ($tabWasSelected) { 'выбрана' } else { 'выбрать не удалось' }
+        $line = "«$tabName» ($selectedText): всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), кнопок $($census.buttons); $censusFlag"
         $script:journalCensus += $line
-        Write-Diag "a11y tab=$tabName total=$($census.total) named=$($census.named) text=$($census.text) items=$($census.items) buttons=$($census.buttons)"
+        Write-Diag "a11y tab=$tabName selected=$tabWasSelected total=$($census.total) named=$($census.named) text=$($census.text) items=$($census.items) buttons=$($census.buttons)"
         Say "дерево «Журнала», вкладка «$tabName»: $line"
     }
     catch
