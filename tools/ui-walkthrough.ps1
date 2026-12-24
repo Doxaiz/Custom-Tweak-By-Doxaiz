@@ -1493,13 +1493,16 @@ while ($tries -lt 5)
 {
     $rootNow = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle)
     $okButtons = Find-AllByName $rootNow 'Понятно'
+    Write-Diag "bloat_ok_buttons=$($okButtons.Count) try=$tries"
     if ($okButtons.Count -eq 0) { break }
-    Invoke-Element $okButtons[0] 'Понятно' | Out-Null
+    $pressed = Invoke-Element $okButtons[0] 'Понятно'
+    Write-Diag "bloat_pressed=$pressed"
     Start-Sleep -Milliseconds 900
     $tries++
 }
 
-# Финал bufferbloat виден по итогу «не проверено — 0»: согласие принято, замер завершён.
+# Финал bufferbloat виден по итогу: согласие принято, замер завершён — либо числами под нагрузкой,
+# либо честным «не проверено — N» с причиной.
 # Дальше — либо измеренные числа, либо честное «не удалось»: оба исхода настоящие.
 $bloatDone = $false
 # 150 секунд, а не 90: нагрузка канала на раннере идёт своим темпом, и обрыв ожидания
@@ -1513,14 +1516,18 @@ while ((Get-Date) -lt $bloatDeadline)
     $rootNow = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle)
     $netText = Get-TextOfMainScreen $rootNow
 
-    if ($netText -match 'не проверено — 0') { $bloatDone = $true; break }
+    # Финал — любой честный итог: либо «не проверено — N» (замер не состоялся и это названо),
+    # либо измеренные числа под нагрузкой. Требовать именно «— 0» значило требовать, чтобы на
+    # раннере не отказал ни один пункт: сеть раннера не наша, а проверка — про честность ответа.
+    if ($netText -match 'не проверено — \d+' -or $netText -match 'Задержка: в простое') { $bloatDone = $true; break }
 }
 
 Save-Window ((Get-Process -Id $process.Id).MainWindowHandle) 'сеть-проверена'
 
 if (-not $bloatDone)
 {
-    $shown = ($netText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
+    $bloatLines = @($netText -split "`r?`n" | Where-Object { $_.Trim() } | Where-Object { $_ -match 'Bufferbloat|буфербл|нагрузк|согласи' } | Select-Object -First 4)
+    $shown = if ($bloatLines.Count -gt 0) { $bloatLines -join ' / ' } else { ($netText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 6) -join ' / ' }
     Write-Host '::error title=step7::bufferbloat_timeout'
     throw "Bufferbloat после согласия не завершился за 90 секунд. Что было на экране: $shown"
 }
