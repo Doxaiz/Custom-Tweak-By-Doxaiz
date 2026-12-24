@@ -864,7 +864,10 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
     $scrolled = Scroll-ToTop $root
     Write-Diag "nav_scroll_top=$section ok=$scrolled shot=$(Get-ShotHash $handle ("после-раздела-" + $section))"
 
-    $contentDeadline = (Get-Date).AddSeconds(8)
+    # 20 секунд, а не 8: на большой странице окно сначала показывает заголовок раздела, а содержимое
+    # дорисовывает позже. Восьми секунд не хватало — и раздел объявлялся «не подтверждённым снаружи»
+    # ровно в тот момент, когда он уже был на экране.
+    $contentDeadline = (Get-Date).AddSeconds(20)
     $freshUsed = 'no'
     while ((Get-Date) -lt $contentDeadline)
     {
