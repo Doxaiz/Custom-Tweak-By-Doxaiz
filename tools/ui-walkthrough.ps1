@@ -426,34 +426,47 @@ function Get-PageMarkers($root)
 
 function Get-TreeCensus($root)
 {
-    # «Неполное дерево» — это утверждение без числа, пока дерево не посчитано. Человек с программой
-    # чтения с экрана сказал, что на странице «Журнал» видит не всё; спорить с этим или соглашаться
-    # без чисел нельзя. Поэтому каждая вкладка считается отдельно: сколько всего элементов, сколько
-    # с подписью (именно их читает вслух программа чтения), сколько текстов, строк и кнопок.
-    $census = @{ total = 0; named = 0; text = 0; items = 0; tabs = 0; buttons = 0 }
-    try
+    # Обход по одному шагу (TreeWalker), а не одним FindAll(Descendants). У перечисления поддерева есть
+    # бюджет, и на живой странице он кончается молча: FindAll возвращает обрубок — ровно так страница
+    # «Журнал» выглядела как 34 элемента без единой строки и без своих кнопок. Пошаговый обход бюджета
+    # не имеет: каждый шаг — отдельный запрос к окну.
+    $census = @{ total = 0; named = 0; text = 0; items = 0; tabs = 0; buttons = 0; names = @() }
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($root)
+    while ($stack.Count -gt 0 -and $census.total -lt 4000)
     {
-        $all = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.Condition]::TrueCondition))
-        $census.total = $all.Count
-        foreach ($element in $all)
+        $node = $stack.Pop()
+        $census.total++
+        try
         {
-            try
+            switch ($node.Current.ControlType.ProgrammaticName)
             {
-                switch ($element.Current.ControlType.ProgrammaticName)
-                {
-                    'ControlType.Text'     { $census.text++ }
-                    'ControlType.ListItem' { $census.items++ }
-                    'ControlType.DataItem' { $census.items++ }
-                    'ControlType.TabItem'  { $census.tabs++ }
-                    'ControlType.Button'   { $census.buttons++ }
-                }
-                if (-not [string]::IsNullOrWhiteSpace($element.Current.Name)) { $census.named++ }
+                'ControlType.Text'     { $census.text++ }
+                'ControlType.ListItem' { $census.items++ }
+                'ControlType.DataItem' { $census.items++ }
+                'ControlType.TabItem'  { $census.tabs++ }
+                'ControlType.Button'   { $census.buttons++ }
             }
-            catch { }
+            $name = [string]$node.Current.Name
+            if (-not [string]::IsNullOrWhiteSpace($name))
+            {
+                $census.named++
+                if ($census.names.Count -lt 4 -and $name.Length -le 40) { $census.names += $name }
+            }
         }
+        catch { }
+        try
+        {
+            $child = $walker.GetFirstChild($node)
+            while ($null -ne $child)
+            {
+                $stack.Push($child)
+                $child = $walker.GetNextSibling($child)
+            }
+        }
+        catch { }
     }
-    catch { }
     return $census
 }
 
@@ -1538,7 +1551,11 @@ foreach ($tabName in @('Изменения', 'Сессии'))
         $markers = @(Get-PageMarkers $censusRoot)
         $markersText = if ($markers.Count -gt 0) { "признаки страницы: $($markers -join ', ')" } else { 'признаков страницы «Журнал» в дереве нет' }
         $selectedText = if ($tabWasSelected) { 'выбрана' } else { 'выбрать не удалось' }
-        $line = "«$tabName» ($selectedText): всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), кнопок $($census.buttons); $censusFlag; $markersText"
+        $windowTitle = ''
+        try { $windowTitle = [string]$censusRoot.Current.Name } catch { }
+        $sampleText = if ($census.names.Count -gt 0) { "первые подписи: $($census.names -join ' / ')" } else { 'подписей нет' }
+        $line = "«$tabName» ($selectedText): всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), вкладок $($census.tabs), кнопок $($census.buttons); окно «$windowTitle»; $markersText; $censusFlag"
+        $line += "; $sampleText"
         $script:journalCensus += $line
         Write-Diag "a11y tab=$tabName selected=$tabWasSelected total=$($census.total) named=$($census.named) text=$($census.text) items=$($census.items) buttons=$($census.buttons) markers=$(Translit ($markers -join '|'))"
         Say "дерево «Журнала», вкладка «$tabName»: $line"

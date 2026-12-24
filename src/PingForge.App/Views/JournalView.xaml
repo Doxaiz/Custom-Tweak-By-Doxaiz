@@ -81,10 +81,7 @@
           <!-- Список, а не голый ItemsControl: у ItemsControl нет элемента автоматизации, и диктор
                видит только подписи внутри строк, но не сами строки — «элемент списка 3 из 42» сказать
                некому. Строки журнала — то, что человек листает по одной, поэтому им нужны элементы. -->
-          <ListBox ItemsSource="{Binding DisplayedRows}" AutomationProperties.Name="Записи журнала"
-                   Background="Transparent" BorderThickness="0" Padding="0"
-                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                   ScrollViewer.VerticalScrollBarVisibility="Disabled">
+          <ListBox ItemsSource="{Binding DisplayedRows}" AutomationProperties.Name="Записи журнала">
             <ListBox.ItemContainerStyle>
               <Style TargetType="ListBoxItem" BasedOn="{StaticResource PlainRow}">
                 <Setter Property="AutomationProperties.Name" Value="{Binding LineRu}" />
@@ -137,10 +134,7 @@
             <TextBlock Text="{Binding EmptyRuText}" />
           </Border>
 
-          <ListBox ItemsSource="{Binding Rows}" AutomationProperties.Name="История сессий"
-                   Background="Transparent" BorderThickness="0" Padding="0"
-                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                   ScrollViewer.VerticalScrollBarVisibility="Disabled">
+          <ListBox ItemsSource="{Binding Rows}" AutomationProperties.Name="История сессий">
             <ListBox.ItemContainerStyle>
               <Style TargetType="ListBoxItem" BasedOn="{StaticResource PlainRow}">
                 <Setter Property="AutomationProperties.Name" Value="{Binding TitleRu}" />

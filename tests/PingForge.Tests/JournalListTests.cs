@@ -45,6 +45,18 @@ public sealed class JournalListTests
     }
 
     [Fact]
+    public void У_списка_есть_своя_тема_без_ключа()
+    {
+        // Список — системный элемент: без своего шаблона Windows нарисует светлую рамку и полосу
+        // прокрутки внутри страницы, которая уже в прокрутке. Сторож UiThemeTests ловит это по всей
+        // разметке, а этот тест объясняет, почему тема появилась именно у списка.
+        string theme = Theme;
+
+        Assert.Contains("<Style TargetType=\"ListBox\">", theme, StringComparison.Ordinal);
+        Assert.Contains("<ItemsPresenter />", theme, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Строка_списка_не_несёт_рамки_и_подсветки()
     {
         // Строки журнала не выбирают — их читают. Значит у элемента списка не должно быть ни рамки

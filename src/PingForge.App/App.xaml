@@ -926,6 +926,23 @@
         </Setter>
       </Style>
 
+      <!-- Список без хрома Windows: ни рамки, ни прокрутки внутри — страница уже в прокрутке,
+           а вид задают карточки строк. Стиль без ключа: любой список в программе получает его сам. -->
+      <Style TargetType="ListBox">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource PlainRow}" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ListBox">
+              <ItemsPresenter />
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+
+
     </ResourceDictionary>
   </Application.Resources>
 </Application>
