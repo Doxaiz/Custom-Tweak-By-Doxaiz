@@ -344,25 +344,85 @@ function Get-AppWindow([int]$processId, [int]$timeoutSeconds)
     return [IntPtr]::Zero
 }
 
+function Find-Node($root, [scriptblock]$match, [int]$limit = 6000)
+{
+    # Поиск по одному шагу за раз (TreeWalker). FindFirst и FindAll по всему поддереву имеют бюджет и
+    # кончаются молча: на живой странице «Журнал» они возвращали обрубок дерева — 34 элемента вместо
+    # 1423. Отсюда были и «раздел не подтвердился снаружи», и «строк 0», хотя строки были на экране.
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($root)
+    $seen = 0
+    while ($stack.Count -gt 0 -and $seen -lt $limit)
+    {
+        $node = $stack.Pop()
+        $seen++
+        try
+        {
+            if (& $match $node) { return $node }
+        }
+        catch { }
+        try
+        {
+            $child = $walker.GetFirstChild($node)
+            while ($null -ne $child)
+            {
+                $stack.Push($child)
+                $child = $walker.GetNextSibling($child)
+            }
+        }
+        catch { }
+    }
+    return $null
+}
+
+function Find-Nodes($root, [scriptblock]$match, [int]$limit = 6000)
+{
+    # То же, но собирает все совпадения: нужно там, где важно число (кнопки, тексты, строки).
+    $found = New-Object System.Collections.ArrayList
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($root)
+    $seen = 0
+    while ($stack.Count -gt 0 -and $seen -lt $limit)
+    {
+        $node = $stack.Pop()
+        $seen++
+        try
+        {
+            if (& $match $node) { [void]$found.Add($node) }
+        }
+        catch { }
+        try
+        {
+            $child = $walker.GetFirstChild($node)
+            while ($null -ne $child)
+            {
+                $stack.Push($child)
+                $child = $walker.GetNextSibling($child)
+            }
+        }
+        catch { }
+    }
+    return @($found.ToArray())
+}
+
 function Find-ByName($root, [string]$name, [int]$timeoutMs = 8000)
 {
-    $condition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::NameProperty, $name)
     $deadline = (Get-Date).AddMilliseconds($timeoutMs)
-    while ((Get-Date) -lt $deadline)
+    do
     {
-        $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        $found = Find-Node $root { param($node) $node.Current.Name -eq $name }
         if ($null -ne $found) { return $found }
         Start-Sleep -Milliseconds 300
     }
+    while ((Get-Date) -lt $deadline)
     return $null
 }
 
 function Find-AllByName($root, [string]$name)
 {
-    $condition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::NameProperty, $name)
-    return @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition))
+    return @(Find-Nodes $root { param($node) $node.Current.Name -eq $name })
 }
 
 function Find-ButtonsByPrefix($root, [string]$prefix)
@@ -370,44 +430,24 @@ function Find-ButtonsByPrefix($root, [string]$prefix)
     # Кнопку ищем по началу подписи, а не по точному совпадению: у живой кнопки в шаблоне
     # подпись может прийти как «Открыть», «Открыть ещё раз» или с неразрывным пробелом. Точное
     # совпадение однажды уже дало «кнопок 0» там, где человек видит девять кнопок.
-    $condition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::Button)
-    $found = @()
-    foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)))
-    {
-        try
-        {
-            if ($null -ne $element.Current.Name -and $element.Current.Name.Trim().StartsWith($prefix)) { $found += $element }
-        }
-        catch { }
-    }
-    return $found
+    return @(Find-Nodes $root {
+        param($node)
+        $node.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+            $null -ne $node.Current.Name -and $node.Current.Name.Trim().StartsWith($prefix)
+    })
 }
 
 function Count-Buttons($root)
 {
-    $condition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::Button)
-    return @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)).Count
+    return @(Find-Nodes $root { param($node) $node.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button }).Count
 }
 
 function Test-TextInWindow($root, [string]$needle)
 {
     # Задача F: честные состояния новых блоков («Данных пока нет», кнопки проверок) обязаны
     # быть видны человеку — ищем их среди всех текстов и кнопок окна.
-    foreach ($element in @($root.FindAll(
-        [System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.Condition]::TrueCondition)))
-    {
-        try
-        {
-            if ($null -ne $element.Current.Name -and $element.Current.Name.Contains($needle)) { return $true }
-        }
-        catch { }
-    }
-    return $false
+    $found = Find-Node $root { param($node) $null -ne $node.Current.Name -and $node.Current.Name.Contains($needle) }
+    return ($null -ne $found)
 }
 
 function Get-PageMarkers($root)
@@ -478,10 +518,8 @@ function Get-TextOfMainScreen($root)
     $builder = New-Object System.Text.StringBuilder
     try
     {
-        $condition = New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-            [System.Windows.Automation.ControlType]::Text)
-        foreach ($element in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition))
+        $texts = @(Find-Nodes $root { param($node) $node.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text })
+        foreach ($element in $texts)
         {
             try { [void]$builder.AppendLine($element.Current.Name) } catch { }
         }
@@ -499,29 +537,25 @@ function Find-Nav($root, [string]$section)
     # подпись «Раздел Журнал» есть и у самого переключателя, и у подписи внутри него, а подпись
     # только читается. Однажды поиск вернул именно подпись — нажатие «проходило», а раздел не
     # менялся. Поэтому имя ищем, но берём только элемент с шаблоном нажатия.
+    #
+    # Обход по шагам, а не FindAll: у перечисления поддерева есть бюджет, и на большой странице он
+    # кончается молча — тогда «пункта меню нет» означало «не успели посмотреть».
     $names = @("Раздел $section", $section)
     $deadline = (Get-Date).AddSeconds(8)
     while ((Get-Date) -lt $deadline)
     {
-        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                                             [System.Windows.Automation.Condition]::TrueCondition)))
-        {
-            try
-            {
-                $name = $element.Current.Name
-                if ([string]::IsNullOrWhiteSpace($name)) { continue }
-                if ($names -notcontains $name.Trim()) { continue }
+        $element = Find-Node $root {
+            param($node)
+            $name = $node.Current.Name
+            if ([string]::IsNullOrWhiteSpace($name)) { return $false }
+            if ($names -notcontains $name.Trim()) { return $false }
 
-                $pattern = $null
-                if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern) -or
-                    $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) -or
-                    $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern))
-                {
-                    return $element
-                }
-            }
-            catch { }
+            $pattern = $null
+            return ($node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern) -or
+                $node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) -or
+                $node.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern))
         }
+        if ($null -ne $element) { return $element }
         Start-Sleep -Milliseconds 300
     }
     Write-Diag "nav_missing_element=$section"
