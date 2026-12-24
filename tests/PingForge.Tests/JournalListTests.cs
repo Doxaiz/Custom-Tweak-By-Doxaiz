@@ -45,6 +45,51 @@ public sealed class JournalListTests
     }
 
     [Fact]
+    public void Вкладки_журнала_это_переключатели_а_не_TabControl()
+    {
+        // У TabControl содержимое выбранной вкладки показывает его шаблон (ContentSource="SelectedContent"),
+        // и для программы чтения с экрана это содержимое оказывается вне вкладок: дерево обрывается на
+        // заголовке «Журнал и возврат» и названиях вкладок. Живой замер подтвердил: 35 элементов, 1 кнопка,
+        // 0 строк — при том что на экране кнопки и записи есть. Поэтому содержимое лежит в обычных панелях
+        // страницы, а переключатели только показывают нужную.
+        string xaml = Journal;
+
+        Assert.DoesNotContain("<TabControl", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<TabItem", xaml, StringComparison.Ordinal);
+        Assert.Contains("GroupName=\"JournalTabs\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("ElementName=TabChanges", xaml, StringComparison.Ordinal);
+        Assert.Contains("ElementName=TabSessions", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Самопроверка_идёт_тем_же_путём_что_и_человек()
+    {
+        // Разметка и самопроверка обязаны меняться вместе: иначе проверка ищет TabControl, которого
+        // больше нет, и объявляет «нет вкладок» там, где всё на месте. Так уже случилось — сборка
+        // покраснела на живой проверке ровно после переделки вкладок.
+        string check = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "checked-SelfCheck.cs"));
+
+        Assert.DoesNotContain("FindNamed<TabControl>", check, StringComparison.Ordinal);
+        Assert.Contains("FindNamed<RadioButton>(root, \"TabSessions\")", check, StringComparison.Ordinal);
+        Assert.Contains("\"SessionsPanel\"", check, StringComparison.Ordinal);
+        Assert.DoesNotContain("IsVisible: true", check, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Пилюля_переключателя_выглядит_как_вкладка()
+    {
+        // Переключатель обязан выглядеть как прежняя вкладка: иначе «исправление доступности» окажется
+        // сменой оформления. Тот же скруглённый контур, тот же триггер выбора.
+        int start = Theme.IndexOf("x:Key=\"TabPill\"", StringComparison.Ordinal);
+        Assert.True(start > 0, "стиль пилюли не найден — сторож ослеп");
+        int end = Theme.IndexOf("</Style>", start, StringComparison.Ordinal);
+        string style = Theme[start..end];
+
+        Assert.Contains("CornerRadius=\"999\"", style, StringComparison.Ordinal);
+        Assert.Contains("Property=\"IsChecked\" Value=\"True\"", style, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void У_списка_есть_своя_тема_без_ключа()
     {
         // Список — системный элемент: без своего шаблона Windows нарисует светлую рамку и полосу

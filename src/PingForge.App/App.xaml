@@ -727,6 +727,45 @@
         </Setter>
       </Style>
 
+      <!-- Вкладка-пилюля на переключателе. Почему не TabControl: содержимое выбранной вкладки
+           TabControl показывает через свой шаблон (ContentSource="SelectedContent"), и для программы
+           чтения с экрана это содержимое оказывается вне вкладок — дерево обрывается на заголовке.
+           Здесь содержимое лежит в обычных панелях страницы, а переключатели только показывают нужную. -->
+      <Style x:Key="TabPill" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Margin" Value="0,0,8,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="RadioButton">
+              <Border x:Name="Chrome" Background="#131D30" BorderBrush="#23314C" BorderThickness="1"
+                      CornerRadius="999" Padding="14,7">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="Chrome" Property="Background" Value="#18243C" />
+                  <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Accent2}" />
+                  <Setter Property="Foreground" Value="{StaticResource Text}" />
+                  <Setter Property="FontWeight" Value="SemiBold" />
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Chrome" Property="Background" Value="#1A2740" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                  <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Accent}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                  <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+
       <Style TargetType="TabItem">
         <Setter Property="Foreground" Value="{StaticResource Muted}" />
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
