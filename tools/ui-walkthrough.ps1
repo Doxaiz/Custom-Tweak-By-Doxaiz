@@ -364,12 +364,17 @@ function Find-Node($root, [scriptblock]$match, [int]$limit = 6000)
         catch { }
         try
         {
+            # Дети — в стек в обратном порядке: тогда обход идёт сверху вниз, в порядке документа.
+            # Иначе первым находится то, что нарисовано последним, — и нажатие попадает в кнопку,
+            # которой человек не видит («Unrecognized error» вместо нажатия).
+            $children = New-Object System.Collections.ArrayList
             $child = $walker.GetFirstChild($node)
             while ($null -ne $child)
             {
-                $stack.Push($child)
+                [void]$children.Add($child)
                 $child = $walker.GetNextSibling($child)
             }
+            for ($k = $children.Count - 1; $k -ge 0; $k--) { $stack.Push($children[$k]) }
         }
         catch { }
     }
@@ -395,12 +400,17 @@ function Find-Nodes($root, [scriptblock]$match, [int]$limit = 6000)
         catch { }
         try
         {
+            # Дети — в стек в обратном порядке: тогда обход идёт сверху вниз, в порядке документа.
+            # Иначе первым находится то, что нарисовано последним, — и нажатие попадает в кнопку,
+            # которой человек не видит («Unrecognized error» вместо нажатия).
+            $children = New-Object System.Collections.ArrayList
             $child = $walker.GetFirstChild($node)
             while ($null -ne $child)
             {
-                $stack.Push($child)
+                [void]$children.Add($child)
                 $child = $walker.GetNextSibling($child)
             }
+            for ($k = $children.Count - 1; $k -ge 0; $k--) { $stack.Push($children[$k]) }
         }
         catch { }
     }
@@ -564,23 +574,60 @@ function Find-Nav($root, [string]$section)
 
 function Invoke-Element($element, [string]$what)
 {
+    # Нажатие срывается: элемент, найденный в глубине длинной страницы, отвечает «Unrecognized error»,
+    # если окно не в фокусе или кнопка ещё не готова. Тогда — фокус, пауза и вторая попытка; а если и
+    # она сорвалась, честное «не нажалось» вместо падения всего прогона.
     $pattern = $null
     if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern))
     {
-        $pattern.Invoke(); Say "нажато: $what (кнопка)"; return $true
+        if (Invoke-WithRetry { $pattern.Invoke() } $what)
+        {
+            Say "нажато: $what (кнопка)"
+            return $true
+        }
+        return $false
     }
 
     if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern))
     {
-        $pattern.Select(); Say "выбрано: $what (пункт меню)"; return $true
+        if (Invoke-WithRetry { $pattern.Select() } $what)
+        {
+            Say "выбрано: $what (пункт меню)"
+            return $true
+        }
+        return $false
     }
 
     if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern))
     {
-        $pattern.Toggle(); Say "переключено: $what (переключатель)"; return $true
+        if (Invoke-WithRetry { $pattern.Toggle() } $what)
+        {
+            Say "переключено: $what (переключатель)"
+            return $true
+        }
+        return $false
     }
 
     Write-Host "  [внимание] у «$what» нет способа нажать — элемент только читается"
+    return $false
+}
+
+function Invoke-WithRetry([scriptblock]$action, [string]$what)
+{
+    for ($attempt = 1; $attempt -le 2; $attempt++)
+    {
+        try
+        {
+            & $action
+            return $true
+        }
+        catch
+        {
+            Write-Diag "invoke_retry=$($attempt) what=$(Translit $what) error=$(Translit $_.Exception.Message 60)"
+            if ($attempt -eq 2) { return $false }
+            Start-Sleep -Milliseconds 400
+        }
+    }
     return $false
 }
 
