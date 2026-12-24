@@ -139,6 +139,18 @@ public sealed class WalkthroughScriptTests
     }
 
     [Fact]
+    public void Поиск_по_окну_идёт_по_шагам_а_не_одним_запросом()
+    {
+        // FindFirst и FindAll по всему поддереву имеют бюджет и кончаются молча: на живой странице
+        // «Журнал» они возвращали 34 элемента вместо 1423 — без строк, без кнопок и без вкладок.
+        // Отсюда были «раздел не подтвердился снаружи» и «строк 0» при живых данных. Поиск обязан
+        // идти по одному шагу (TreeWalker), тогда бюджет не при чём.
+        Assert.Contains("function Find-Node(", Script, StringComparison.Ordinal);
+        Assert.Contains("TreeWalker]::RawViewWalker", Script, StringComparison.Ordinal);
+        Assert.DoesNotContain("FindFirst([System.Windows.Automation.TreeScope]::Descendants", Script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Разделители_в_скрипте_остаются_комментариями()
     {
         // Так уже случилось дважды: правка по якорю разрезала строку-комментарий «# ── Н. Шаг ────»

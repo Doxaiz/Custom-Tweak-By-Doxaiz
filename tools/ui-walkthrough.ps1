@@ -344,25 +344,95 @@ function Get-AppWindow([int]$processId, [int]$timeoutSeconds)
     return [IntPtr]::Zero
 }
 
+function Find-Node($root, [scriptblock]$match, [int]$limit = 6000)
+{
+    # Поиск по одному шагу за раз (TreeWalker). FindFirst и FindAll по всему поддереву имеют бюджет и
+    # кончаются молча: на живой странице «Журнал» они возвращали обрубок дерева — 34 элемента вместо
+    # 1423. Отсюда были и «раздел не подтвердился снаружи», и «строк 0», хотя строки были на экране.
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($root)
+    $seen = 0
+    while ($stack.Count -gt 0 -and $seen -lt $limit)
+    {
+        $node = $stack.Pop()
+        $seen++
+        try
+        {
+            if (& $match $node) { return $node }
+        }
+        catch { }
+        try
+        {
+            # Дети — в стек в обратном порядке: тогда обход идёт сверху вниз, в порядке документа.
+            # Иначе первым находится то, что нарисовано последним, — и нажатие попадает в кнопку,
+            # которой человек не видит («Unrecognized error» вместо нажатия).
+            $children = New-Object System.Collections.ArrayList
+            $child = $walker.GetFirstChild($node)
+            while ($null -ne $child)
+            {
+                [void]$children.Add($child)
+                $child = $walker.GetNextSibling($child)
+            }
+            for ($k = $children.Count - 1; $k -ge 0; $k--) { $stack.Push($children[$k]) }
+        }
+        catch { }
+    }
+    return $null
+}
+
+function Find-Nodes($root, [scriptblock]$match, [int]$limit = 6000)
+{
+    # То же, но собирает все совпадения: нужно там, где важно число (кнопки, тексты, строки).
+    $found = New-Object System.Collections.ArrayList
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($root)
+    $seen = 0
+    while ($stack.Count -gt 0 -and $seen -lt $limit)
+    {
+        $node = $stack.Pop()
+        $seen++
+        try
+        {
+            if (& $match $node) { [void]$found.Add($node) }
+        }
+        catch { }
+        try
+        {
+            # Дети — в стек в обратном порядке: тогда обход идёт сверху вниз, в порядке документа.
+            # Иначе первым находится то, что нарисовано последним, — и нажатие попадает в кнопку,
+            # которой человек не видит («Unrecognized error» вместо нажатия).
+            $children = New-Object System.Collections.ArrayList
+            $child = $walker.GetFirstChild($node)
+            while ($null -ne $child)
+            {
+                [void]$children.Add($child)
+                $child = $walker.GetNextSibling($child)
+            }
+            for ($k = $children.Count - 1; $k -ge 0; $k--) { $stack.Push($children[$k]) }
+        }
+        catch { }
+    }
+    return @($found.ToArray())
+}
+
 function Find-ByName($root, [string]$name, [int]$timeoutMs = 8000)
 {
-    $condition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::NameProperty, $name)
     $deadline = (Get-Date).AddMilliseconds($timeoutMs)
-    while ((Get-Date) -lt $deadline)
+    do
     {
-        $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        $found = Find-Node $root { param($node) $node.Current.Name -eq $name }
         if ($null -ne $found) { return $found }
         Start-Sleep -Milliseconds 300
     }
+    while ((Get-Date) -lt $deadline)
     return $null
 }
 
 function Find-AllByName($root, [string]$name)
 {
-    $condition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::NameProperty, $name)
-    return @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition))
+    return @(Find-Nodes $root { param($node) $node.Current.Name -eq $name })
 }
 
 function Find-ButtonsByPrefix($root, [string]$prefix)
@@ -370,76 +440,83 @@ function Find-ButtonsByPrefix($root, [string]$prefix)
     # Кнопку ищем по началу подписи, а не по точному совпадению: у живой кнопки в шаблоне
     # подпись может прийти как «Открыть», «Открыть ещё раз» или с неразрывным пробелом. Точное
     # совпадение однажды уже дало «кнопок 0» там, где человек видит девять кнопок.
-    $condition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::Button)
-    $found = @()
-    foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)))
-    {
-        try
-        {
-            if ($null -ne $element.Current.Name -and $element.Current.Name.Trim().StartsWith($prefix)) { $found += $element }
-        }
-        catch { }
-    }
-    return $found
+    return @(Find-Nodes $root {
+        param($node)
+        $node.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+            $null -ne $node.Current.Name -and $node.Current.Name.Trim().StartsWith($prefix)
+    })
 }
 
 function Count-Buttons($root)
 {
-    $condition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::Button)
-    return @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)).Count
+    return @(Find-Nodes $root { param($node) $node.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button }).Count
 }
 
 function Test-TextInWindow($root, [string]$needle)
 {
     # Задача F: честные состояния новых блоков («Данных пока нет», кнопки проверок) обязаны
     # быть видны человеку — ищем их среди всех текстов и кнопок окна.
-    foreach ($element in @($root.FindAll(
-        [System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.Condition]::TrueCondition)))
-    {
-        try
-        {
-            if ($null -ne $element.Current.Name -and $element.Current.Name.Contains($needle)) { return $true }
-        }
-        catch { }
-    }
-    return $false
+    $found = Find-Node $root { param($node) $null -ne $node.Current.Name -and $node.Current.Name.Contains($needle) }
+    return ($null -ne $found)
 }
+
+function Get-PageMarkers($root)
+{
+    # Что мы на самом деле читаем. Без этого «34 элемента» ничего не объясняет: это может быть и
+    # пустой «Журнал», и чужая страница. Признаки — те, что видит человек: заголовок раздела и поле
+    # поиска, у которого есть имя для диктора.
+    $found = @()
+    foreach ($marker in @('Журнал и возврат', 'Поиск по журналу', 'Обновить журнал', 'Записи журнала', 'История сессий'))
+    {
+        if (Test-TextInWindow $root $marker) { $found += $marker }
+    }
+    return $found
+}
+
 
 function Get-TreeCensus($root)
 {
-    # «Неполное дерево» — это утверждение без числа, пока дерево не посчитано. Человек с программой
-    # чтения с экрана сказал, что на странице «Журнал» видит не всё; спорить с этим или соглашаться
-    # без чисел нельзя. Поэтому каждая вкладка считается отдельно: сколько всего элементов, сколько
-    # с подписью (именно их читает вслух программа чтения), сколько текстов, строк и кнопок.
-    $census = @{ total = 0; named = 0; text = 0; items = 0; tabs = 0; buttons = 0 }
-    try
+    # Обход по одному шагу (TreeWalker), а не одним FindAll(Descendants). У перечисления поддерева есть
+    # бюджет, и на живой странице он кончается молча: FindAll возвращает обрубок — ровно так страница
+    # «Журнал» выглядела как 34 элемента без единой строки и без своих кнопок. Пошаговый обход бюджета
+    # не имеет: каждый шаг — отдельный запрос к окну.
+    $census = @{ total = 0; named = 0; text = 0; items = 0; tabs = 0; buttons = 0; names = @() }
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($root)
+    while ($stack.Count -gt 0 -and $census.total -lt 4000)
     {
-        $all = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.Condition]::TrueCondition))
-        $census.total = $all.Count
-        foreach ($element in $all)
+        $node = $stack.Pop()
+        $census.total++
+        try
         {
-            try
+            switch ($node.Current.ControlType.ProgrammaticName)
             {
-                switch ($element.Current.ControlType.ProgrammaticName)
-                {
-                    'ControlType.Text'     { $census.text++ }
-                    'ControlType.ListItem' { $census.items++ }
-                    'ControlType.DataItem' { $census.items++ }
-                    'ControlType.TabItem'  { $census.tabs++ }
-                    'ControlType.Button'   { $census.buttons++ }
-                }
-                if (-not [string]::IsNullOrWhiteSpace($element.Current.Name)) { $census.named++ }
+                'ControlType.Text'     { $census.text++ }
+                'ControlType.ListItem' { $census.items++ }
+                'ControlType.DataItem' { $census.items++ }
+                'ControlType.TabItem'  { $census.tabs++ }
+                'ControlType.Button'   { $census.buttons++ }
             }
-            catch { }
+            $name = [string]$node.Current.Name
+            if (-not [string]::IsNullOrWhiteSpace($name))
+            {
+                $census.named++
+                if ($census.names.Count -lt 4 -and $name.Length -le 40) { $census.names += $name }
+            }
         }
+        catch { }
+        try
+        {
+            $child = $walker.GetFirstChild($node)
+            while ($null -ne $child)
+            {
+                $stack.Push($child)
+                $child = $walker.GetNextSibling($child)
+            }
+        }
+        catch { }
     }
-    catch { }
     return $census
 }
 
@@ -451,10 +528,8 @@ function Get-TextOfMainScreen($root)
     $builder = New-Object System.Text.StringBuilder
     try
     {
-        $condition = New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-            [System.Windows.Automation.ControlType]::Text)
-        foreach ($element in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition))
+        $texts = @(Find-Nodes $root { param($node) $node.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text })
+        foreach ($element in $texts)
         {
             try { [void]$builder.AppendLine($element.Current.Name) } catch { }
         }
@@ -472,29 +547,25 @@ function Find-Nav($root, [string]$section)
     # подпись «Раздел Журнал» есть и у самого переключателя, и у подписи внутри него, а подпись
     # только читается. Однажды поиск вернул именно подпись — нажатие «проходило», а раздел не
     # менялся. Поэтому имя ищем, но берём только элемент с шаблоном нажатия.
+    #
+    # Обход по шагам, а не FindAll: у перечисления поддерева есть бюджет, и на большой странице он
+    # кончается молча — тогда «пункта меню нет» означало «не успели посмотреть».
     $names = @("Раздел $section", $section)
     $deadline = (Get-Date).AddSeconds(8)
     while ((Get-Date) -lt $deadline)
     {
-        foreach ($element in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                                             [System.Windows.Automation.Condition]::TrueCondition)))
-        {
-            try
-            {
-                $name = $element.Current.Name
-                if ([string]::IsNullOrWhiteSpace($name)) { continue }
-                if ($names -notcontains $name.Trim()) { continue }
+        $element = Find-Node $root {
+            param($node)
+            $name = $node.Current.Name
+            if ([string]::IsNullOrWhiteSpace($name)) { return $false }
+            if ($names -notcontains $name.Trim()) { return $false }
 
-                $pattern = $null
-                if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern) -or
-                    $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) -or
-                    $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern))
-                {
-                    return $element
-                }
-            }
-            catch { }
+            $pattern = $null
+            return ($node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern) -or
+                $node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) -or
+                $node.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern))
         }
+        if ($null -ne $element) { return $element }
         Start-Sleep -Milliseconds 300
     }
     Write-Diag "nav_missing_element=$section"
@@ -503,23 +574,60 @@ function Find-Nav($root, [string]$section)
 
 function Invoke-Element($element, [string]$what)
 {
+    # Нажатие срывается: элемент, найденный в глубине длинной страницы, отвечает «Unrecognized error»,
+    # если окно не в фокусе или кнопка ещё не готова. Тогда — фокус, пауза и вторая попытка; а если и
+    # она сорвалась, честное «не нажалось» вместо падения всего прогона.
     $pattern = $null
     if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern))
     {
-        $pattern.Invoke(); Say "нажато: $what (кнопка)"; return $true
+        if (Invoke-WithRetry { $pattern.Invoke() } $what)
+        {
+            Say "нажато: $what (кнопка)"
+            return $true
+        }
+        return $false
     }
 
     if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern))
     {
-        $pattern.Select(); Say "выбрано: $what (пункт меню)"; return $true
+        if (Invoke-WithRetry { $pattern.Select() } $what)
+        {
+            Say "выбрано: $what (пункт меню)"
+            return $true
+        }
+        return $false
     }
 
     if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern))
     {
-        $pattern.Toggle(); Say "переключено: $what (переключатель)"; return $true
+        if (Invoke-WithRetry { $pattern.Toggle() } $what)
+        {
+            Say "переключено: $what (переключатель)"
+            return $true
+        }
+        return $false
     }
 
     Write-Host "  [внимание] у «$what» нет способа нажать — элемент только читается"
+    return $false
+}
+
+function Invoke-WithRetry([scriptblock]$action, [string]$what)
+{
+    for ($attempt = 1; $attempt -le 2; $attempt++)
+    {
+        try
+        {
+            & $action
+            return $true
+        }
+        catch
+        {
+            Write-Diag "invoke_retry=$($attempt) what=$(Translit $what) error=$(Translit $_.Exception.Message 60)"
+            if ($attempt -eq 2) { return $false }
+            Start-Sleep -Milliseconds 400
+        }
+    }
     return $false
 }
 
@@ -537,7 +645,7 @@ function Write-AppLogErrors([string]$tag)
             if ($hits.Count -eq 0)
             {
                 Write-Diag "$tag app_errors=none"
-                return
+                return 0
             }
             $i = 0
             foreach ($hit in $hits)
@@ -545,11 +653,12 @@ function Write-AppLogErrors([string]$tag)
                 $i++
                 Write-Diag "$tag app_error${i}=$(Translit $hit.Line 90)"
             }
-            return
+            return $hits.Count
         }
         catch { }
     }
     Write-Diag "$tag app_errors=log_missing"
+    return 0
 }
 
 function Get-AppLogPaths
@@ -755,7 +864,10 @@ function Switch-Section($handle, [string]$section, [string]$needle, [int]$fallba
     $scrolled = Scroll-ToTop $root
     Write-Diag "nav_scroll_top=$section ok=$scrolled shot=$(Get-ShotHash $handle ("после-раздела-" + $section))"
 
-    $contentDeadline = (Get-Date).AddSeconds(8)
+    # 20 секунд, а не 8: на большой странице окно сначала показывает заголовок раздела, а содержимое
+    # дорисовывает позже. Восьми секунд не хватало — и раздел объявлялся «не подтверждённым снаружи»
+    # ровно в тот момент, когда он уже был на экране.
+    $contentDeadline = (Get-Date).AddSeconds(20)
     $freshUsed = 'no'
     while ((Get-Date) -lt $contentDeadline)
     {
@@ -1384,16 +1496,21 @@ while ($tries -lt 5)
 {
     $rootNow = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle)
     $okButtons = Find-AllByName $rootNow 'Понятно'
+    Write-Diag "bloat_ok_buttons=$($okButtons.Count) try=$tries"
     if ($okButtons.Count -eq 0) { break }
-    Invoke-Element $okButtons[0] 'Понятно' | Out-Null
+    $pressed = Invoke-Element $okButtons[0] 'Понятно'
+    Write-Diag "bloat_pressed=$pressed"
     Start-Sleep -Milliseconds 900
     $tries++
 }
 
-# Финал bufferbloat виден по итогу «не проверено — 0»: согласие принято, замер завершён.
+# Финал bufferbloat виден по итогу: согласие принято, замер завершён — либо числами под нагрузкой,
+# либо честным «не проверено — N» с причиной.
 # Дальше — либо измеренные числа, либо честное «не удалось»: оба исхода настоящие.
 $bloatDone = $false
-$bloatDeadline = (Get-Date).AddSeconds(90)
+# 150 секунд, а не 90: нагрузка канала на раннере идёт своим темпом, и обрыв ожидания
+# превращался в «bufferbloat не дошёл до финала» там, где он ещё шёл.
+$bloatDeadline = (Get-Date).AddSeconds(150)
 while ((Get-Date) -lt $bloatDeadline)
 {
     Start-Sleep -Milliseconds 900
@@ -1402,14 +1519,18 @@ while ((Get-Date) -lt $bloatDeadline)
     $rootNow = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle)
     $netText = Get-TextOfMainScreen $rootNow
 
-    if ($netText -match 'не проверено — 0') { $bloatDone = $true; break }
+    # Финал — любой честный итог: либо «не проверено — N» (замер не состоялся и это названо),
+    # либо измеренные числа под нагрузкой. Требовать именно «— 0» значило требовать, чтобы на
+    # раннере не отказал ни один пункт: сеть раннера не наша, а проверка — про честность ответа.
+    if ($netText -match 'не проверено — \d+' -or $netText -match 'Задержка: в простое') { $bloatDone = $true; break }
 }
 
 Save-Window ((Get-Process -Id $process.Id).MainWindowHandle) 'сеть-проверена'
 
 if (-not $bloatDone)
 {
-    $shown = ($netText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
+    $bloatLines = @($netText -split "`r?`n" | Where-Object { $_.Trim() } | Where-Object { $_ -match 'Bufferbloat|буфербл|нагрузк|согласи' } | Select-Object -First 4)
+    $shown = if ($bloatLines.Count -gt 0) { $bloatLines -join ' / ' } else { ($netText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 6) -join ' / ' }
     Write-Host '::error title=step7::bufferbloat_timeout'
     throw "Bufferbloat после согласия не завершился за 90 секунд. Что было на экране: $shown"
 }
@@ -1520,10 +1641,16 @@ foreach ($tabName in @('Изменения', 'Сессии'))
         $censusRoot = Get-FreshWindowElement $journalHandle
         if ($null -eq $censusRoot) { $censusRoot = $mainWindow }
         $census = Get-TreeCensus $censusRoot
+        $markers = @(Get-PageMarkers $censusRoot)
+        $markersText = if ($markers.Count -gt 0) { "признаки страницы: $($markers -join ', ')" } else { 'признаков страницы «Журнал» в дереве нет' }
         $selectedText = if ($tabWasSelected) { 'выбрана' } else { 'выбрать не удалось' }
-        $line = "«$tabName» ($selectedText): всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), кнопок $($census.buttons); $censusFlag"
+        $windowTitle = ''
+        try { $windowTitle = [string]$censusRoot.Current.Name } catch { }
+        $sampleText = if ($census.names.Count -gt 0) { "первые подписи: $($census.names -join ' / ')" } else { 'подписей нет' }
+        $line = "«$tabName» ($selectedText): всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), вкладок $($census.tabs), кнопок $($census.buttons); окно «$windowTitle»; $markersText; $censusFlag"
+        $line += "; $sampleText"
         $script:journalCensus += $line
-        Write-Diag "a11y tab=$tabName selected=$tabWasSelected total=$($census.total) named=$($census.named) text=$($census.text) items=$($census.items) buttons=$($census.buttons)"
+        Write-Diag "a11y tab=$tabName selected=$tabWasSelected total=$($census.total) named=$($census.named) text=$($census.text) items=$($census.items) buttons=$($census.buttons) markers=$(Translit ($markers -join '|'))"
         Say "дерево «Журнала», вкладка «$tabName»: $line"
     }
     catch
@@ -1728,6 +1855,8 @@ $facts = @()
 $facts += "шагов пройдено: 11"
 $facts += "снимков экрана: $($script:shots)"
 $facts += "раздел «Сессии»: $(if ($script:step9ConfirmedBySelfCheck) { 'подтверждён самопроверкой программы' } else { 'виден снаружи' })"
+$appErrorCount = Write-AppLogErrors 'итог'
+if ($appErrorCount -gt 0) { $facts += "ошибки в журнале программы: $appErrorCount (смотри walkthrough-diag.txt)" }
 if ($script:journalCensus -and $script:journalCensus.Count -gt 0) {
     $facts += "дерево «Журнала» по вкладкам: $($script:journalCensus -join '; ')"
 }

@@ -8,7 +8,8 @@
     <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,10"
                Text="Что менялось и что можно вернуть. Вторая вкладка — история сессий." />
 
-    <TabControl x:Name="JournalTabs" Background="Transparent" BorderThickness="0" Padding="0">
+    <TabControl x:Name="JournalTabs" AutomationProperties.Name="Разделы журнала"
+                  Background="Transparent" BorderThickness="0" Padding="0">
       <TabItem Header="Изменения">
         <StackPanel Margin="0,8,0,0">
           <Border Style="{StaticResource Card}">
@@ -77,8 +78,16 @@
             </StackPanel>
           </Border>
 
-          <ItemsControl ItemsSource="{Binding DisplayedRows}">
-            <ItemsControl.ItemTemplate>
+          <!-- Список, а не голый ItemsControl: у ItemsControl нет элемента автоматизации, и диктор
+               видит только подписи внутри строк, но не сами строки — «элемент списка 3 из 42» сказать
+               некому. Строки журнала — то, что человек листает по одной, поэтому им нужны элементы. -->
+          <ListBox ItemsSource="{Binding DisplayedRows}" AutomationProperties.Name="Записи журнала">
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem" BasedOn="{StaticResource PlainRow}">
+                <Setter Property="AutomationProperties.Name" Value="{Binding LineRu}" />
+              </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
               <DataTemplate>
                 <Border Style="{StaticResource Card}">
                   <StackPanel>
@@ -87,8 +96,8 @@
                   </StackPanel>
                 </Border>
               </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+            </ListBox.ItemTemplate>
+          </ListBox>
 
           <Button Style="{StaticResource GhostButton}" Content="Показать ещё" Command="{Binding ShowMoreCommand}" Margin="0,10,0,0" HorizontalAlignment="Left"
                   Visibility="{Binding HasMore, Converter={StaticResource BoolToVisibility}}" />
@@ -125,8 +134,13 @@
             <TextBlock Text="{Binding EmptyRuText}" />
           </Border>
 
-          <ItemsControl ItemsSource="{Binding Rows}">
-            <ItemsControl.ItemTemplate>
+          <ListBox ItemsSource="{Binding Rows}" AutomationProperties.Name="История сессий">
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem" BasedOn="{StaticResource PlainRow}">
+                <Setter Property="AutomationProperties.Name" Value="{Binding TitleRu}" />
+              </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
               <DataTemplate>
                 <Border Style="{StaticResource Card}">
                   <StackPanel>
@@ -138,8 +152,8 @@
                   </StackPanel>
                 </Border>
               </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+            </ListBox.ItemTemplate>
+          </ListBox>
 
           <!-- Сравнение двух сессий: разные серверы, одну и ту же сессию и сессии без известного
                адреса сравнивать нельзя — это сказано прямо в ответе, а не подразумевается. -->
