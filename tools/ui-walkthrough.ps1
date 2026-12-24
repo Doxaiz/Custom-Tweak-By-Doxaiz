@@ -410,6 +410,20 @@ function Test-TextInWindow($root, [string]$needle)
     return $false
 }
 
+function Get-PageMarkers($root)
+{
+    # Что мы на самом деле читаем. Без этого «34 элемента» ничего не объясняет: это может быть и
+    # пустой «Журнал», и чужая страница. Признаки — те, что видит человек: заголовок раздела и поле
+    # поиска, у которого есть имя для диктора.
+    $found = @()
+    foreach ($marker in @('Журнал и возврат', 'Поиск по журналу', 'Обновить журнал', 'Обновить сессии'))
+    {
+        if (Test-TextInWindow $root $marker) { $found += $marker }
+    }
+    return $found
+}
+
+
 function Get-TreeCensus($root)
 {
     # «Неполное дерево» — это утверждение без числа, пока дерево не посчитано. Человек с программой
@@ -537,7 +551,7 @@ function Write-AppLogErrors([string]$tag)
             if ($hits.Count -eq 0)
             {
                 Write-Diag "$tag app_errors=none"
-                return
+                return 0
             }
             $i = 0
             foreach ($hit in $hits)
@@ -545,11 +559,12 @@ function Write-AppLogErrors([string]$tag)
                 $i++
                 Write-Diag "$tag app_error${i}=$(Translit $hit.Line 90)"
             }
-            return
+            return $hits.Count
         }
         catch { }
     }
     Write-Diag "$tag app_errors=log_missing"
+    return 0
 }
 
 function Get-AppLogPaths
@@ -1520,10 +1535,12 @@ foreach ($tabName in @('Изменения', 'Сессии'))
         $censusRoot = Get-FreshWindowElement $journalHandle
         if ($null -eq $censusRoot) { $censusRoot = $mainWindow }
         $census = Get-TreeCensus $censusRoot
+        $markers = @(Get-PageMarkers $censusRoot)
+        $markersText = if ($markers.Count -gt 0) { "признаки страницы: $($markers -join ', ')" } else { 'признаков страницы «Журнал» в дереве нет' }
         $selectedText = if ($tabWasSelected) { 'выбрана' } else { 'выбрать не удалось' }
-        $line = "«$tabName» ($selectedText): всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), кнопок $($census.buttons); $censusFlag"
+        $line = "«$tabName» ($selectedText): всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), кнопок $($census.buttons); $censusFlag; $markersText"
         $script:journalCensus += $line
-        Write-Diag "a11y tab=$tabName selected=$tabWasSelected total=$($census.total) named=$($census.named) text=$($census.text) items=$($census.items) buttons=$($census.buttons)"
+        Write-Diag "a11y tab=$tabName selected=$tabWasSelected total=$($census.total) named=$($census.named) text=$($census.text) items=$($census.items) buttons=$($census.buttons) markers=$(Translit ($markers -join '|'))"
         Say "дерево «Журнала», вкладка «$tabName»: $line"
     }
     catch
@@ -1728,6 +1745,8 @@ $facts = @()
 $facts += "шагов пройдено: 11"
 $facts += "снимков экрана: $($script:shots)"
 $facts += "раздел «Сессии»: $(if ($script:step9ConfirmedBySelfCheck) { 'подтверждён самопроверкой программы' } else { 'виден снаружи' })"
+$appErrorCount = Write-AppLogErrors 'итог'
+if ($appErrorCount -gt 0) { $facts += "ошибки в журнале программы: $appErrorCount (смотри walkthrough-diag.txt)" }
 if ($script:journalCensus -and $script:journalCensus.Count -gt 0) {
     $facts += "дерево «Журнала» по вкладкам: $($script:journalCensus -join '; ')"
 }

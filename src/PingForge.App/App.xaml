@@ -908,6 +908,24 @@
           </Setter.Value>
         </Setter>
       </Style>
+      <!-- Строка списка без собственного вида. Списку нужны элементы, которые диктор читает по одному
+           («элемент списка 3 из 42»), а вид строки задаёт карточка внутри шаблона. Рамку выделения и
+           подсветку здесь не показываем: строки журнала не выбирают, их читают. -->
+      <Style x:Key="PlainRow" TargetType="ListBoxItem">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ListBoxItem">
+              <ContentPresenter />
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+
     </ResourceDictionary>
   </Application.Resources>
 </Application>
