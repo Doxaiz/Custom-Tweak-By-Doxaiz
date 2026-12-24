@@ -349,7 +349,11 @@ function Find-Node($root, [scriptblock]$match, [int]$limit = 6000)
     # Поиск по одному шагу за раз (TreeWalker). FindFirst и FindAll по всему поддереву имеют бюджет и
     # кончаются молча: на живой странице «Журнал» они возвращали обрубок дерева — 34 элемента вместо
     # 1423. Отсюда были и «раздел не подтвердился снаружи», и «строк 0», хотя строки были на экране.
-    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    #
+    # Представление — ControlView, а не RawView: RawView отдаёт и то, чего на экране нет. С ним
+    # находились кнопки со свёрнутых страниц, и нажатие отвечало «Unrecognized error» — нажимали то,
+    # чего человек не видит. ControlView — это ровно то дерево, которое читает программа чтения с экрана.
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
     $stack = New-Object System.Collections.Stack
     $stack.Push($root)
     $seen = 0
@@ -385,7 +389,7 @@ function Find-Nodes($root, [scriptblock]$match, [int]$limit = 6000)
 {
     # То же, но собирает все совпадения: нужно там, где важно число (кнопки, тексты, строки).
     $found = New-Object System.Collections.ArrayList
-    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
     $stack = New-Object System.Collections.Stack
     $stack.Push($root)
     $seen = 0
@@ -480,8 +484,8 @@ function Get-TreeCensus($root)
     # бюджет, и на живой странице он кончается молча: FindAll возвращает обрубок — ровно так страница
     # «Журнал» выглядела как 34 элемента без единой строки и без своих кнопок. Пошаговый обход бюджета
     # не имеет: каждый шаг — отдельный запрос к окну.
-    $census = @{ total = 0; named = 0; text = 0; items = 0; tabs = 0; buttons = 0; names = @() }
-    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $census = @{ total = 0; named = 0; text = 0; items = 0; tabs = 0; buttons = 0; lists = 0; obnovit = 0; items2 = @(); names = @() }
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
     $stack = New-Object System.Collections.Stack
     $stack.Push($root)
     while ($stack.Count -gt 0 -and $census.total -lt 4000)
@@ -497,12 +501,15 @@ function Get-TreeCensus($root)
                 'ControlType.DataItem' { $census.items++ }
                 'ControlType.TabItem'  { $census.tabs++ }
                 'ControlType.Button'   { $census.buttons++ }
+                'ControlType.List'     { $census.lists++ }
             }
             $name = [string]$node.Current.Name
             if (-not [string]::IsNullOrWhiteSpace($name))
             {
                 $census.named++
-                if ($census.names.Count -lt 4 -and $name.Length -le 40) { $census.names += $name }
+                if ($census.names.Count -lt 12 -and $name.Length -le 40) { $census.names += $name }
+                if ($name.Contains('Обновить')) { $census.obnovit++ }
+                if ($census.items2.Count -lt 2 -and [string]$node.Current.ControlType.ProgrammaticName -eq 'ControlType.ListItem') { $census.items2 += $name }
             }
         }
         catch { }
@@ -1604,6 +1611,7 @@ $journalSeenOutside = Switch-Section $journalHandle 'Журнал' 'Обнови
 # действительно видно. Числа уходят в диагностику и в итог прогона: если у человека дерево короче,
 # у него будет с чем сравнить, а не «мне кажется, что не всё».
 $script:journalCensus = @()
+$script:treeNames = @()
 $censusFlag = if ($journalSeenOutside) { 'раздел виден снаружи' } else { 'раздел снаружи не подтвердился — числа могут быть от другой страницы' }
 Write-Diag "a11y journal_outside=$journalSeenOutside"
 # Считаем всегда, даже когда раздел снаружи не подтвердился: у человека дерево короче нашего —
@@ -1648,6 +1656,9 @@ foreach ($tabName in @('Изменения', 'Сессии'))
         try { $windowTitle = [string]$censusRoot.Current.Name } catch { }
         $sampleText = if ($census.names.Count -gt 0) { "первые подписи: $($census.names -join ' / ')" } else { 'подписей нет' }
         $line = "«$tabName» ($selectedText): всего $($census.total), с подписью $($census.named), текстов $($census.text), строк $($census.items), вкладок $($census.tabs), кнопок $($census.buttons); окно «$windowTitle»; $markersText; $censusFlag"
+        $listText = if ($census.items2.Count -gt 0) { "списков $($census.lists), первые строки: $($census.items2 -join ' / ')" } else { "списков $($census.lists)" }
+        $line += "; $listText; с «Обновить» в имени: $($census.obnovit)"
+        if ($census.names.Count -gt 0) { $script:treeNames += "«$tabName»: $($census.names -join ' / ')" }
         $line += "; $sampleText"
         $script:journalCensus += $line
         Write-Diag "a11y tab=$tabName selected=$tabWasSelected total=$($census.total) named=$($census.named) text=$($census.text) items=$($census.items) buttons=$($census.buttons) markers=$(Translit ($markers -join '|'))"
@@ -1789,23 +1800,27 @@ while ((Get-Date) -lt $sessionsDeadline)
     $rootNow = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $process.Id).MainWindowHandle)
     $sessionsText = Get-TextOfMainScreen $rootNow
 
-    if ($sessionsText -match 'История сессий пуста' -or $sessionsText -match 'не отвечает') { break }
+    if ($sessionsText -match 'История сессий пуста' -or $sessionsText -match 'не отвечает' -or $sessionsText -match '(?i)сессий\D{0,6}[1-9]') { break }
 }
 
 Save-Window ((Get-Process -Id $process.Id).MainWindowHandle) 'история-сессий'
 
-Write-Diag "step9 text_len=$($sessionsText.Length) has_empty=$($sessionsText -match 'История сессий пуста') has_no_service=$($sessionsText -match 'не отвечает') has_sessions_word=$($sessionsText -match 'Сессии')"
-if ($sessionsText -notmatch 'История сессий пуста' -and $sessionsText -notmatch 'не отвечает')
+Write-Diag "step9 text_len=$($sessionsText.Length) has_empty=$($sessionsText -match 'История сессий пуста') has_no_service=$($sessionsText -match 'не отвечает') has_sessions_word=$($sessionsText -match 'Сессии') has_rows=$sessionsHasRows"
+# Честных ответов три: история пуста, служба не отвечает, записи есть и названы числом.
+# Раньше признавались только первые два, и вкладка с настоящими записями считалась молчащей.
+$sessionsHasRows = $sessionsText -match '(?i)сессий\D{0,6}[1-9]'
+if ($sessionsText -notmatch 'История сессий пуста' -and $sessionsText -notmatch 'не отвечает' -and -not $sessionsHasRows)
 {
     Write-Host '::error title=step9::sessions_silent'
     $shown = ($sessionsText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 25) -join ' / '
-    throw "Вкладка «Сессии» не ответила ни «история пуста», ни «служба не отвечает». Что было на экране: $shown"
+    throw "Вкладка «Сессии» не ответила ни «история пуста», ни «служба не отвечает», ни числом записей. Что было на экране: $shown"
 }
 if ($sessionsText -match 'было \d+([.,]\d+)? мс → стало')
 {
     throw 'История сессий показала «было → стало» без единой сессии — числа выдуманы'
 }
-Say 'история сессий: вкладка на месте, пустая история честно названа пустой, выдуманных чисел нет'
+$sessionsState = if ($sessionsText -match 'История сессий пуста') { 'пустая история названа пустой' } elseif ($sessionsHasRows) { 'записи есть и названы числом' } else { 'служба не отвечает — так и сказано' }
+Say "история сессий: вкладка на месте, $sessionsState, выдуманных чисел нет"
 }
 
 
@@ -1857,6 +1872,7 @@ $facts += "снимков экрана: $($script:shots)"
 $facts += "раздел «Сессии»: $(if ($script:step9ConfirmedBySelfCheck) { 'подтверждён самопроверкой программы' } else { 'виден снаружи' })"
 $appErrorCount = Write-AppLogErrors 'итог'
 if ($appErrorCount -gt 0) { $facts += "ошибки в журнале программы: $appErrorCount (смотри walkthrough-diag.txt)" }
+if ($script:treeNames -and $script:treeNames.Count -gt 0) { $facts += "имена в дереве: $($script:treeNames -join ' | ')" }
 if ($script:journalCensus -and $script:journalCensus.Count -gt 0) {
     $facts += "дерево «Журнала» по вкладкам: $($script:journalCensus -join '; ')"
 }

@@ -146,8 +146,20 @@ public sealed class WalkthroughScriptTests
         // Отсюда были «раздел не подтвердился снаружи» и «строк 0» при живых данных. Поиск обязан
         // идти по одному шагу (TreeWalker), тогда бюджет не при чём.
         Assert.Contains("function Find-Node(", Script, StringComparison.Ordinal);
-        Assert.Contains("TreeWalker]::RawViewWalker", Script, StringComparison.Ordinal);
+        Assert.Contains("TreeWalker]::ControlViewWalker", Script, StringComparison.Ordinal);
+        Assert.DoesNotContain("TreeWalker]::RawViewWalker", Script, StringComparison.Ordinal);
         Assert.DoesNotContain("FindFirst([System.Windows.Automation.TreeScope]::Descendants", Script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Вкладка_сессий_признаёт_и_пустую_историю_и_записи()
+    {
+        // Честных ответов три: история пуста, служба не отвечает, записи есть и названы числом.
+        // Признавались только первые два — и вкладка с настоящими записями объявлялась «молчащей»
+        // ровно потому, что она работала.
+        Assert.Contains("История сессий пуста", Script, StringComparison.Ordinal);
+        Assert.Contains("$sessionsHasRows", Script, StringComparison.Ordinal);
+        Assert.Contains("сессий\\D{0,6}[1-9]", Script, StringComparison.Ordinal);
     }
 
     [Fact]

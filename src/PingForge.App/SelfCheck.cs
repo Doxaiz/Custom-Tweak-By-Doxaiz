@@ -1149,42 +1149,42 @@ internal static class SelfCheck
                 {
                     root.UpdateLayout();
 
-                    if (FindNamed<TabControl>(root, "JournalTabs") is not { } tabs)
+                    // Вкладки «Журнала» — переключатели-пилюли и обычные панели страницы, а не TabControl:
+                    // у TabControl содержимое вкладки показывает его шаблон, и для программы чтения с экрана
+                    // оно оказывается вне вкладок (живой замер: 35 элементов, 1 кнопка и 0 строк там, где на
+                    // экране есть и кнопки, и записи). Проверка идёт тем же путём, что и человек: нажать
+                    // переключатель и посмотреть, показалась ли панель.
+                    if (FindNamed<RadioButton>(root, "TabSessions") is not { } sessionsTab)
                     {
-                        problems.Add("история сессий: в разделе «Журнал» нет вкладок");
+                        problems.Add("история сессий: в разделе «Журнал» нет переключателя «Сессии»");
                     }
                     else
                     {
-                        TabItem? page = tabs.Items.OfType<TabItem>().FirstOrDefault(item =>
-                            string.Equals(item.Header as string, "Сессии", StringComparison.Ordinal));
+                        sessionsTab.IsChecked = true;
+                        root.UpdateLayout();
 
-                        if (page is null)
+                        // Смотрим именно Visibility панели, а не IsVisible: страница «Журнал» на этом шаге может
+                        // быть свёрнута, и IsVisible был бы ложным даже при верной разметке.
+                        bool panelShown = FindNamed<FrameworkElement>(root, "SessionsPanel") is { Visibility: Visibility.Visible };
+                        bool hasRefresh = FindNamed<FrameworkElement>(root, "SessionsRefreshButton") is not null;
+                        bool hasCompare = FindNamed<FrameworkElement>(root, "CompareSessionsButton") is not null;
+                        bool hasClear = FindNamed<FrameworkElement>(root, "SessionsClearButton") is not null;
+
+                        if (FindNamed<RadioButton>(root, "TabChanges") is { } changesTab)
                         {
-                            problems.Add("история сессий: в разделе «Журнал» нет вкладки «Сессии»");
+                            changesTab.IsChecked = true;
                         }
-                        else
+
+                        root.UpdateLayout();
+
+                        if (!panelShown)
                         {
-                            // Вкладка создаёт содержимое только когда её показали: без этого проверять
-                            // кнопки бессмысленно, а ошибки разметки внутри вкладки остались бы незамеченными.
-                            int previous = tabs.SelectedIndex;
-                            tabs.SelectedItem = page;
-                            root.UpdateLayout();
+                            problems.Add("история сессий: переключатель «Сессии» не показал свою панель");
+                        }
 
-                            bool hasRefresh = FindNamed<FrameworkElement>(root, "SessionsRefreshButton") is not null;
-                            bool hasCompare = FindNamed<FrameworkElement>(root, "CompareSessionsButton") is not null;
-                            bool hasClear = FindNamed<FrameworkElement>(root, "SessionsClearButton") is not null;
-
-                            if (previous >= 0 && previous < tabs.Items.Count)
-                            {
-                                tabs.SelectedIndex = previous;
-                            }
-
-                            root.UpdateLayout();
-
-                            if (!hasRefresh || !hasCompare || !hasClear)
-                            {
-                                problems.Add("история сессий: на вкладке «Сессии» нет кнопок обновления, сравнения или очистки");
-                            }
+                        if (!hasRefresh || !hasCompare || !hasClear)
+                        {
+                            problems.Add("история сессий: на вкладке «Сессии» нет кнопок обновления, сравнения или очистки");
                         }
                     }
                 }
