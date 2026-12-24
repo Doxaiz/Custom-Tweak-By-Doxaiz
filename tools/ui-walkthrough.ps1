@@ -1502,7 +1502,9 @@ while ($tries -lt 5)
 # Финал bufferbloat виден по итогу «не проверено — 0»: согласие принято, замер завершён.
 # Дальше — либо измеренные числа, либо честное «не удалось»: оба исхода настоящие.
 $bloatDone = $false
-$bloatDeadline = (Get-Date).AddSeconds(90)
+# 150 секунд, а не 90: нагрузка канала на раннере идёт своим темпом, и обрыв ожидания
+# превращался в «bufferbloat не дошёл до финала» там, где он ещё шёл.
+$bloatDeadline = (Get-Date).AddSeconds(150)
 while ((Get-Date) -lt $bloatDeadline)
 {
     Start-Sleep -Milliseconds 900
