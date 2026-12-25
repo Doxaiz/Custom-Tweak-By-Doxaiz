@@ -199,6 +199,7 @@ node tools/check_app_site.js   docs/custom-tweak-by-doxaiz.html
 | `.github/workflows/ps-syntax.yml` | разбор PowerShell-скриптов без запуска: ошибка видна за минуту, а не за прогон |
 | `.github/workflows/ui-walkthrough.yml` | проход «как человек»: клики, снимки; по понедельникам и по кнопке |
 | `.github/ISSUE_TEMPLATE`, `.github/PULL_REQUEST_TEMPLATE.md` | шаблоны отчёта об ошибке и pull request: в них спрошены числа, без которых разбор невозможен |
+| `.github/dependabot.yml` | обновления зависимостей раз в неделю без автослияния: обновление проходит те же проверки |
 | `.gitlab-ci.yml`, `azure-pipelines.yml` | конфигурации для форков; в этом репозитории не запускаются и не проверялись |
 
 Подробнее — [`docs/АРХИТЕКТУРА.md`](docs/АРХИТЕКТУРА.md) и [`docs/КАНАЛЫ-СЛУЖБЫ.md`](docs/КАНАЛЫ-СЛУЖБЫ.md).

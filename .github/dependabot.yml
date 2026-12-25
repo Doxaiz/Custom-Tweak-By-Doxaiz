@@ -1,0 +1,24 @@
+# Обновления зависимостей: по одной группе на экосистему, раз в неделю.
+# Автослияния нет намеренно: в этом репозитории правка проходит проверки, а не «доверие к боту» —
+# обновление, которое ломает сборку, должно быть видно человеку, а не уехать в main молча.
+version: 2
+updates:
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    groups:
+      nuget:
+        patterns: ["*"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]
