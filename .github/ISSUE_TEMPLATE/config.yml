@@ -1,0 +1,12 @@
+# Оглавление выбора: три двери вместо пустого поля.
+blank_issues_enabled: true
+contact_links:
+  - name: Установка, удаление, SmartScreen — что делать
+    url: https://github.com/Doxaiz/Custom-Tweak-By-Doxaiz/blob/main/docs/УСТАНОВКА.md
+    about: Пошаговая установка, предупреждение Windows и удаление без следов.
+  - name: Безопасность и приватность
+    url: https://github.com/Doxaiz/Custom-Tweak-By-Doxaiz/blob/main/SECURITY.md
+    about: Что программа меняет, что не делает и как сообщить об уязвимости.
+  - name: Состояние проекта и что осталось
+    url: https://github.com/Doxaiz/Custom-Tweak-By-Doxaiz/blob/main/docs/СОСТОЯНИЕ.md
+    about: Готовность по областям, что подтверждено прогонами и что пока не сделано.

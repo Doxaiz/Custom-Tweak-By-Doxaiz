@@ -1,0 +1,89 @@
+name: Отчёт об ошибке
+description: Что-то пошло не так — окно, замер, установка, откат. Чем больше чисел, тем быстрее разберёмся.
+title: "[ошибка] "
+labels: ["ошибка"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо, что нашли время. Ниже — то, без чего разбор превращается в угадывание.
+        Если что-то из этого неизвестно, так и напишите: «не знаю» — честный ответ, пустое поле — нет.
+
+  - type: input
+    id: version
+    attributes:
+      label: Версия программы
+      description: Как в окне «О программе» или имя файла из выпуска (`1.0.0`).
+      placeholder: 1.0.0
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Версия Windows
+      description: Win+R → `winver`. Например, «Windows 11 24H2, сборка 26100.2314».
+      placeholder: Windows 11 24H2 (26100.2314)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Где это видно
+      options:
+        - Окно программы (раздел)
+        - Установка или удаление
+        - Служба (запуск, канал, права)
+        - Замер или вердикт по числам
+        - Твик или откат
+        - Сборка из исходников
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Что вы сделали по шагам
+      description: По одному действию в строке. Если повторялось — сколько раз из скольких.
+      placeholder: |
+        1. Запустил установщик 1.0.0
+        2. Нажал «Оптимизировать соединение» при запущенной игре
+        3. Через минуту появилось окно с ошибкой
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидали и что случилось
+      description: Двумя предложениями. Если на экране был текст — скопируйте его, а не пересказывайте.
+    validations:
+      required: true
+
+  - type: input
+    id: sha
+    attributes:
+      label: SHA-256 файла из выпуска
+      description: |
+        `certutil -hashfile <файл> SHA256` — сверьте с `SHA256SUMS.txt` рядом с файлом.
+        Если суммы не совпали, файл повреждён или подменён: сначала скачайте заново, потом отчёт.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Журнал запуска и пакет поддержки
+      description: |
+        Журнал запуска: `%LOCALAPPDATA%\CustomTweakByDoxaiz` — последние 50 строк обычно достаточно.
+        В окне программы есть «Пакет для поддержки»: он собирает версию, состояние службы и журналы
+        в один архив. Перед вставкой посмотрите, нет ли там того, что вам не хочется показывать:
+        журнал содержит имена ваших игр и адреса серверов.
+      render: text
+
+  - type: checkboxes
+    id: honesty
+    attributes:
+      label: Проверьте перед отправкой
+      options:
+        - label: Я не удалял строки журнала, которые объясняют ошибку
+        - label: Я проверил, что файл из выпуска скачан целиком (SHA-256 сошлась)
