@@ -3,10 +3,10 @@
 ;
 ;  Что он делает — и только это:
 ;    1) кладёт файлы программы и службы в «C:\Program Files\Custom Tweak By Doxaiz»;
-;    2) по желанию регистрирует службу PingForge (тем же скриптом install-service.ps1, что и в архиве);
+;    2) по желанию регистрирует службу CustomTweakByDoxaiz (тем же скриптом install-service.ps1, что и в архиве);
 ;    3) создаёт ярлыки: в меню «Пуск» и на рабочем столе;
 ;    4) появляется в списке «Программы и компоненты» с честными кнопками «Удалить»;
-;    5) при удалении снимает службу и убирает свои файлы, а данные (%ProgramData%\PingForge —
+;    5) при удалении снимает службу и убирает свои файлы, а данные (%ProgramData%\CustomTweakByDoxaiz —
 ;       журнал и снапшоты) оставляет, если человек не согласился их удалить.
 ;
 ;  Чего установщик не делает никогда: не меняет настройки сети, не трогает реестр Windows ради «ускорения»,
@@ -45,7 +45,9 @@ SetCompressorDictSize 64
 !define APP_NAME "Custom Tweak By Doxaiz"
 !define APP_EXE "CustomTweakByDoxaiz.exe"
 !define SERVICE_EXE "CustomTweakByDoxaiz.Service.exe"
-!define SERVICE_NAME "PingForge"
+!define SERVICE_NAME "CustomTweakByDoxaiz"
+; Прежнее имя службы: установщик новой версии обязан снять её, иначе в списке служб будет две.
+!define LEGACY_SERVICE_NAME "PingForge"
 !define PUBLISHER "Doxaiz"
 !define WEBSITE "https://github.com/Doxaiz/Custom-Tweak-By-Doxaiz"
 !define REG_UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\CustomTweakByDoxaiz"
@@ -137,6 +139,8 @@ Section "Программа (обязательно)" SEC_APP
   ; и запустит уже новый. Ошибки нет, если службы ещё нет: net stop это просто заметит.
   DetailPrint "Останавливаю службу ${SERVICE_NAME}, чтобы заменить её файл…"
   nsExec::ExecToLog 'net stop ${SERVICE_NAME}'
+  ; Прежнее имя: служба прошлой версии держит свой exe и слушает прежний канал.
+  nsExec::ExecToLog 'net stop ${LEGACY_SERVICE_NAME}'
   DetailPrint "Копирую файлы в $INSTDIR"
   File "${SOURCE_DIR}\${APP_EXE}"
   File "${SOURCE_DIR}\${SERVICE_EXE}"
@@ -185,7 +189,7 @@ Section "Ярлык на рабочем столе" SEC_DESKTOP
 SectionEnd
 
 ; ── служба ──────────────────────────────────────────────────────────────────────────────────────────
-Section "Служба PingForge (регистрируется и запускается)" SEC_SERVICE
+Section "Служба CustomTweakByDoxaiz (регистрируется и запускается)" SEC_SERVICE
   DetailPrint "Регистрирую службу ${SERVICE_NAME}…"
 
   ; Тот же скрипт, что лежит в архиве: одна логика на всех, а не две разные.
@@ -208,7 +212,7 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_APP} "Программа и служба. Обязательная часть: без файлов ничего не работает."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_START} "Ярлыки в меню «Пуск»: программа, инструкция и удаление."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DESKTOP} "Ярлык на рабочем столе — для запуска в один щелчок."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_SERVICE} "Служба PingForge работает от LocalSystem и выполняет команды окна: маршрут, твики, чтение состояния. Без неё программа запустится, но менять настройки не сможет."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_SERVICE} "Служба CustomTweakByDoxaiz работает от LocalSystem и выполняет команды окна: маршрут, твики, чтение состояния. Без неё программа запустится, но менять настройки не сможет."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ; ── удаление ────────────────────────────────────────────────────────────────────────────────────────
@@ -275,8 +279,19 @@ Section "Uninstall"
   ; В тихом режиме (например, при проверке на сборочной машине) данные остаются — и об этом сказано в журнале.
   ${IfNot} ${Silent}
     ReadEnvStr $1 "ProgramData"
+    StrCpy $2 "$1\CustomTweakByDoxaiz"
     StrCpy $1 "$1\PingForge"
-    IfFileExists "$1\*.*" 0 no_data
+    ; Данные могли остаться в папке прежнего имени — тогда спрашиваем про неё, а не про пустую новую.
+    StrCpy $3 ""
+    ${If} ${FileExists} "$2\*.*"
+      StrCpy $3 "$2"
+    ${ElseIf} ${FileExists} "$1\*.*"
+      StrCpy $3 "$1"
+    ${EndIf}
+    StrCpy $1 "$3"
+    ${If} $1 == ""
+      Goto no_data
+    ${EndIf}
     MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 \
       "Удалить ещё и данные программы?$\r$\n$\r$\nТам журнал изменений, настройки и снапшоты — по ним программа возвращала прежние настройки.$\r$\nЕсли удалить, вернуть настройки средствами программы будет нельзя.$\r$\n$\r$\nПапка: $1" \
       IDNO no_data

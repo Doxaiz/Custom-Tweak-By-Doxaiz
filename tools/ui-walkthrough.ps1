@@ -938,7 +938,7 @@ Remove-Item $log -ErrorAction SilentlyContinue
 
 # Проверка «Открыть игру» без установки игры: заранее записываем путь так, как будто человек
 # однажды указал его сам. Вместо игры — блокнот: проверяется механизм запуска, а не наличие Fortnite.
-$settingsPath = Join-Path $env:ProgramData 'PingForge\settings.json'
+$settingsPath = Join-Path $env:ProgramData 'CustomTweakByDoxaiz\settings.json'
 $settingsDir = Split-Path $settingsPath -Parent
 if (-not (Test-Path $settingsDir)) { New-Item -ItemType Directory -Path $settingsDir -Force | Out-Null }
 $notepad = Join-Path $env:WINDIR 'System32\notepad.exe'

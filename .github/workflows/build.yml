@@ -843,7 +843,7 @@ jobs:
           Write-Host "  [есть] запись в списке программ, версия $((Get-ItemProperty $arp).DisplayVersion)"
 
           Write-Host '── Служба'
-          $service = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+          $service = Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue
           if (-not $service) {
             $log = Join-Path $installDir 'install-service.log'
             if (Test-Path $log) {
@@ -857,10 +857,14 @@ jobs:
             & (Join-Path $installDir 'install-service.ps1') -NoShortcut
             Write-Host "код возврата скрипта: $LASTEXITCODE"
 
-            throw 'Служба PingForge не зарегистрирована'
+            throw 'Служба CustomTweakByDoxaiz не зарегистрирована'
           }
-          (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
-          Write-Host "  Служба работает: $((Get-Service -Name PingForge).Status)"
+          (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+          Write-Host "  Служба работает: $((Get-Service -Name CustomTweakByDoxaiz).Status)"
+
+          # Имена наружу: служба прежнего имени не должна остаться даже тенью — иначе в списке служб
+          # человек увидит две программы и не поймёт, какая из них работает.
+          if (Get-Service -Name PingForge -ErrorAction SilentlyContinue) { throw 'Служба прежнего имени осталась после установки' }
 
           Write-Host '── Живой разговор со службой (тем же каналом, что у окна программы)'
           $smoke = "${{ runner.temp }}/art/bin/PingForge.EngineSmoke/release/PingForge.EngineSmoke.exe"
@@ -886,11 +890,12 @@ jobs:
           if ($remove.ExitCode -ne 0) { throw "Удаление вернуло код $($remove.ExitCode)" }
 
           if (Test-Path $installDir) { throw "Папка установки осталась: $installDir" }
-          if (Get-Service -Name PingForge -ErrorAction SilentlyContinue) { throw 'Служба осталась после удаления' }
+          if (Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue) { throw 'Служба осталась после удаления' }
+          if (Get-Service -Name PingForge -ErrorAction SilentlyContinue) { throw 'Служба прежнего имени осталась после удаления' }
           if (Test-Path $arp) { throw 'Запись в «Программах и компонентах» осталась' }
           if (Test-Path $shortcut) { throw 'Ярлык остался после удаления' }
 
-          $dataDir = Join-Path $env:ProgramData 'PingForge'
+          $dataDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz'
           if (Test-Path $dataDir) { Write-Host "  Данные оставлены, как и обещано в вопросе: $dataDir" }
 
           Write-Host 'Установщик проверен: ставит, запускает службу, удаляется без следов.'
@@ -911,7 +916,7 @@ jobs:
             $body = [string]::Join('%0A', $lines)
             Write-Host "::notice file=.github/workflows/build.yml,line=1::$title : $body"
           }
-          $svc = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+          $svc = Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue
           $installDir = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
           $state = @()
           $state += "service=$($svc.Status)"
@@ -923,7 +928,7 @@ jobs:
           $state += "shortcut=$(Test-Path $shortcut)"
           Write-Host "::notice file=.github/workflows/build.yml,line=1::install state: $($state -join '; ')"
           New-Item -ItemType Directory -Force test-results | Out-Null
-          $svcLog = Join-Path $env:ProgramData 'PingForge\service.log'
+          $svcLog = Join-Path $env:ProgramData 'CustomTweakByDoxaiz\service.log'
           if (Test-Path $svcLog) { Copy-Item $svcLog test-results\service.log -Force }
           $hits = Select-String -Path $svcLog -Pattern 'Слушаю канал|Подключился|ОТКАЗ|Команда|ошиб|Клиент отключился' -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { $_.Line -replace '%', '%25' }
           if ($hits) { Write-Host "::notice file=.github/workflows/build.yml,line=1::service.log hits : $([string]::Join('%0A', $hits))" }
@@ -963,23 +968,23 @@ jobs:
             Write-Host "::notice $ann::routing-live pre: setup=$(Test-Path $setup) smoke=$(Test-Path $smoke)"
             if (-not (Test-Path $smoke)) { throw "no smoke file at $smoke" }
 
-            $svc = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+            $svc = Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue
             Write-Host "::notice $ann::routing-live service: exists=$($svc -ne $null) status=$($svc.Status)"
             if ($svc -eq $null) {
               if (-not (Test-Path $setup)) { throw "no service and no setup at $setup" }
               $install = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
               if ($install.ExitCode -ne 0) { throw "setup exit $($install.ExitCode)" }
             } elseif ($svc.Status -ne 'Running') {
-              Start-Service PingForge -ErrorAction SilentlyContinue
+              Start-Service CustomTweakByDoxaiz -ErrorAction SilentlyContinue
             }
             # Если служба не поднялась, отчёт обязан назвать её состояние и её собственные слова:
             # «ждём истекло» без этого не говорит разбирающемуся человеку ничего.
             try {
-              (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+              (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
             } catch {
-              $svcNow = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+              $svcNow = Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue
               $state = if ($svcNow) { $svcNow.Status.ToString() } else { 'служба не установлена' }
-              $svcLog = Join-Path $env:ProgramData 'PingForge\service.log'
+              $svcLog = Join-Path $env:ProgramData 'CustomTweakByDoxaiz\service.log'
               $tailLog = if (Test-Path $svcLog) {
                 (@(Get-Content $svcLog | Where-Object { $_.Trim().Length -gt 0 } | Select-Object -Last 8) -join ' | ') -replace '%','%25' -replace "`r",''
               } else { "журнала нет: $svcLog" }
@@ -1046,15 +1051,15 @@ jobs:
             if (-not (Test-Path $setup)) { throw "no setup file: $setup" }
             if (-not (Test-Path $smoke)) { throw "no smoke file: $smoke" }
 
-            $svc = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+            $svc = Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue
             if ($null -eq $svc) {
               $install = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
               if ($install.ExitCode -ne 0) { throw "setup exit $($install.ExitCode)" }
-              (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(120))
+              (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Running', [TimeSpan]::FromSeconds(120))
               Start-Sleep -Seconds 4
             } elseif ($svc.Status -ne 'Running') {
-              Start-Service PingForge
-              (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+              Start-Service CustomTweakByDoxaiz
+              (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
             }
 
             & tools\games-live-checks.ps1 -SmokePath $smoke
@@ -1141,9 +1146,9 @@ jobs:
             $version = ([regex]'<Version>([^<]+)</Version>').Match((Get-Content Directory.Build.props -Raw)).Groups[1].Value
             $setup = "dist\CustomTweakByDoxaiz-Setup-$version.exe"
             $installDir = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
-            $dataDir = Join-Path $env:ProgramData 'PingForge'
-            $mainPipe = 'PingForge.Engine.v1'
-            $roPipe = 'PingForge.Engine.ReadOnly.v1'
+            $dataDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz'
+            $mainPipe = 'CustomTweakByDoxaiz.Engine.v1'
+            $roPipe = 'CustomTweakByDoxaiz.Engine.ReadOnly.v1'
 
             # Доказательства шага T тоже уходят на страницу выпуска: иначе «удаление не оставляет
             # следов» и «обновление сохраняет данные» остаются словами в журнале прогона.
@@ -1154,9 +1159,9 @@ jobs:
             }
 
             function Purge-All {
-                Get-Service PingForge -ErrorAction SilentlyContinue | ForEach-Object {
-                    sc.exe stop PingForge | Out-Null; Start-Sleep -Seconds 2
-                    sc.exe delete PingForge | Out-Null; Start-Sleep -Seconds 2
+                Get-Service CustomTweakByDoxaiz -ErrorAction SilentlyContinue | ForEach-Object {
+                    sc.exe stop CustomTweakByDoxaiz | Out-Null; Start-Sleep -Seconds 2
+                    sc.exe delete CustomTweakByDoxaiz | Out-Null; Start-Sleep -Seconds 2
                 }
                 if (Test-Path $dataDir) { Remove-Item $dataDir -Recurse -Force -ErrorAction SilentlyContinue }
                 if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -1165,7 +1170,7 @@ jobs:
             function Install-Quiet([string]$Setup) {
                 $proc = Start-Process $Setup -ArgumentList '/S' -Wait -PassThru
                 if ($proc.ExitCode -ne 0) { throw "setup /S exit $($proc.ExitCode)" }
-                (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+                (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
                 Start-Sleep -Seconds 3
             }
 
@@ -1185,13 +1190,13 @@ jobs:
             $refusalCode = $LASTEXITCODE
             Write-Host "::notice $ann::T refusal-exit=$refusalCode (ожидался 2: есть применённые изменения, выбор не задан)"
             if ($refusalCode -ne 2) { throw "T: uninstall without choice must exit 2, got $refusalCode" }
-            if (-not (Get-Service PingForge -ErrorAction SilentlyContinue)) { throw 'T: refusal path deleted the service' }
+            if (-not (Get-Service CustomTweakByDoxaiz -ErrorAction SilentlyContinue)) { throw 'T: refusal path deleted the service' }
 
             & $scriptTmp -RollbackAndRemove -RemoveData
             $cleanCode = $LASTEXITCODE
             Write-Host "::notice $ann::T rollback+remove exit=$cleanCode"
             if ($cleanCode -ne 0) { throw "T: uninstall with rollback exit $cleanCode" }
-            if (Get-Service PingForge -ErrorAction SilentlyContinue) { throw 'T: service left behind' }
+            if (Get-Service CustomTweakByDoxaiz -ErrorAction SilentlyContinue) { throw 'T: service left behind' }
             if (Test-Path $dataDir) { throw 'T: data left behind after -RemoveData' }
             if (Test-Path $installDir) { throw 'T: install dir left behind' }
             Add-Proof "T: удаление без выбора вернуло отказ (код $refusalCode) и не тронуло службу — применённые изменения не пропадают молча"

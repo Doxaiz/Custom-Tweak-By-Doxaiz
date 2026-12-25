@@ -32,12 +32,10 @@ namespace PingForge.Service.Host;
 public static class ServiceProgram
 {
     /// <summary>Имя службы. Оно же используется в командах установки и в диспетчере служб.</summary>
-    public const string ServiceName = "PingForge";
+    public const string ServiceName = PingForge.Core.ProductIdentity.ServiceName;
 
     /// <summary>Каталог данных: журнал, база и общий с окном settings.json. Нужен и частям, которые служба собирает отдельно.</summary>
-    internal static readonly string DataDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "PingForge");
+    internal static readonly string DataDirectory = PingForge.Core.ProductIdentity.DataDirectory;
 
     private static string LogPath => Path.Combine(DataDirectory, "service.log");
 
@@ -49,7 +47,8 @@ public static class ServiceProgram
 
     public static int Main(string[] args)
     {
-        Directory.CreateDirectory(DataDirectory);
+        // Переезд прежней папки данных: у тех, кто обновился, журнал и снапшоты лежат под старым именем.
+        Directory.CreateDirectory(PingForge.Core.ProductIdentity.EnsureDataDirectory(Log));
 
         if (args.Contains("--help", StringComparer.OrdinalIgnoreCase) || args.Contains("-h", StringComparer.OrdinalIgnoreCase))
         {
@@ -368,9 +367,10 @@ public static class ServiceProgram
         Custom Tweak By Doxaiz — служба программы.
 
         Это служебная часть программы: она меняет настройки Windows от имени LocalSystem и принимает
-        команды от окна программы по каналу {EngineProtocol.PipeName}. Отдельной программы нет: техническое
-        имя службы и её папки данных — PingForge, оно осталось от первых версий и не меняется, чтобы
-        обновление не потеряло журнал изменений и снапшоты.
+        команды от окна программы по каналу {EngineProtocol.PipeName}. Отдельной программы нет: служба и
+        её папка данных называются именем программы. Прежнее имя PingForge осталось только для переезда:
+        служба прежнего имени снимается установщиком, а папка данных переносится при первом запуске,
+        чтобы обновление не потеряло журнал изменений и снапшоты.
 
         Запуск диспетчером служб (обычный режим):
             sc create {ServiceName} binPath= "C:\путь\PingForge.Service.exe" start= auto

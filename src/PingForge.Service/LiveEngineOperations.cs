@@ -941,7 +941,7 @@ public sealed class LiveEngineOperations : IEngineOperations
 
         if (string.IsNullOrWhiteSpace(dbPath))
         {
-            dbPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PingForge", "pingforge.db");
+            dbPath = Path.Combine(PingForge.Core.ProductIdentity.DataDirectory, PingForge.Core.ProductIdentity.DatabaseFileName);
             try
             {
                 if (File.Exists(dbPath))

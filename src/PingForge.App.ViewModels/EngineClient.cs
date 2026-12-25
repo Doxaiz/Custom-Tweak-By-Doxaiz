@@ -164,7 +164,7 @@ public sealed class EngineClient
         catch (Exception ex)
         {
             throw new EngineUnavailableException(
-                "Служба PingForge не отвечает. Проверьте, что она запущена: без неё менять настройки нельзя, " +
+                "Служба программы не отвечает. Проверьте, что она запущена: без неё менять настройки нельзя, " +
                 "а замеры недоступны.", ex);
         }
 

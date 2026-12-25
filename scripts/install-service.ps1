@@ -4,7 +4,7 @@
 
     Что делает этот скрипт — и только это:
       1) копирует файлы программы и службы в папку установки;
-      2) регистрирует службу Windows с именем PingForge и запускает её;
+      2) снимает службу прежнего имени (если была) и регистрирует службу CustomTweakByDoxaiz;
       3) настраивает перезапуск при сбое (3 попытки);
       4) добавляет ярлык программы в меню «Пуск».
 
@@ -20,7 +20,7 @@
 [CmdletBinding()]
 param(
     [string]$InstallDir = "$env:ProgramFiles\Custom Tweak By Doxaiz",
-    [string]$ServiceName = 'PingForge',
+    [string]$ServiceName = 'CustomTweakByDoxaiz',
     [switch]$SkipService,
     [switch]$NoShortcut,
     [switch]$Force
@@ -118,11 +118,23 @@ if ($existing) {
 
 # Кавычки вокруг пути обязательны: в пути есть пробелы.
 $binaryPath = '"' + $servicePath + '"'
-# Видимое имя службы — имя программы: в списке служб человек должен видеть одну программу,
-# а не второй продукт. Техническое имя службы (PingForge) не меняется: по нему её находят
-# скрипты, самопроверка и уже установленные версии.
+# Видимое имя службы — имя программы, и техническое имя тоже: в списке служб не должно
+# остаться второго имени. Прежнее имя (PingForge) снимается ниже, а данные из его папки
+# переносит сама программа при первом запуске.
 $displayName = 'Custom Tweak By Doxaiz — служба'
-$description = 'Служба программы Custom Tweak By Doxaiz (техническое имя службы и её папки данных — PingForge). Оптимизация соединения для игр: маршрут до игрового сервера, приоритет пакетов, твики Windows. Работает от LocalSystem, команды принимает от окна программы.'
+$description = 'Служба программы Custom Tweak By Doxaiz. Оптимизация соединения для игр: маршрут до игрового сервера, приоритет пакетов, твики Windows. Работает от LocalSystem, команды принимает от окна программы.'
+
+# Прежнее имя службы: после переименования она обязана уйти, иначе в списке служб окажется
+# две программы, и человек не поймёт, какая из них работает.
+$legacyName = 'PingForge'
+if (Get-Service -Name $legacyName -ErrorAction SilentlyContinue) {
+    Say "  Останавливаю службу прежнего имени «$legacyName»…"
+    Stop-Service -Name $legacyName -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    sc.exe delete $legacyName | Out-Null
+    Start-Sleep -Seconds 2
+    Ok "Служба прежнего имени снята. Данные из %ProgramData%\PingForge перенесутся при первом запуске."
+}
 
 # Описание службы передаём, только если эта версия PowerShell его умеет: у старых
 # Windows PowerShell параметра -Description у New-Service может не быть, а падать
@@ -165,7 +177,7 @@ if ($state -eq 'Running') {
     Ok "Служба работает (состояние: $state)."
 } else {
     Warn "Служба в состоянии «$state» — это не норма. Посмотрите журнал:"
-    Warn "%ProgramData%\PingForge\service.log"
+    Warn "%ProgramData%\CustomTweakByDoxaiz\service.log"
 }
 
 # ── 4. Ярлык в меню «Пуск» ──────────────────────────────────────────────────────────────────────
@@ -192,8 +204,8 @@ Say "  1) Запустите программу: $appPath"
 Say '  2) Нажмите «Оптимизировать соединение» — до нажатия программа ничего не меняет.'
 Say '  3) Вернуть прежние настройки можно кнопкой «Вернуть как было» или пунктом в трее.'
 Say ''
-Say "Журнал службы: %ProgramData%\PingForge\service.log"
-Say "Файл настроек: %ProgramData%\PingForge\settings.json"
+Say "Журнал службы: %ProgramData%\CustomTweakByDoxaiz\service.log"
+Say "Файл настроек: %ProgramData%\CustomTweakByDoxaiz\settings.json"
 Say "Снять программу: .\uninstall-service.ps1"
 Say ''
 Say 'Важное: программа не трогает анти-читы, не влезает в игру, не отключает Защитник и не меняет'

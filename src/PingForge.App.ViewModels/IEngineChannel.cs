@@ -84,7 +84,7 @@ public sealed class InMemorySettingsStore : IAppSettingsStore
 {
     private AppSettings _settings;
 
-    public InMemorySettingsStore(AppSettings? initial = null, string path = @"C:\ProgramData\PingForge\settings.json")
+    public InMemorySettingsStore(AppSettings? initial = null, string path = @"C:\ProgramData\CustomTweakByDoxaiz\settings.json")
     {
         _settings = initial ?? new AppSettings();
         SettingsFilePath = path;
