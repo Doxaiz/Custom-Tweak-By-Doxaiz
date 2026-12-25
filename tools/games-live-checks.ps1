@@ -26,7 +26,7 @@
 $ErrorActionPreference = 'Stop'
 
 $work = Join-Path $env:TEMP 'pf-games-live'
-$serviceName = 'PingForge'
+$serviceName = 'CustomTweakByDoxaiz'
 $failures = @()
 
 function Ann([string]$level, [string]$text) {
