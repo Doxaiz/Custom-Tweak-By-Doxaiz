@@ -1,7 +1,7 @@
 name: Предложение
 description: Чего не хватает — в программе, в проверках или в текстах.
 title: "[предложение] "
-labels: ["enhancement"]
+labels: ["предложение"]
 body:
   - type: markdown
     attributes:
