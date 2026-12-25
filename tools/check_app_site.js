@@ -27,6 +27,13 @@ const fpsSize = presetSize('FpsAndResponsiveness');
 const unionSize = new Set(['LowLatencyGaming', 'MaxThroughput', 'FpsAndResponsiveness']
   .flatMap((name) => (catalog.presets.find((p) => p.preset === name) || { tweakCodes: [] }).tweakCodes)).size;
 
+// Версия на витрине обязана совпадать с проектной, а не жить своей жизнью: здесь уже стояло
+// «версия 1.0», когда у программы было 1.0.0. Берётся из того же файла, что и у сборки.
+const propsPath = path.join(path.dirname(FILE), '..', 'Directory.Build.props');
+const projectVersion = fs.existsSync(propsPath)
+  ? (fs.readFileSync(propsPath, 'utf8').match(/<Version>([^<]+)<\/Version>/) || [null, ''])[1].trim()
+  : '';
+
 let ok = 0;
 const problems = [];
 const check = (name, condition, detail) => {
@@ -353,6 +360,11 @@ check('заголовки переносятся по-человечески (te
 check('якорь не прячется под липкой полосой (scroll-margin-top)', /scroll-margin-top:\s*\d+px/.test(styleText));
 check('с клавиатуры видно, где фокус (focus-visible на ссылках и метках)', /a:focus-visible/.test(styleText) && /nav label:focus-within/.test(styleText));
 check('есть печатная версия без меню', /@media print\s*\{/.test(styleText));
+
+// Одна версия на всю программу: на витрине, в установщике и в файлах выпуска.
+check(`версия на витрине совпадает с проектной (${projectVersion})`,
+  projectVersion !== '' && html.includes(`версия ${projectVersion}`),
+  (html.match(/версия [0-9][0-9.]*/) || ['не найдена'])[0]);
 
 const journal = d.getElementById('page-journal');
 check('в журнале есть большая кнопка возврата всех изменений',

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from html import escape
 from pathlib import Path
@@ -171,7 +172,22 @@ def chart(title: str, unit: str, top: float, series: list[tuple[str, str, list]]
 </figure>"""
 
 
-def build(data: dict) -> str:
+def project_version() -> str:
+    """Версия берётся из Directory.Build.props, а не пишется в разметку руками.
+
+    Нашлось живьём: на витрине стояло «версия 1.0», у программы в это время было 1.0.0.
+    Мелочь, которую не замечал никто именно потому, что не с чем было сверить.
+    """
+    props = Path(__file__).resolve().parent.parent / "Directory.Build.props"
+    if not props.exists():
+        raise SystemExit("нет Directory.Build.props — неоткуда взять версию")
+    found = re.search(r"<Version>([^<]+)</Version>", props.read_text(encoding="utf-8"))
+    if not found:
+        raise SystemExit("в Directory.Build.props нет <Version>")
+    return found.group(1).strip()
+
+
+def build(data: dict, version: str = "") -> str:
     tweaks = data["tweaks"]
     presets = {p["preset"]: p for p in data["presets"]}
     routes = data["routes"]
@@ -378,7 +394,7 @@ def build(data: dict) -> str:
   <div class="body">
     <nav class="side">
       {nav_html}
-      <div class="side-foot">{esc(product["shortName"])}<br><span class="dim">версия 1.0</span></div>
+      <div class="side-foot">{esc(product["shortName"])}<br><span class="dim">версия {esc(version)}</span></div>
     </nav>
 
     <main class="content">
@@ -902,7 +918,7 @@ def main() -> int:
     out = Path(sys.argv[2] if len(sys.argv) > 2 else "docs/custom-tweak-by-doxaiz.html")
 
     data = json.loads(src.read_text(encoding="utf-8"))
-    html = build(data)
+    html = build(data, project_version())
 
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")
