@@ -852,6 +852,102 @@ def p16_copied_counts(sources: list[tuple[str, str]] | None = None) -> str:
     return f"{len(sources)} проверок и генераторов берут числа у каталога ({values}) — вписанных копий нет"
 
 
+def docs_index_problems(index_text: str, names: list[str]) -> list[str]:
+    """Документы, которых нет в оглавлении: их никто не найдёт."""
+    return [name for name in names if name != "README.md" and name not in index_text]
+
+
+def p17_docs_index(index_text: str | None = None, names: list[str] | None = None) -> str:
+    """Каждый документ в docs/ назван на странице-оглавлении.
+
+    Найдено на живом месте: документы добавлялись, а оглавление оставалось прежним — человек
+    открывал папку и не знал, что из этого читать. Теперь непорядок виден до отправки правок.
+    """
+    if index_text is None:
+        index = DOCS / "README.md"
+        if not index.exists():
+            raise Fail("нет docs/README.md — оглавления документации")
+        index_text = read(index)
+    if names is None:
+        names = [path.name for path in walk(DOCS, ".md")]
+    missing = docs_index_problems(index_text, names)
+    if missing:
+        raise Fail("документы не названы в оглавлении docs/README.md: " + "; ".join(sorted(missing)[:5]))
+    return f"оглавление называет все документы: {len(names) - 1}"
+
+
+READINESS_ROW = re.compile(
+    r"^\|\s*(?P<area>[^|]+?)\s*\|\s*\*{0,2}(?P<weight>\d+)\*{0,2}\s*\|\s*\*{0,2}(?P<ready>\d+)\*{0,2}\s*\|",
+    re.MULTILINE)
+
+
+def readiness_rows(text: str) -> list[tuple[str, int, int]]:
+    """Строки таблицы готовности: область, вес, сколько готово."""
+    return [(match.group("area"), int(match.group("weight")), int(match.group("ready")))
+            for match in READINESS_ROW.finditer(text)]
+
+
+def readiness_problems(rows: list[tuple[str, int, int]], total: int = 100) -> list[str]:
+    """Арифметика готовности: веса дают 100, итог равен сумме, готового не больше веса."""
+    def named(area: str) -> str:
+        return area.replace("*", "").strip()
+
+    problems = []
+    areas = [row for row in rows if named(row[0]) != "Итого"]
+    weights = sum(weight for _, weight, _ in areas)
+    ready = sum(done for _, _, done in areas)
+    for area, weight, done in areas:
+        if done > weight:
+            problems.append(f"«{named(area)}»: готово {done} из {weight} — больше веса")
+    if weights != total:
+        problems.append(f"веса дают {weights}, а должны {total}")
+    for area, weight, done in rows:
+        if named(area) == "Итого":
+            if weight != weights:
+                problems.append(f"в итоге вес {weight}, а по областям {weights}")
+            if done != ready:
+                problems.append(f"в итоге готово {done}, а по областям {ready}")
+    return problems
+
+
+def p18_status_numbers(text: str | None = None) -> str:
+    """Числа готовности в docs/СОСТОЯНИЕ.md сходятся между собой.
+
+    Оценка готовности — решение человека, и подделать её проверка не может. Зато может поймать
+    арифметику: вес больше ста, итог не равен сумме, «готово» больше веса. Ровно такие числа
+    человек и читает как обещание.
+    """
+    if text is None:
+        path = DOCS / "СОСТОЯНИЕ.md"
+        if not path.exists():
+            raise Fail("нет docs/СОСТОЯНИЕ.md — страницы состояния")
+        text = read(path)
+    rows = readiness_rows(text)
+    if not rows:
+        raise Fail("в docs/СОСТОЯНИЕ.md нет таблицы готовности")
+    problems = readiness_problems(rows)
+    if problems:
+        raise Fail("; ".join(problems[:3]))
+    ready = sum(done for area, _, done in rows if area.replace("*", "").strip() != "Итого")
+    return f"готовность {ready} из 100: веса и итог сходятся"
+
+
+def selftest_unindexed_doc() -> str:
+    """Подделка для P17: документ есть, а в оглавлении его нет."""
+    missing = docs_index_problems("| [`АРХИТЕКТУРА.md`](АРХИТЕКТУРА.md) |", ["АРХИТЕКТУРА.md", "ЗАДЕРЖКА.md"])
+    if missing:
+        raise Fail("документ не назван в оглавлении: " + ", ".join(missing))
+    return "оглавление полное"
+
+
+def selftest_readiness_total() -> str:
+    """Подделка для P18: готового больше веса, а итог не сходится с областями."""
+    problems = readiness_problems([("Функции", 40, 45), ("Оформление", 10, 9), ("Итого", 100, 94)])
+    if problems:
+        raise Fail("арифметика готовности: " + "; ".join(problems))
+    return "арифметика сходится"
+
+
 CHECKS = [
     ("P1", "Python компилируется", p1_python),
     ("P2", "JavaScript проходит node --check", p2_javascript),
@@ -869,6 +965,8 @@ CHECKS = [
     ("P14", "у каждого инструмента есть хозяин", p14_tool_owners),
     ("P15", "проверки не глотают пустоту", p15_blank_input),
     ("P16", "числа берутся у каталога", p16_copied_counts),
+    ("P17", "оглавление документации", p17_docs_index),
+    ("P18", "арифметика готовности", p18_status_numbers),
 ]
 
 
@@ -926,6 +1024,8 @@ def selftest() -> int:
                   lambda: p6_powershell([("проба.ps1", 'return "$why: искал фразу"\n')])))
     cases.append(("P12", "ссылка ведёт на несуществующий файл", None, None,
                   lambda: p12_html_links([("проба.html", '<a href="нет-такого.md">x</a>')])))
+    cases.append(("P17", "документ не назван в оглавлении", None, None, selftest_unindexed_doc))
+    cases.append(("P18", "готового больше веса", None, None, selftest_readiness_total))
     cases.append(("P11", "в решении проект, которого нет", ROOT / "PingForge.slnx",
                   solution.replace("</Solution>", '  <Project Path="src/Ghost/Ghost.csproj" />\n</Solution>'),
                   p11_projects))
