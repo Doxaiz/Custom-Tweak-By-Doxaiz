@@ -4,15 +4,28 @@
 // работоспособность меню и пресетов подтверждается здесь: кликаем как пользователь и смотрим,
 // какой экран реально виден на странице (offsetParent + размеры), и сохраняем скриншоты.
 //
-// Запуск вручную: NODE_PATH=/var/tmp node tools/browser_check_site.js docs/custom-tweak-by-doxaiz.html /var/tmp/shots
+// Запуск: CHROME_PATH=/путь/к/chrome node tools/browser_check_site.js docs/custom-tweak-by-doxaiz.html /var/tmp/shots
 //
-// Почему вручную: нужен настоящий Chrome, а его нельзя скачать на сборочной машине без сети
-// к загрузчику. Поэтому инструмент существует и работает у человека, но автоматически не бежит —
-// и говорит об этом прямо, чтобы его не считали частью сборки (P14 у tools/preflight.py).
+// Где берётся Chrome: в сборке он уже стоит на windows-latest, и путь передаётся через CHROME_PATH;
+// на машине человека достаточно установленного Chrome или пакета `puppeteer` со своим браузером.
+// Почему не jsdom: каскад с селекторами-сиблингами (`#nav-x:checked ~ .body #page-x`) он не считает,
+// и «меню работает» превращалось в веру. Настоящий браузер однажды поймал три устаревших условия
+// в этом самом файле — проверка обязана бежать там, где её видно.
 
 const fs = require('fs');
 const path = require('path');
-const puppeteer = require('puppeteer');
+
+// Chrome берётся либо из пакета `puppeteer` (он его скачивает), либо по пути из CHROME_PATH
+// (сборочная Windows: Chrome там уже стоит, и скачивать второй незачем). Модуль тоже допускается
+// любой: `puppeteer-core` умеет всё, кроме загрузки браузера, и весит мегабайт вместо трёхсот.
+const puppeteer = (() => {
+  try {
+    return require('puppeteer');
+  } catch {
+    return require('puppeteer-core');
+  }
+})();
+const LAUNCH = process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {};
 
 const FILE = path.resolve(process.argv[2] || 'docs/custom-tweak-by-doxaiz.html');
 const OUT = process.argv[3] || '/var/tmp/shots';
@@ -20,7 +33,20 @@ const OUT = process.argv[3] || '/var/tmp/shots';
 // Числа — из каталога, из которого собрана страница. Вписанная копия врёт после первой правки
 // каталога, и проверка при этом выглядит правой (P16 в tools/preflight.py следит за этим).
 const CATALOG = JSON.parse(fs.readFileSync(path.join(path.dirname(FILE), 'catalog.json'), 'utf8'));
-const presetSize = (name) => (CATALOG.presets.find((p) => p.preset === name) || { tweakCount: -1 }).tweakCount;
+// В каталоге у пресета два имени: машинное (`preset`) и то, что видит человек (`titleRu`).
+// Раньше здесь искали только машинное, поэтому «Низкий пинг» давал -1, и проверка состава
+// сравнивала настоящее число с минус единицей — то есть не сравнивала ничего.
+// На кнопке пресета стоит короткое имя («Скорость»), а в каталоге — полное («Максимальная
+// скорость»). Поэтому имя узнаётся по вхождению, и только если оно однозначно: два похожих
+// названия означали бы, что кнопка не говорит, какой пресет включает.
+const preset = (name) => {
+  const norm = (text) => text.toLowerCase().replace(/ё/g, 'е');
+  const hits = CATALOG.presets.filter((p) => p.titleRu && norm(p.titleRu).includes(norm(name)));
+  return hits.length === 1 ? hits[0] : null;
+};
+const presetSize = (name) => (preset(name) || { tweakCount: -1 }).tweakCount;
+const presetMissing = (names) => names.filter((name) => preset(name) === null);
+const missing = presetMissing(['Низкий пинг', 'Скорость', 'Кадры']);
 
 let ok = 0;
 const problems = [];
@@ -32,6 +58,7 @@ const check = (name, condition, detail) => {
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await puppeteer.launch({
+    ...LAUNCH,
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'],
   });
   const page = await browser.newPage();
@@ -141,11 +168,13 @@ const check = (name, condition, detail) => {
     check(`клик «${title}» показывает только свой раздел`,
       visible.length === 1 && visible[0] === id, visible.join(','));
 
+    // Подсветка выбранного пункта сделана градиентом и внутренней тенью: `backgroundColor`
+    // у неё остаётся прозрачным, и прежняя проверка честно краснела на здоровой странице.
     const highlighted = await page.evaluate((label) => {
       const target = [...document.querySelectorAll('nav.side label')]
         .find(l => l.textContent.trim() === label);
-      const back = getComputedStyle(target).backgroundColor;
-      return back !== 'rgba(0, 0, 0, 0)' && back !== 'transparent';
+      const style = getComputedStyle(target);
+      return style.backgroundImage !== 'none' || style.boxShadow !== 'none';
     }, title);
     check(`выбранный пункт «${title}» подсвечен`, highlighted);
 
@@ -173,24 +202,29 @@ const check = (name, condition, detail) => {
     return { low: count('in-low'), speed: count('in-speed'), fps: count('in-fps'), glued };
   });
   check('классы пресетов на карточках не склеены', membership.glued === 0, `склеено ${membership.glued}`);
+  check('пресеты каталога названы так же, как в интерфейсе', missing.length === 0,
+    `не найдены в каталоге: ${missing.join(', ')}`);
   check(`состав пресетов: ${presetSize('Низкий пинг')} «Низкий пинг» / ${presetSize('Скорость')} «Скорость» / `
     + `${presetSize('Кадры')} «Кадры»`,
   membership.low === presetSize('Низкий пинг') && membership.speed === presetSize('Скорость')
     && membership.fps === presetSize('Кадры'), JSON.stringify(membership));
 
-  await clickSeg('Низкий пинг');
-  const lowDim = await dimmed();
-  check('пресет «Низкий пинг» приглушает то, что в него не входит (47 − 19 = 28)',
-    lowDim === 28, `приглушено ${lowDim}`);
+  // Сколько карточек обязано быть приглушено: весь каталог минус состав пресета. Числа берутся
+  // у каталога и у разметки — вписанная копия врёт после первой правки каталога.
+  const dimExpected = (name) => CATALOG.tweakCount - presetSize(name);
+  const dimCheck = async (name) => {
+    await clickSeg(name);
+    const got = await dimmed();
+    const want = dimExpected(name);
+    check(`пресет «${name}» приглушает то, что в него не входит (${CATALOG.tweakCount} − ${presetSize(name)} = ${want})`,
+      got === want, `приглушено ${got}`);
+    return got;
+  };
+
+  await dimCheck('Низкий пинг');
   await page.screenshot({ path: path.join(OUT, 'preset-low.png') });
-
-  await clickSeg('Кадры');
-  const fpsDim = await dimmed();
-  check('пресет «Кадры» приглушает 47 − 23 = 24 карточки', fpsDim === 24, `приглушено ${fpsDim}`);
-
-  await clickSeg('Скорость');
-  const speedDim = await dimmed();
-  check('пресет «Скорость» приглушает 47 − 5 = 42 карточки', speedDim === 42, `приглушено ${speedDim}`);
+  await dimCheck('Кадры');
+  await dimCheck('Скорость');
 
   await clickSeg('Всё');
   check('возврат к «Всё» показывает все карточки полностью', await dimmed() === 0);

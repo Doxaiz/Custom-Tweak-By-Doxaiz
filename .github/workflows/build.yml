@@ -201,6 +201,35 @@ jobs:
           }
         shell: pwsh
 
+      # jsdom не считает каскад с селекторами-сиблингами: меню витрины держится на них, поэтому
+      # клики подтверждаются в настоящем браузере. Chrome на windows-latest уже стоит, второй
+      # скачивать незачем — puppeteer-core работает с готовым браузером по пути из CHROME_PATH.
+      # Проверка настоящая: до этого шага она не бежала нигде, и три её условия успели устареть.
+      - name: Витрины — клики в настоящем Chrome
+        run: |
+          $chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+          if (-not (Test-Path $chrome)) {
+            Write-Host "::error title=chrome::Chrome не найден на сборочной машине — проверка кликов не запустится"
+            exit 1
+          }
+          npm install puppeteer-core --no-save --silent
+          if (-not (Test-Path node_modules/puppeteer-core)) {
+            Write-Host "::error title=chrome::puppeteer-core не установился — проверять клики нечем"
+            exit 1
+          }
+          $env:NODE_PATH = (Resolve-Path node_modules).Path
+          $env:CHROME_PATH = $chrome
+          $shots = Join-Path $env:RUNNER_TEMP "shots"
+          foreach ($page in @("docs/custom-tweak-by-doxaiz.html", "docs/pingforge-ui-preview.html")) {
+            node tools/browser_check_site.js $page $shots 2>&1 | Tee-Object -Variable output
+            if ($LASTEXITCODE -ne 0) {
+              $output | Where-Object { $_ -match '✗|проблем' } | ForEach-Object { Write-Host "::error title=chrome::$_" }
+              exit 1
+            }
+          }
+          Write-Host "Снимки страниц: $shots"
+        shell: pwsh
+
       - name: Примеры — проверки
         run: |
           node tools/check_examples.js docs/ПРИМЕРЫ.md 2>&1 | Tee-Object -Variable output
@@ -1645,5 +1674,6 @@ jobs:
             test-results/routing-live.log
             test-results/c7-live-checks.log
             test-results/t-uninstall.log
+            ${{ runner.temp }}/shots/*.png
             test-results/u-live.log
           if-no-files-found: warn
