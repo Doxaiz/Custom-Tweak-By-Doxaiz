@@ -885,6 +885,18 @@ jobs:
           }
           Write-Host '  [есть] программа видит службу — тем же каналом, что и окно'
 
+          # Имена и следы прошлой версии: самопроверка называет канал и отвечает, осталась ли на машине
+          # служба прежнего имени. На чистой установке её быть не должно — это и проверяется.
+          if (-not (Select-String -Path $appLog -SimpleMatch 'КАНАЛ: CustomTweakByDoxaiz.Engine' -Quiet)) {
+            throw 'Самопроверка не назвала канал: в журнале нет строки «КАНАЛ: CustomTweakByDoxaiz.Engine»'
+          }
+          Write-Host '  [есть] программа назвала канал, по которому говорит со службой'
+
+          if (-not (Select-String -Path $appLog -SimpleMatch 'СЛУЖБА ПРЕЖНЕГО ИМЕНИ: не найдена' -Quiet)) {
+            throw 'После установки на машине осталась служба прежнего имени (или проверка до неё не дошла)'
+          }
+          Write-Host '  [есть] службы прежнего имени на машине нет'
+
           Write-Host '── Тихое удаление'
           $remove = Start-Process (Join-Path $installDir 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
           if ($remove.ExitCode -ne 0) { throw "Удаление вернуло код $($remove.ExitCode)" }
