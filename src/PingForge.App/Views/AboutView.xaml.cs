@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using PingForge.App.ViewModels;
@@ -9,6 +10,27 @@ namespace PingForge.App.Views;
 public partial class AboutView : UserControl
 {
     public AboutView() => InitializeComponent();
+
+    /// <summary>
+    /// «Открыть папку данных»: проводник на каталоге, где журнал службы, база со снапшотами и настройки.
+    /// Каталог создаётся, если его ещё нет: до первого запуска службы его может не быть, а кнопка
+    /// должна открывать папку, а не сообщать «не найдено».
+    /// </summary>
+    private void OpenDataFolderClick(object sender, RoutedEventArgs e)
+    {
+        string folder = PingForge.Core.Diagnostics.SupportPackageFactory.DataDirectory;
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+        }
+        catch (Exception)
+        {
+            // Проводник не открылся — молчим: полный путь к папке виден в «Настройках», и человек
+            // может пройти туда руками. Модальное окно здесь мешало бы больше, чем помогало.
+        }
+    }
 
     /// <summary>
     /// «Открыть страницу релиза» (задача I): обычный браузер человека. Адрес берётся из модели —

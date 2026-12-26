@@ -198,6 +198,9 @@ public sealed class MainViewModel : ObservableObject
 
     public AsyncRelayCommand RefreshStatusCommand { get; }
 
+    /// <summary>Каким именем окно и служба нашли друг друга — в разделе «О программе».</summary>
+    public string ChannelNoteRu => _engine.ChannelNoteRu;
+
     public AsyncRelayCommand RepairNetworkCommand { get; }
 
     /// <summary>Идёт ли оптимизация прямо сейчас.</summary>
@@ -731,6 +734,7 @@ public sealed class MainViewModel : ObservableObject
 
             OnPropertyChanged(nameof(RttLineRu));
             OnPropertyChanged(nameof(VersionsNoteRu));
+            OnPropertyChanged(nameof(ChannelNoteRu));
 
             // C5: версии окна и службы разошлись — говорим один раз и не молчим. Это предупреждение,
             // а не отказ: команды работают (протокол один), но сборка неполная.

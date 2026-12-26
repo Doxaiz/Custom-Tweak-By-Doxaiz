@@ -47,8 +47,13 @@
         <TextBlock Text="Служба и права" FontWeight="SemiBold" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="{Binding RightsNoteRu}" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="{Binding VersionsNoteRu}" />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Text="{Binding ChannelNoteRu}" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
                    Text="Изменения вносит отдельная служба Windows. Без прав администратора приложение продолжает работать, но только меряет и показывает." />
+        <Button x:Name="OpenDataFolderButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left"
+                Margin="0,10,0,0" Content="Открыть папку данных" Click="OpenDataFolderClick"
+                AutomationProperties.Name="Открыть папку данных"
+                ToolTip="Журнал службы, база со снапшотами и настройки лежат в одной папке программы." />
       </StackPanel>
     </Border>
 
