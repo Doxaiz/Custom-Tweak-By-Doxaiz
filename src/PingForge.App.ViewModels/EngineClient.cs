@@ -59,6 +59,14 @@ public sealed class EngineClient
     /// </summary>
     public bool UsesLegacyPipe => _channel.UsesLegacyPipe;
 
+    /// <summary>
+    /// Одна строка правды о том, каким именем окно и служба нашли друг друга. Её спрашивают первой,
+    /// когда «программа не видит службу», поэтому она есть в окне, а не только в журнале.
+    /// </summary>
+    public string ChannelNoteRu => ChannelNote.BuildRu(
+        (_channel as NamedPipeEngineChannel)?.PipeName,
+        UsesLegacyPipe);
+
     /// <summary>Версия протокола этой сборки окна.</summary>
     public static int SelfProtocolVersion => EngineProtocol.Version;
 

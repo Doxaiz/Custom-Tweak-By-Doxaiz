@@ -50,6 +50,13 @@ public static class SupportPackageFactory
                 DescribeSystem),
 
             SupportPackageEntry.Text(
+                "Имена и пути",
+                "identity.txt",
+                "Как программа себя называет: служба, каналы, папки, и остались ли следы прошлых версий. "
+                + "Это первое, что спрашивают при «программа не видит службу».",
+                DescribeIdentity),
+
+            SupportPackageEntry.Text(
                 "Настройки — безопасная часть",
                 "settings-summary.txt",
                 "Профиль и поведение окна. Пути к играм и содержимое файла настроек не попадают.",
@@ -98,6 +105,33 @@ public static class SupportPackageFactory
         text.AppendLine($"Культура: {System.Globalization.CultureInfo.CurrentCulture.Name}");
         text.AppendLine();
         text.AppendLine("Этот файл собран по кнопке в окне программы и никуда не отправлялся.");
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// Имена, которыми программа себя называет, и что осталось от прошлых версий. Без этого разбор
+    /// жалобы начинается с вопроса «а какая у вас служба» — и человек ищет ответ в списке служб.
+    /// Здесь же честный ответ про прежнюю папку: она остаётся, если перенос не удался.
+    /// </summary>
+    public static string DescribeIdentity()
+    {
+        string data = DataDirectory;
+        string legacyData = ProductIdentity.LegacyDataDirectory;
+        string database = Path.Combine(data, ProductIdentity.DatabaseFileName);
+
+        var text = new StringBuilder();
+        text.AppendLine("Custom Tweak By Doxaiz — имена и пути");
+        text.AppendLine();
+        text.AppendLine($"Служба: {ProductIdentity.ServiceName}");
+        text.AppendLine($"Канал: {ProductIdentity.PipeName}");
+        text.AppendLine($"Канал только для чтения: {ProductIdentity.ReadOnlyPipeName}");
+        text.AppendLine($"Папка данных: {data} — {(Directory.Exists(data) ? "есть" : "нет")}");
+        text.AppendLine($"Файл базы: {database} — {(File.Exists(database) ? "есть" : "нет")}");
+        text.AppendLine();
+        text.AppendLine($"Прежние имена (только для переезда): служба {ProductIdentity.LegacyServiceName}, "
+                        + $"каналы {ProductIdentity.LegacyPipeName} и {ProductIdentity.LegacyReadOnlyPipeName}");
+        text.AppendLine($"Прежняя папка данных: {legacyData} — "
+                        + $"{(Directory.Exists(legacyData) ? "ещё есть: перенос не удался или не запускался" : "уже нет")}");
         return text.ToString();
     }
 
