@@ -2812,6 +2812,12 @@ internal static class SelfCheck
                 StartupLog.Note($"Служба: {message}");
                 StartupLog.Note($"СЛУЖБА: отвечает — {message}");
 
+                // Имена: их спрашивают первыми, когда «программа не видит службу». Здесь же видно,
+                // осталась ли на машине служба прежнего имени — след версии до переименования.
+                StartupLog.Note($"КАНАЛ: {channel.PipeName}"
+                    + (channel.UsesLegacyPipe ? " (прежнее имя — служба от прошлой версии)" : " (текущее имя)"));
+                StartupLog.Note($"СЛУЖБА ПРЕЖНЕГО ИМЕНИ: {LegacyServiceStateRu()}");
+
                 // C5: версии окна и службы сверяются на живой машине, а не только в тестах.
                 StartupLog.Note($"ВЕРСИИ: {client.VersionsNoteRu}");
                 if (client.VersionState == EngineVersionState.ProtocolMismatch)
@@ -2833,6 +2839,31 @@ internal static class SelfCheck
             StartupLog.Warn($"Служба не отвечает ({ex.GetType().Name}: {ex.Message}). Это нормально, если она ещё не установлена: программа запустится, но менять настройки не сможет.");
             StartupLog.Note("СЛУЖБА: не отвечает");
             problems.Add("служба не отвечает — установите её установщиком, иначе будут только замеры");
+        }
+    }
+
+    /// <summary>
+    /// Осталась ли на машине служба прежнего имени. Читается реестр, а не список служб: так видно и
+    /// остановленную службу, и её отсутствие, и не нужна лишняя зависимость. Не смогли посмотреть —
+    /// так и говорим: «не удалось проверить» честнее, чем «не найдена».
+    /// </summary>
+    private static string LegacyServiceStateRu()
+    {
+        string legacy = PingForge.Core.ProductIdentity.LegacyServiceName;
+
+        try
+        {
+            using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.LocalMachine
+                .OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{legacy}");
+
+            return key is null
+                ? "не найдена (так и должно быть: установщик снимает её сам)"
+                : $"ещё есть — запустите установщик заново, он снимет службу {legacy} и перенесёт данные";
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException
+            or IOException or PlatformNotSupportedException)
+        {
+            return $"не удалось проверить ({ex.GetType().Name}) — это не ошибка установки";
         }
     }
 
