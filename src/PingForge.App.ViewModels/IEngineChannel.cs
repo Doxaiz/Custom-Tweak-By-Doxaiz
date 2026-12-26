@@ -25,6 +25,13 @@ public interface IEngineChannel : IDisposable
     /// не должна выглядеть как «служба не ответила» через десять секунд.
     /// </summary>
     Task<EngineResponse> SendAsync(EngineRequest request, TimeSpan timeout, CancellationToken ct = default);
+
+    /// <summary>
+    /// Говорит ли этот канал со службой по её прежнему имени — то есть установленная служба осталась
+    /// от прошлой версии программы. По умолчанию «нет»: двойники в проверках так и отвечают,
+    /// а настоящее поведение знает только канал именованного канала.
+    /// </summary>
+    bool UsesLegacyPipe => false;
 }
 
 /// <summary>

@@ -296,6 +296,34 @@ public class EngineChannelTests
     }
 
     [Fact]
+    public async Task Служба_прежнего_имени_находится_по_второму_имени_канала()
+    {
+        // У человека обновлено окно, а служба осталась от прошлой версии: она слушает прежнее имя.
+        // Окно обязано её найти, иначе после обновления всё выглядит как «служба пропала».
+        string legacy = EngineProtocol.LegacyNameOf(EngineProtocol.PipeName)!;
+        Assert.NotEqual(EngineProtocol.PipeName, legacy);
+
+        Task server = ServeOnceAsync(legacy, async stream =>
+        {
+            await ReadRequestAsync(stream);
+            await ReplyAsync(stream, "ui-1", "Служба жива.");
+        });
+
+        // Имя задано явно: иначе выбор канала зависит от прав процесса, и проверка была бы разной
+        // на сборочной машине и на машине человека.
+        using var channel = new NamedPipeEngineChannel(EngineProtocol.PipeName, TimeSpan.FromSeconds(10));
+        var client = new EngineClient(channel);
+
+        (bool ok, string message) = await client.PingAsync();
+        await server;
+
+        Assert.True(ok);
+        Assert.Equal("Служба жива.", message);
+        Assert.True(channel.UsesLegacyPipe, "окно должно знать, что говорит по прежнему имени");
+        Assert.Equal(legacy, channel.PipeName);
+    }
+
+    [Fact]
     public async Task Номера_запросов_идут_подряд_и_видны_снаружи()
     {
         var channel = new FakeEngineChannel(request => EngineResponse.Success(request.Id, "Ок."));

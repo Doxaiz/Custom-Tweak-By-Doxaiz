@@ -54,6 +54,7 @@ public sealed class MainViewModel : ObservableObject
     private string? _noticeTitleRu;
     private string? _noticeRu;
     private bool _versionWarningShown;
+    private bool _legacyServiceNoticeShown;
 
     /// <remarks>
     /// runsAsAdministrator — запущено ли окно с правами администратора. Раньше это поле начиналось с «нет»
@@ -737,6 +738,20 @@ public sealed class MainViewModel : ObservableObject
             {
                 _versionWarningShown = true;
                 ShowNotice("Версии различаются", _engine.VersionsNoteRu, NoticeTone.Warning);
+            }
+
+            // Переезд имён: служба ответила по прежнему имени канала — значит, установлена служба
+            // прошлой версии. Человек обновил окно и уверен, что обновил всё; молчать здесь значит
+            // оставить его с двумя версиями на одной машине и без объяснения.
+            if (_engine.UsesLegacyPipe && !_legacyServiceNoticeShown && !IsNoticeVisible)
+            {
+                _legacyServiceNoticeShown = true;
+                ShowNotice(
+                    "Служба прежней версии",
+                    "Окно говорит со службой по её прежнему имени: установленная служба осталась от прошлой "
+                    + "версии программы. Запустите установщик заново — он снимет старую службу и перенесёт "
+                    + "журнал и снапшоты сам, вручную удалять ничего не нужно.",
+                    NoticeTone.Warning);
             }
         }
         catch (System.Text.Json.JsonException)

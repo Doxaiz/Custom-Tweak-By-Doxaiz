@@ -51,6 +51,9 @@ public sealed class NamedPipeEngineChannel : IEngineChannel
     /// <summary>Прежнее имя канала, под которое пришлось перейти. <c>null</c> — говорим по новому.</summary>
     public string? LegacyPipeInUse => _usedPipeName;
 
+    /// <summary>Служба прежнего имени: окно нашло её по второму имени канала.</summary>
+    public bool UsesLegacyPipe => _usedPipeName is not null;
+
     /// <summary>
     /// Какой канал нужен этому процессу. Основной — только от администратора: там команды, меняющие
     /// Windows, и его права закрыты для обычного пользователя на уровне ACL канала. Остальным доступен
