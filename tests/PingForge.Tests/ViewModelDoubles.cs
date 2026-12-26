@@ -17,6 +17,9 @@ public sealed class FakeEngineChannel : IEngineChannel
 
     public List<EngineRequest> Requests { get; } = [];
 
+    /// <summary>Служба прежнего имени: двойник может притвориться, и окно обязано это заметить.</summary>
+    public bool UsesLegacyPipe { get; set; }
+
     /// <summary>Идёт ли оптимизация прямо сейчас.</summary>
     public bool RealtimeRunning { get; set; }
 

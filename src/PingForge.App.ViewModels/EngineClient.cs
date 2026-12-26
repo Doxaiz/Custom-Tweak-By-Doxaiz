@@ -53,6 +53,12 @@ public sealed class EngineClient
     /// <summary>Что показала сверка версий окна и службы.</summary>
     public EngineVersionState VersionState { get; private set; } = EngineVersionState.Unknown;
 
+    /// <summary>
+    /// Служба отвечает по прежнему имени канала. Значит, установлена служба прошлой версии: окно
+    /// обновили, а службу — нет. Об этом окно говорит человеку, а не только в журнал.
+    /// </summary>
+    public bool UsesLegacyPipe => _channel.UsesLegacyPipe;
+
     /// <summary>Версия протокола этой сборки окна.</summary>
     public static int SelfProtocolVersion => EngineProtocol.Version;
 
