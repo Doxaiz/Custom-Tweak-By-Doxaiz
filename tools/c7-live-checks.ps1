@@ -16,7 +16,7 @@ try {
 }
 
 $installDir = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
-$serviceLog = Join-Path $env:ProgramData 'PingForge\service.log'
+$serviceLog = Join-Path $env:ProgramData 'CustomTweakByDoxaiz\service.log'
 $failures = @()
 $pfUser = 'pfcheck'
 $pfCreated = $false
@@ -301,7 +301,7 @@ try {
     Write-Host '-- Silent install'
     $install = Start-Process $SetupPath -ArgumentList '/S' -Wait -PassThru
     if ($install.ExitCode -ne 0) { throw "Setup exit $($install.ExitCode)" }
-    (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+    (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
     Write-Host 'Service: Running'
 
     # 1) Administrator identity: service must name THIS process, not SYSTEM.
@@ -324,7 +324,7 @@ try {
     $pfCreated = $true
     Ann 'notice' 'pfcheck user created'
 
-    $publicSmokeDir = Join-Path $env:PUBLIC 'PingForgeSmoke'
+    $publicSmokeDir = Join-Path $env:PUBLIC 'CustomTweakByDoxaizSmoke'
     New-Item -ItemType Directory -Force $publicSmokeDir | Out-Null
     Copy-Item (Join-Path (Split-Path $SmokePath) '*') $publicSmokeDir -Force
     $publicSmoke = Join-Path $publicSmokeDir (Split-Path $SmokePath -Leaf)
@@ -355,7 +355,7 @@ try {
     if ($tryApply.Code -ne 0) { Note-Failure 'pfcheck --try-apply (denial before apply expected)' }
 
     # Same attempt against the MAIN pipe: ACL refusal is also a valid C2-layer proof.
-    $tryMain = Run-AsUser $publicSmoke @('PingForge.Engine.v1', '--try-apply') $pfUser $pfPassword
+    $tryMain = Run-AsUser $publicSmoke @('CustomTweakByDoxaiz.Engine.v1', '--try-apply') $pfUser $pfPassword
     Write-Host "-- pfcheck main-pipe --try-apply exit: $($tryMain.Code) (0 = dispatcher denial, 1 = ACL/unavailable)"
     Ann 'notice' "pfcheck main-pipe --try-apply exit=$($tryMain.Code) : $($tryMain.Output)"
 
@@ -651,9 +651,9 @@ public static class PingForgeInput
     # 8) Устойчивость службы. Установщик прописывает восстановление (sc failure … restart/60000),
     #    и это надо доказать, а не пообещать: убиваем процесс службы и ждём, поднимет ли Windows
     #    её сама. Затем проверяем, что канал снова отвечает и журнал продолжает писаться.
-    $svc = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+    $svc = Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue
     if (-not $svc) {
-        Note-Failure 'служба PingForge не найдена перед опытом с падением'
+        Note-Failure 'служба CustomTweakByDoxaiz не найдена перед опытом с падением'
     } else {
         $serviceProcess = Get-Process -Name 'CustomTweakByDoxaiz.Service' -ErrorAction SilentlyContinue | Select-Object -First 1
         $logBefore = if (Test-Path $serviceLog) { (Get-Item $serviceLog).Length } else { -1 }
@@ -705,8 +705,8 @@ public static class PingForgeInput
         $limitBytes = 5 * 1MB
         $copiesBefore = @(Get-ChildItem "$serviceLog.*" -ErrorAction SilentlyContinue).Count
 
-        Stop-Service -Name PingForge -Force -ErrorAction SilentlyContinue
-        (Get-Service -Name PingForge).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+        Stop-Service -Name CustomTweakByDoxaiz -Force -ErrorAction SilentlyContinue
+        (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
 
         $filler = [Text.Encoding]::UTF8.GetBytes(('C7 проверка ротации журнала — строка заполнитель' + "`r`n") * 2048)
         $written = (Get-Item $serviceLog).Length
@@ -722,8 +722,8 @@ public static class PingForgeInput
         $sizeFull = (Get-Item $serviceLog).Length
         Add-Proof "Журнал службы раздут до $sizeFull байт при пределе $limitBytes — служба при следующей записи обязана его повернуть."
 
-        Start-Service -Name PingForge
-        (Get-Service -Name PingForge).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
+        Start-Service -Name CustomTweakByDoxaiz
+        (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
         if ((Run-Smoke @('--expect-identity') 'Admin --expect-identity (после раздувания журнала)') -ne 0) {
             Note-Failure 'после раздувания журнала канал не ответил'
         }
@@ -743,11 +743,11 @@ public static class PingForgeInput
         }
     }
 
-    # 10) Отчёт о падении. Обещание «отчёт лежит в ProgramData\PingForge\crash» до сих пор проверялось
+    # 10) Отчёт о падении. Обещание «отчёт лежит в ProgramData\CustomTweakByDoxaiz\crash» до сих пор проверялось
     #     самопроверкой. Здесь оно проверяется на установленной программе: она запускается в
     #     диагностическом режиме и пишет отчёт тем же кодом, что и настоящая ошибка, — отличается
     #     только исключение, оно синтетическое.
-    $crashDir = Join-Path $env:ProgramData 'PingForge\crash'
+    $crashDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz\crash'
     $appExe = Join-Path $installDir 'CustomTweakByDoxaiz.exe'
     if (-not (Test-Path $appExe)) {
         Note-Failure "программа не найдена для опыта с отчётом о падении: $appExe"
@@ -1097,7 +1097,7 @@ public static class PingForgeInput
     #      До этого шаг упирался в честный отказ «в настройках нет ни одного узла» и до самого
     #      замера не доходил. Узел берётся настоящий — шлюз по умолчанию из таблицы маршрутов,
     #      а не выдуманный адрес; настройки возвращаются побайтно, что бы ни случилось.
-    $settingsPath = Join-Path $env:ProgramData 'PingForge\settings.json'
+    $settingsPath = Join-Path $env:ProgramData 'CustomTweakByDoxaiz\settings.json'
     $settingsDir = Split-Path -Parent $settingsPath
     $settingsExisted = Test-Path -LiteralPath $settingsPath
     $settingsBytes = if ($settingsExisted) { [System.IO.File]::ReadAllBytes($settingsPath) } else { $null }

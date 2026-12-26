@@ -10,9 +10,7 @@ public static class SupportPackageFactory
     public const int LogLinesInPackage = 500;
 
     /// <summary>Каталог общих данных программы — тот же, что у службы и базы.</summary>
-    public static string DataDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "PingForge");
+    public static string DataDirectory => ProductIdentity.DataDirectory;
 
     /// <summary>Журнал запуска окна лежит в данных пользователя: писать туда можно всегда.</summary>
     public static string StartupLogPath => Path.Combine(

@@ -332,7 +332,8 @@ public class ViewModelTests
 
         await main.OptimizeCommand.ExecuteAsync();
 
-        Assert.Contains("служба PingForge не отвечает", main.StatusRu, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("служба программы не отвечает", main.StatusRu, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PingForge", main.StatusRu, StringComparison.OrdinalIgnoreCase);
         Assert.False(main.IsOptimizing);
         Assert.Equal("Служба недоступна", main.NoticeTitleRu);
         Assert.True(main.IsNoticeVisible);

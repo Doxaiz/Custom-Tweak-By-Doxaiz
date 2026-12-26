@@ -89,7 +89,7 @@ public sealed class WindowsRestorePointService : ISystemRestorePointService
         if (exitCode != 0 && (Contains(text, "администратор", "administrator", "access", "доступ")))
         {
             return (RestorePointResultKind.FailedWithError,
-                "Точка восстановления не создана: нужны права администратора. Служба PingForge запускается от LocalSystem — " +
+                "Точка восстановления не создана: нужны права администратора. Служба программы запускается от LocalSystem — " +
                 "проверьте, что она установлена и работает.");
         }
 

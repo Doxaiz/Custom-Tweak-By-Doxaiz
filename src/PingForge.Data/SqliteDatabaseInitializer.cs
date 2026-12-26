@@ -36,11 +36,8 @@ public sealed class SqliteDatabaseInitializer
     {
         if (string.IsNullOrWhiteSpace(customFilePath))
         {
-            string directory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                "PingForge");
-            Directory.CreateDirectory(directory);
-            DatabasePath = Path.Combine(directory, "pingforge.db");
+            string directory = PingForge.Core.ProductIdentity.EnsureDataDirectory();
+            DatabasePath = Path.Combine(directory, PingForge.Core.ProductIdentity.DatabaseFileName);
         }
         else
         {

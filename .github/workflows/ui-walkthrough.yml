@@ -54,10 +54,10 @@ jobs:
           & 'dist/walk/install-service.ps1' -InstallDir $installDir -NoShortcut
           if ($LASTEXITCODE -ne 0) { throw "install-service.ps1 вернул код $LASTEXITCODE" }
 
-          $service = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+          $service = Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue
           if (-not $service) { throw 'Служба не зарегистрирована' }
           $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(90))
-          Write-Host "Служба работает: $((Get-Service PingForge).Status)"
+          Write-Host "Служба работает: $((Get-Service CustomTweakByDoxaiz).Status)"
 
       # shell: powershell — это Windows PowerShell 5.1, как у людей. Важно: раннер записывает
       # встроенный скрипт во временный .ps1 БЕЗ метки UTF-8, и 5.1 читает его как cp1252.
@@ -118,7 +118,7 @@ jobs:
             Write-Host 'Журнала запуска нет'
           }
 
-          $serviceLog = Join-Path $env:ProgramData 'PingForge\service.log'
+          $serviceLog = Join-Path $env:ProgramData 'CustomTweakByDoxaiz\service.log'
           if (Test-Path $serviceLog) {
             Write-Host '── Журнал службы:'
             Get-Content $serviceLog | Select-Object -Last 60 | ForEach-Object { Write-Host $_ }
@@ -137,10 +137,10 @@ jobs:
             Write-Host "уборка: скрипт снятия службы сказал: $($_.Exception.Message)"
           }
           try {
-            $service = Get-Service -Name PingForge -ErrorAction SilentlyContinue
+            $service = Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue
             if ($service) {
-              Stop-Service -Name PingForge -Force -ErrorAction SilentlyContinue
-              sc.exe delete PingForge | Out-Null
+              Stop-Service -Name CustomTweakByDoxaiz -Force -ErrorAction SilentlyContinue
+              sc.exe delete CustomTweakByDoxaiz | Out-Null
             }
           } catch {
             Write-Host "уборка: служба не снялась: $($_.Exception.Message)"

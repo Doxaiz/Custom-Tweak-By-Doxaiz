@@ -25,7 +25,7 @@ public static class ServiceControlDispatcher
     private static readonly ServiceMainDelegate ServiceMainProc = OnServiceMain;
     private static readonly ServiceControlHandlerDelegate ControlHandler = OnControl;
 
-    private static string _serviceName = "PingForge";
+    private static string _serviceName = PingForge.Core.ProductIdentity.ServiceName;
     private static Func<CancellationToken, Task>? _run;
     private static Action<string> _log = _ => { };
     private static IntPtr _statusHandle = IntPtr.Zero;

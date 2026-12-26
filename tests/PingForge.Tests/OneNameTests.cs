@@ -4,28 +4,38 @@ using Xunit;
 namespace PingForge.Tests;
 
 /// <summary>
-/// Одна программа, одно имя наружу: «PingForge» — техническое имя службы и её папки данных, а не второй продукт.
+/// Одна программа, одно имя наружу: служба, её каналы и папка данных называются именем программы.
 /// </summary>
 /// <remarks>
-/// Имя `PingForge` осталось от первых версий в трёх местах: имя службы, её канал и папка данных
-/// (`%ProgramData%\PingForge`). Переименовывать их нельзя без потери журнала и снапшотов у тех, кто уже
-/// обновился, поэтому решение записано словами: наружу программа одна. Эти тесты держат слова на месте —
-/// если README начнёт обещать «вторую программу», а служба в списке служб назовётся чужим именем, прогон упадёт.
+/// Раньше наружные имена несли техническое `PingForge`, и это объясняли словами «переименование даёт
+/// человеку ноль пользы». Слова были верны только наполовину: в списке служб и в проводнике человек
+/// видел чужое имя. Имена переименованы, данные при обновлении переносятся, а `PingForge` остался
+/// ровно там, где его не видно: имена сборок и пространства имён.
+///
+/// Эти тесты держат три вещи: наружу одно имя, переезд с прежних имён описан и не теряет данные,
+/// и в разметке окна чужого имени нет.
 /// </remarks>
 public sealed class OneNameTests
 {
     private const string ProductName = "Custom Tweak By Doxaiz";
 
     [Fact]
-    public void README_говорит_что_программа_одна()
+    public void README_называет_имена_программы()
     {
         string readme = Read("checked-README.md");
 
         Assert.Contains($"Программа одна — **{ProductName}**", readme, StringComparison.Ordinal);
-        Assert.Contains("Имя **PingForge** осталось техническим", readme, StringComparison.Ordinal);
-        Assert.Contains(@"%ProgramData%\PingForge", readme, StringComparison.Ordinal);
+        Assert.Contains(@"%ProgramData%\CustomTweakByDoxaiz", readme, StringComparison.Ordinal);
+        Assert.Contains(@"\\.\pipe\CustomTweakByDoxaiz.Engine.v1", readme, StringComparison.Ordinal);
         Assert.Contains($"{ProductName} — служба", readme, StringComparison.Ordinal);
-        Assert.Contains("отложено осознанно", readme, StringComparison.Ordinal);
+
+        // Переезд назван словами, а не подразумевается: иначе обновление выглядит как потеря данных.
+        Assert.Contains("Переезд с прежних имён", readme, StringComparison.Ordinal);
+        Assert.Contains("переносят", readme, StringComparison.Ordinal);
+
+        // Прежнее объяснение («имя осталось техническим») больше не правда — и не должно вернуться.
+        Assert.DoesNotContain($"Имя **PingForge** осталось техническим", readme, StringComparison.Ordinal);
+        Assert.DoesNotContain("отложено осознанно", readme, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -44,13 +54,14 @@ public sealed class OneNameTests
     }
 
     [Fact]
-    public void Архитектура_объясняет_почему_техническое_имя_осталось()
+    public void Архитектура_объясняет_переезд_имён()
     {
         string architecture = Read("checked-architecture.md");
 
         Assert.Contains("### Одно имя", architecture, StringComparison.Ordinal);
-        Assert.Contains("техническим", architecture, StringComparison.Ordinal);
-        Assert.Contains("потерялись бы", architecture, StringComparison.Ordinal);
+        Assert.Contains("ProductIdentity", architecture, StringComparison.Ordinal);
+        Assert.Contains("переносится", architecture, StringComparison.Ordinal);
+        Assert.Contains("`PingForge.Core`", architecture, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -59,8 +70,8 @@ public sealed class OneNameTests
         string service = Read("checked-ServiceProgram.cs");
 
         Assert.Contains($"{ProductName} — служба программы.", service, StringComparison.Ordinal);
-        Assert.Contains("техническое", service, StringComparison.Ordinal);
         Assert.Contains("Отдельной программы нет", service, StringComparison.Ordinal);
+        Assert.Contains("Прежнее имя PingForge осталось только для переезда", service, StringComparison.Ordinal);
         Assert.DoesNotContain("служба PingForge", service, StringComparison.Ordinal);
     }
 
@@ -70,10 +81,12 @@ public sealed class OneNameTests
         string installer = Read("checked-install-service.ps1");
 
         Assert.Contains($"$displayName = '{ProductName} — служба'", installer, StringComparison.Ordinal);
-        Assert.DoesNotContain("PingForge (Custom", installer, StringComparison.Ordinal);
+        Assert.Contains("[string]$ServiceName = 'CustomTweakByDoxaiz'", installer, StringComparison.Ordinal);
+        Assert.DoesNotContain("[string]$ServiceName = 'PingForge'", installer, StringComparison.Ordinal);
 
-        // Описание службы — единственное место в списке служб, где можно объяснить техническое имя.
-        Assert.Contains("техническое имя службы и её папки данных — PingForge", installer, StringComparison.Ordinal);
+        // Служба прежнего имени обязана сниматься при установке: иначе в списке служб будет две.
+        Assert.Contains("$legacyName = 'PingForge'", installer, StringComparison.Ordinal);
+        Assert.Contains("Stop-Service -Name $legacyName", installer, StringComparison.Ordinal);
     }
 
     [Fact]

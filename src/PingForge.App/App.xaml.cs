@@ -442,8 +442,7 @@ public partial class App : Application
 
     /// <summary>Путь к файлу настроек: рядом с базой службы, чтобы всё имущество программы лежало вместе.</summary>
     public static string DefaultSettingsPath() => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "PingForge",
+        PingForge.Core.ProductIdentity.EnsureDataDirectory(),
         "settings.json");
 
     public void ExitApplication()

@@ -16,17 +16,29 @@ namespace PingForge.Service.Protocol;
 public static class EngineProtocol
 {
     /// <summary>Имя канала. Версия в имени: старое приложение не должно разговаривать с новой службой.</summary>
-    public const string PipeName = "PingForge.Engine.v1";
+    public const string PipeName = PingForge.Core.ProductIdentity.PipeName;
 
     /// <summary>
     /// Имя канала только для чтения (C2). Его права шире — туда пускают интерактивного пользователя, —
     /// но и команд в нём только просмотр: смотреть состояние, читать журнал и откатывать СВОИ изменения.
     /// Меняющие команды отсюда не выполняются даже для администратора: для них есть основной канал.
     /// </summary>
-    public const string ReadOnlyPipeName = "PingForge.Engine.ReadOnly.v1";
+    public const string ReadOnlyPipeName = PingForge.Core.ProductIdentity.ReadOnlyPipeName;
 
     /// <summary>Версия протокола. Клиент обязан сравнить её со своей через команду <c>ping</c>.</summary>
     public const int Version = 1;
+
+    /// <summary>
+    /// Прежнее имя того же канала — по нему отвечает служба, установленная до переименования.
+    /// Окно пробует сначала новое имя, а потом это: иначе после обновления окно «не видит» службу,
+    /// которую человек ещё не переустановил.
+    /// </summary>
+    public static string? LegacyNameOf(string pipeName) => pipeName switch
+    {
+        PipeName => PingForge.Core.ProductIdentity.LegacyPipeName,
+        ReadOnlyPipeName => PingForge.Core.ProductIdentity.LegacyReadOnlyPipeName,
+        _ => null,
+    };
 
     /// <summary>Предел размера одного кадра: 1 МиБ. Больше — только снапшоты, а они идут через файл, не через канал.</summary>
     public const int MaxFrameBytes = 1024 * 1024;

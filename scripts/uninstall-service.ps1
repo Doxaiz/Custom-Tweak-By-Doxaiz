@@ -6,10 +6,10 @@
       0) спрашивает у службы, что программа меняла (журнал, незакрытые операции, снапшоты);
       1) если есть применённые изменения — предлагает вернуть настройки Windows как было ИЛИ
          явно оставить их; по умолчанию «вернуть». Откат не удался — удаление останавливается;
-      2) останавливает и удаляет службу PingForge;
+      2) останавливает и удаляет службу CustomTweakByDoxaiz (и службу прежнего имени, если осталась);
       3) по желанию удаляет папку установки и данные программы.
 
-    По умолчанию данные (%ProgramData%\PingForge) сохраняются: там журнал изменений и снапшоты,
+    По умолчанию данные (%ProgramData%\CustomTweakByDoxaiz) сохраняются: там журнал изменений и снапшоты,
     по которым можно вернуть прежние настройки даже после этого скрипта.
 
     Правила, за которые отвечает C# (PingForge.Service.UninstallGuard), здесь только исполняются:
@@ -27,7 +27,7 @@
 [CmdletBinding()]
 param(
     [string]$InstallDir = "$env:ProgramFiles\Custom Tweak By Doxaiz",
-    [string]$ServiceName = 'PingForge',
+    [string]$ServiceName = 'CustomTweakByDoxaiz',
     [switch]$RemoveData,
     [switch]$KeepFiles,
     [switch]$RollbackAndRemove,
@@ -38,8 +38,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$MainPipe = 'PingForge.Engine.v1'
-$ReadOnlyPipe = 'PingForge.Engine.ReadOnly.v1'
+$MainPipe = 'CustomTweakByDoxaiz.Engine.v1'
+$ReadOnlyPipe = 'CustomTweakByDoxaiz.Engine.ReadOnly.v1'
+# Прежние имена: у тех, кто ещё не обновил службу, она называется так и слушает прежний канал.
+$LegacyServiceName = 'PingForge'
+$LegacyMainPipe = 'PingForge.Engine.v1'
+$LegacyReadOnlyPipe = 'PingForge.Engine.ReadOnly.v1'
 $FrameLimit = 1048576
 
 function Say([string]$text) { Write-Host $text }
@@ -101,7 +105,8 @@ function Read-Exact([System.IO.Stream]$Stream, [byte[]]$Buffer, [int]$Count) {
     return $true
 }
 
-$dataDir = Join-Path $env:ProgramData 'PingForge'
+$dataDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz'
+$legacyDataDir = Join-Path $env:ProgramData 'PingForge'
 
 Say ''
 Say 'Custom Tweak By Doxaiz — снятие'
@@ -122,11 +127,17 @@ if ($RollbackAndRemove -and $KeepChangesAndRemove) {
 Say 'Шаг 0. Спрашиваю у службы, есть ли применённые изменения.'
 $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 $serviceRunning = $null -ne $service -and $service.Status -eq 'Running'
+$legacyService = Get-Service -Name $LegacyServiceName -ErrorAction SilentlyContinue
+$legacyRunning = $null -ne $legacyService -and $legacyService.Status -eq 'Running'
 
 $applied = 0; $open = 0; $snapshots = 0; $running = $false
 $tracesUnknown = $true
-if ($serviceRunning) {
-    $check = Invoke-EngineCommand -PipeName $ReadOnlyPipe -Command 'uninstall-check' -ReadTimeoutSec 20
+if (-not $serviceRunning -and $legacyRunning) {
+    Warn 'Служба называется прежним именем (PingForge) — это версия до переименования. Спрашиваю её по прежнему каналу.'
+}
+if ($serviceRunning -or $legacyRunning) {
+    $askPipe = if ($serviceRunning) { $ReadOnlyPipe } else { $LegacyReadOnlyPipe }
+    $check = Invoke-EngineCommand -PipeName $askPipe -Command 'uninstall-check' -ReadTimeoutSec 20
     if ($check -and $check.ok) {
         $data = $null
         if ($check.dataJson) { $data = $check.dataJson | ConvertFrom-Json }
@@ -203,7 +214,7 @@ if ($choice -eq 'KeepChangesAndRemove') {
 # Выбор «оставить изменения» сохранных прав на -RemoveData не даёт: изменения остались, снапшоты — нет.
 $rollbackDone = $nothingToRevert
 if ($choice -eq 'RollbackThenRemove' -and ($mustAsk -or $applied -gt 0 -or $open -gt 0)) {
-    if (-not $serviceRunning) {
+    if (-not ($serviceRunning -or $legacyRunning)) {
         Warn 'Служба не запущена — откатить изменения нечем. Снимаю только службу и файлы, -RemoveData без -Force после этого откажу.'
     } else {
         Say 'Шаг 1. Возвращаю настройки Windows как было.'
@@ -214,8 +225,9 @@ if ($choice -eq 'RollbackThenRemove' -and ($mustAsk -or $applied -gt 0 -or $open
         if ($tracesUnknown -or $snapshots -gt 0) { $steps += 'rollback' }
         $steps += 'status'
         $failedStep = $null
+        $commandPipe = if ($serviceRunning) { $MainPipe } else { $LegacyMainPipe }
         foreach ($name in $steps) {
-            $result = Invoke-EngineCommand -PipeName $MainPipe -Command $name
+            $result = Invoke-EngineCommand -PipeName $commandPipe -Command $name
             if (-not $result -or -not $result.ok) { $failedStep = $name }
             if ($failedStep) { break }
             Say "  [шаг] $($name): $($result.messageRu)"
@@ -247,15 +259,17 @@ Ok 'Программа закрыта (если была запущена).'
 
 Say ''
 Say 'Останавливаю и удаляю службу.'
-$service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-if ($service) {
-    Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
-    sc.exe delete $ServiceName | Out-Null
-    Start-Sleep -Seconds 2
-    Ok "Служба «$ServiceName» удалена."
-} else {
-    Warn "Служба «$ServiceName» не найдена — пропускаю."
+foreach ($name in @($ServiceName, $LegacyServiceName)) {
+    $found = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if ($found) {
+        Stop-Service -Name $name -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        sc.exe delete $name | Out-Null
+        Start-Sleep -Seconds 2
+        Ok "Служба «$name» удалена."
+    } else {
+        Warn "Служба «$name» не найдена — пропускаю."
+    }
 }
 
 # ── 5. Файлы ──────────────────────────────────────────────────────────────────────────────────
@@ -284,20 +298,24 @@ if ($KeepFiles) {
 Say ''
 if ($RemoveData) {
     Say 'Удаляю данные программы (журнал, снапшоты, настройки).'
-    $hasDb = Test-Path (Join-Path $dataDir 'pingforge.db')
+    $hasDb = (Test-Path (Join-Path $dataDir 'pingforge.db')) -or (Test-Path (Join-Path $legacyDataDir 'pingforge.db'))
     if ($hasDb -and -not $rollbackDone -and -not $Force) {
         Fail ('Удалять данные нельзя: изменения не сняты, а вместе с данными исчезнут снапшоты, которыми ' +
             'их можно вернуть. Сделайте откат (-RollbackAndRemove) или удалите с -Force, понимая, что ' +
             'откатывать будет нечем.') 4
     }
-    if (Test-Path $dataDir) {
-        Remove-Item -Path $dataDir -Recurse -Force
-        Ok "Данные удалены: $dataDir"
-        if ($tracesUnknown -or $applied -gt 0) {
-            Warn 'ВМЕСТЕ С ДАННЫМИ УДАЛЕНЫ СНАПШОТЫ. Вернуть прежние настройки средствами программы больше нельзя.'
+    $removed = 0
+    foreach ($dir in @($dataDir, $legacyDataDir)) {
+        if (Test-Path $dir) {
+            Remove-Item -Path $dir -Recurse -Force
+            Ok "Данные удалены: $dir"
+            $removed++
         }
-    } else {
+    }
+    if ($removed -eq 0) {
         Warn "Данных нет: $dataDir"
+    } elseif ($tracesUnknown -or $applied -gt 0) {
+        Warn 'ВМЕСТЕ С ДАННЫМИ УДАЛЕНЫ СНАПШОТЫ. Вернуть прежние настройки средствами программы больше нельзя.'
     }
 } else {
     Say 'Данные оставлены на месте.'

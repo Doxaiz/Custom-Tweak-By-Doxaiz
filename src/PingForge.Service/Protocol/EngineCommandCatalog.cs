@@ -332,7 +332,7 @@ public static class EngineCommandCatalog
     public static string DescribeRu()
     {
         var builder = new System.Text.StringBuilder();
-        builder.AppendLine($"Служба PingForge, версия протокола {EngineProtocol.Version}. Команд: {All.Count}, из них требуют прав администратора: {ElevatedCommandCount}.");
+        builder.AppendLine($"Служба {PingForge.Core.ProductIdentity.ServiceName}, версия протокола {EngineProtocol.Version}. Команд: {All.Count}, из них требуют прав администратора: {ElevatedCommandCount}.");
         builder.AppendLine($"Канал: {EngineProtocol.PipeName}. Кадр: 4 байта длины + JSON, предел {EngineProtocol.MaxFrameBytes} байт.");
         builder.AppendLine();
 

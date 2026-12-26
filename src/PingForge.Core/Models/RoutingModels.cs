@@ -60,6 +60,11 @@ public sealed record RouteChangePlan(
     public RouteUndoDescriptor ToUndoDescriptor() =>
         new(SessionId, Prefix, InterfaceIndex, NextHop, Metric, Kind, OwnerTag);
 
+    /// <summary>
+    /// Пометка «маршрут создала эта программа». Имя прежнее осознанно: по нему узнаются маршруты,
+    /// созданные версиями до переименования, — смена метки оставила бы их в системе как чужие,
+    /// и откат их бы не снял.
+    /// </summary>
     public const string OwnerTag = "PingForge";
 }
 

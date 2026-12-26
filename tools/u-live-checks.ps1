@@ -12,10 +12,10 @@
 
 $ErrorActionPreference = 'Stop'
 $installDir = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
-$dataDir = Join-Path $env:ProgramData 'PingForge'
+$dataDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz'
 $dbPath = Join-Path $dataDir 'pingforge.db'
 $serviceLog = Join-Path $dataDir 'service.log'
-$serviceName = 'PingForge'
+$serviceName = 'CustomTweakByDoxaiz'
 $failures = @()
 
 function Ann([string]$level, [string]$text) {
