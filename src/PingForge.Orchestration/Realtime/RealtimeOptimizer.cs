@@ -185,7 +185,8 @@ public sealed class RealtimeOptimizer
         // а это несколько пакетов сверх трафика игры. Способ замера называется рядом с числом, а не угадывается.
         SetState(RealtimeOptimizationState.MeasuringBaseline,
             $"Меряю задержку «до»: {_options.BaselineWindows} окон по {_options.SamplesPerWindow} проб. " +
-            "Способ замера написан рядом с числом.");
+            "Источник — живой поток игры; если событий нет — пробы ICMP-эхо и TCP-рукопожатие, у потока лишних пакетов нет. " +
+            "Способ написан рядом с числом.");
 
         for (int i = 0; i < Math.Max(1, _options.BaselineWindows); i++)
         {

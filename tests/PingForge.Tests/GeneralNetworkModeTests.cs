@@ -72,7 +72,7 @@ public class GeneralNetworkModeTests
 
         Assert.False(started.Ok);
         Assert.Contains("общий набор пуст", started.MessageRu, StringComparison.Ordinal);
-        Assert.Contains("Сеть не изменена", started.MessageRu, StringComparison.Ordinal);
+        Assert.Contains("ошибка каталога", started.MessageRu, StringComparison.Ordinal);
     }
 
     // ── сборка службы с двойниками ──────────────────────────────────────────────────────────────

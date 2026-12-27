@@ -33,7 +33,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly IUserDialogs _dialogs;
     private readonly bool _pollStatusWhileOptimizing;
     private int _pollGeneration;
-    private string _statusRu = "Готово. Нажмите «Оптимизировать соединение».";
+    private string _statusRu = "Готово. «Оптимизировать соединение» — до этого программа ничего не меняет.";
     private string _qualityRu = "Замеров пока не было";
     private string? _gameTitleRu;
     private string? _endpoint;
