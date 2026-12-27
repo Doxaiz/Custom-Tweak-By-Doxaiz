@@ -37,6 +37,7 @@ public sealed class EngineClient
     private bool _versionProbeAttempted;
     private bool _channelLogged;
 
+    /// <param name="channel">Канал связи со службой: в бою именованный канал, в проверках — двойник.</param>
     /// <param name="note">
     /// Куда сказать, каким именем окно и служба нашли друг друга. Строка пишется один раз за запуск,
     /// при первом удачном ответе: раньше этого имени ещё нет, а повторять его в журнале незачем.

@@ -1,5 +1,6 @@
 using PingForge.App.ViewModels;
 using PingForge.Core.Diagnostics;
+using PingForge.Service.Protocol;
 using Xunit;
 
 namespace PingForge.Tests;
