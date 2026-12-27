@@ -18,14 +18,16 @@ public class MinecraftLegacyLauncherTests
         new(ConnectionProtocol.Tcp, 6412, "192.168.1.50", 51235, "142.250.185.78", 443, "Established"),
     ];
 
-    private static GameFlowDetectionReport Detect(int port, string? title)
+    private static GameFlowDetectionReport Detect(int port, string? title, string? path = null)
     {
         var titles = new Dictionary<int, string?> { [6412] = title };
+        var paths = path is null ? null : new Dictionary<int, string?> { [6412] = path };
 
         return new GameFlowDetector().Detect(
             Rows(port),
             new Dictionary<int, string> { [6412] = "javaw.exe" },
-            titles);
+            titles,
+            paths);
     }
 
     [Fact]
@@ -55,6 +57,42 @@ public class MinecraftLegacyLauncherTests
         UnknownGameCandidate candidate = Assert.Single(report.UnknownCandidates);
         Assert.True(candidate.IsAmbiguousProcess);
         Assert.Contains("не угадываем", candidate.ReasonRu, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Папка_лаунчера_подтверждает_игру_без_заголовка()
+    {
+        // Служба работает в системной сессии и чужих окон не видит: заголовок ей недоступен, зато путь
+        // файла читается всегда. Папка .minecraft говорит, чей это клиент, — и игра называется.
+        GameFlowDetectionReport report = Detect(
+            30000,
+            null,
+            @"C:\Users\Doxaiz\AppData\Roaming\.minecraft\runtime\java-runtime-gamma\bin\javaw.exe");
+
+        DetectedGameFlow flow = Assert.Single(report.Games);
+        Assert.Equal("Minecraft (Java)", flow.GameTitleRu);
+
+        // Сервер, а не авторизация: в тех же строках есть HTTPS на 443 к Mojang, и маршрут в него
+        // ушёл бы мимо игры. Выбор проверяется числом, а не намерением.
+        Assert.Equal(30000, flow.Flow.RemotePort);
+        Assert.Contains("папкой запуска", flow.ReasonRu, StringComparison.Ordinal);
+
+        // Доказательство названо своим именем: «порт совпал» здесь было бы неправдой.
+        Assert.DoesNotContain("совпал с портом игры", flow.ReasonRu, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Чужая_папка_игру_не_подтверждает()
+    {
+        // Под javaw.exe идёт IDE: путь говорит правду и в другую сторону — игру не называем.
+        GameFlowDetectionReport report = Detect(
+            30000,
+            null,
+            @"C:\Program Files\JetBrains\IntelliJ IDEA\jbr\bin\javaw.exe");
+
+        Assert.Empty(report.Games);
+        UnknownGameCandidate candidate = Assert.Single(report.UnknownCandidates);
+        Assert.True(candidate.IsAmbiguousProcess);
     }
 
     [Fact]

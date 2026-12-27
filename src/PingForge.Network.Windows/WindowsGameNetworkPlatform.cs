@@ -33,7 +33,9 @@ public sealed class WindowsGameNetworkPlatform : IDisposable
         _platform = platform ?? new WindowsTweakPlatform();
 
         ConnectionTable = new Win32ConnectionTableProvider(includeIpv6);
-        ProcessNames = new Win32ProcessNameResolver();
+        var processNames = new Win32ProcessNameResolver();
+        ProcessNames = processNames;
+        ProcessPaths = processNames;
         WindowTitles = new Win32WindowTitleResolver();
         RouteTable = new RoutePrintTableReader(_platform.Command);
 
@@ -43,7 +45,8 @@ public sealed class WindowsGameNetworkPlatform : IDisposable
             catalog,
             includeUnknownProcesses,
             peerTracker,
-            windowTitles: WindowTitles);
+            windowTitles: WindowTitles,
+            processPaths: ProcessPaths);
 
         RouteActions = new RouteForGameActionRunner(
             _platform.Command,
@@ -62,6 +65,12 @@ public sealed class WindowsGameNetworkPlatform : IDisposable
 
     /// <summary>Заголовки окон: по ним подтверждается игра у процесса с общим именем (javaw.exe).</summary>
     public IWindowTitleResolver WindowTitles { get; }
+
+    /// <summary>
+    /// Пути файлов процессов: папка запуска подтверждает игру там, где заголовка нет.
+    /// Из службы окна чужой сессии не видны, а путь читается всегда.
+    /// </summary>
+    public IProcessPathResolver ProcessPaths { get; }
 
     public IRouteTableReader RouteTable { get; }
 

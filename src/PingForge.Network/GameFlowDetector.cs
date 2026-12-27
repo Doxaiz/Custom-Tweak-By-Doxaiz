@@ -64,10 +64,16 @@ public sealed class GameFlowDetector
     /// общего процесса: у Minecraft на Java файл называется javaw.exe, как и у любой Java-программы,
     /// а заголовок окна говорит правду — «Minecraft 1.20.1». Без заголовков поведение прежнее.
     /// </param>
+    /// <param name="processPaths">
+    /// Полные пути файлов процессов. Второе доказательство того же рода, но доступное службе:
+    /// команда в системной сессии чужих окон не видит, а путь читает всегда. Папка <c>.minecraft</c>
+    /// или лаунчера подтверждает игру там, где заголовка нет.
+    /// </param>
     public GameFlowDetectionReport Detect(
         IReadOnlyList<RawConnectionRow> rows,
         IReadOnlyDictionary<int, string> processNames,
-        IReadOnlyDictionary<int, string?>? windowTitles = null)
+        IReadOnlyDictionary<int, string?>? windowTitles = null,
+        IReadOnlyDictionary<int, string?>? processPaths = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(processNames);
@@ -129,23 +135,39 @@ public sealed class GameFlowDetector
             string? windowTitle = windowTitles is not null && windowTitles.TryGetValue(group.Key, out string? known)
                 ? known
                 : null;
+            string? processPath = processPaths is not null && processPaths.TryGetValue(group.Key, out string? knownPath)
+                ? knownPath
+                : null;
+
             string? titleProofRu = game is { RequiresPortMatch: true }
                 ? GameWindowMarkers.DescribeRu(exe, windowTitle)
+                : null;
+            string? pathProofRu = game is { RequiresPortMatch: true }
+                ? GamePathMarkers.DescribeRu(exe, processPath)
                 : null;
 
             bool portConfirmed = game is null || !game.RequiresPortMatch || game.MatchesPort(best.RemotePort);
             bool titleConfirmed = titleProofRu is not null;
+            bool pathConfirmed = pathProofRu is not null;
 
-            if (game is not null && (portConfirmed || titleConfirmed))
+            if (game is not null && (portConfirmed || titleConfirmed || pathConfirmed))
             {
                 string tail = $"анти-чит: {game.AntiCheatName}";
                 if (game.MatchesPort(best.RemotePort))
                 {
                     tail = $"{tail}; порт {best.RemotePort} совпал с портом игры";
                 }
-                else if (titleConfirmed)
+
+                // Доказательства называются все, что сработали: подменять путь портом — значит
+                // врать о том, почему игра названа.
+                if (titleConfirmed)
                 {
                     tail = $"{tail}; {titleProofRu}";
+                }
+
+                if (pathConfirmed)
+                {
+                    tail = $"{tail}; {pathProofRu}";
                 }
 
                 games.Add(new DetectedGameFlow(
@@ -162,7 +184,7 @@ public sealed class GameFlowDetector
             string reasonRu = game is null
                 ? "Процесса нет в списке известных игр — название по имени файла не угадываем."
                 : $"Процесс «{exe}» общий для многих программ: игру «{game.TitleRu}» подтверждает порт " +
-                  $"({game.DescribePortsRu()}), а здесь соединение на порт {best.RemotePort} в это не попадает. " +
+                  $"({game.DescribePortsRu()}), заголовок окна или папка запуска, а здесь не совпало ни то, ни другое. " +
                   "Название по имени файла не угадываем — иначе маршрут ушёл бы в чужое соединение.";
 
             if (_includeUnknownProcesses)
@@ -316,6 +338,14 @@ public sealed class GameFlowDetector
         if (game.MatchesPort(row.RemotePort))
         {
             return score + GamePortBonus;
+        }
+
+        // У Minecraft рядом с потоком сервера всегда висит HTTPS: авторизация, сессии, скины. Без этой
+        // поправки такой поток мог обогнать настоящий сервер по весу, и маршрут ушёл бы в Mojang, а не
+        // в игру. 443 и 80 у игры с общим именем файла — это не матч.
+        if (game.RequiresPortMatch && row.RemotePort is 443 or 80)
+        {
+            return score - GamePortBonus;
         }
 
         // Порты игры известны, а этот поток в них не попал: голосовой чат того же процесса — не матч.

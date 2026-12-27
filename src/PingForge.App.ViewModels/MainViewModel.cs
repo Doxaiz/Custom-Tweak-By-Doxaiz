@@ -33,7 +33,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly IUserDialogs _dialogs;
     private readonly bool _pollStatusWhileOptimizing;
     private int _pollGeneration;
-    private string _statusRu = "Готово к работе. Нажмите «Оптимизировать соединение» — до этого программа ничего не меняет.";
+    private string _statusRu = "Готово. Нажмите «Оптимизировать соединение».";
     private string _qualityRu = "Замеров пока не было";
     private string? _gameTitleRu;
     private string? _endpoint;
@@ -745,7 +745,7 @@ public sealed class MainViewModel : ObservableObject
             if (root.TryGetProperty("realtimeState", out System.Text.Json.JsonElement state) && state.ValueKind == System.Text.Json.JsonValueKind.String)
             {
                 string wire = state.GetString() ?? "idle";
-                IsOptimizing = wire is "active-monitoring" or "degraded" or "applying-actions" or "choosing-route" or "measuring-baseline";
+                IsOptimizing = wire is "active-monitoring" or "degraded" or "applying-actions" or "choosing-route" or "measuring-baseline" or "general";
             }
 
             // График сети: точки приходят той же командой status — отдельного канала и зондов нет.

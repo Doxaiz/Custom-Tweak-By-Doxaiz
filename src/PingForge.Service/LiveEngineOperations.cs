@@ -53,6 +53,18 @@ public sealed class LiveEngineOperations : IEngineOperations
     /// </summary>
     private OptimizationSessionRecord? _currentSession;
 
+    /// <summary>
+    /// Снапшот общего режима: игры нет — включён набор сетевых настроек для всей сети.
+    /// Не <c>null</c> — остановка снимает именно его, а не действия игрового движка.
+    /// </summary>
+    private string? _generalSnapshotId;
+
+    /// <summary>Что человеку сказано при включении общего режима: та же строка отдаётся командой status.</summary>
+    private string? _generalStatusRu;
+
+    /// <summary>Как общий режим называется в журнале сессий: игры нет, а работа идёт.</summary>
+    public const string GeneralModeTitleRu = "Вся сеть (игра не запущена)";
+
     public LiveEngineOperations(
         ITweakCatalog catalog,
         ISnapshotService snapshots,
@@ -146,17 +158,23 @@ public sealed class LiveEngineOperations : IEngineOperations
         RealtimeOptimizationState state = _realtime?.State ?? RealtimeOptimizationState.Idle;
         PerfProfile profile = _readProfile?.Invoke() ?? PerfProfile.Balanced;
 
-        string gameNote = snapshot?.GameTitleRu is { Length: > 0 } title
-            ? $"Игра: {title}, задержка сейчас {FormatMs(snapshot.CurrentRttMs)}."
-            : "Игра не найдена: живая оптимизация не запущена.";
+        bool general = _generalSnapshotId is { Length: > 0 };
+
+        string gameNote = general
+            ? "Игры нет: включён общий набор для всей сети."
+            : snapshot?.GameTitleRu is { Length: > 0 } title
+                ? $"Игра: {title}, задержка сейчас {FormatMs(snapshot.CurrentRttMs)}."
+                : "Игра не найдена: живая оптимизация не запущена.";
 
         string pendingNote = pending == 0
             ? "Незакрытых операций в журнале нет."
             : $"Незакрытых операций в журнале: {pending} — их снимет команда repair-network.";
 
-        string realtimeNote = _realtime is null
-            ? "Движок живой оптимизации не подключён."
-            : $"Движок живой оптимизации подключён. Состояние: {StateRu(state)}.";
+        string realtimeNote = general
+            ? _generalStatusRu ?? "Общий режим включён."
+            : _realtime is null
+                ? "Движок живой оптимизации не подключён."
+                : $"Движок живой оптимизации подключён. Состояние: {StateRu(state)}.";
 
         string message = $"{realtimeNote} {gameNote} {pendingNote} " +
             $"Профиль потребления: {ResourceBudgetOptions.DescribeProfile(profile)}." +
@@ -168,8 +186,8 @@ public sealed class LiveEngineOperations : IEngineOperations
             EngineProtocol.Version,
             IsElevationAvailable,
             _catalog.GetAllTweaks().Count,
-            StateWire(state),
-            StateRu(state),
+            general ? "general" : StateWire(state),
+            general ? "общая оптимизация сети" : StateRu(state),
             snapshot?.GameTitleRu,
             snapshot?.Endpoint,
             snapshot?.BaselineRttMs,
@@ -478,6 +496,11 @@ public sealed class LiveEngineOperations : IEngineOperations
 
         if (!start)
         {
+            if (_generalSnapshotId is { Length: > 0 } generalSnapshotId)
+            {
+                return await StopGeneralNetworkAsync(generalSnapshotId, ct).ConfigureAwait(false);
+            }
+
             RealtimeStopReport report = await _realtime.StopAsync(ct).ConfigureAwait(false);
             await RecordSessionStopAsync(report, ct).ConfigureAwait(false);
             string message = report.HonestSummaryRu +
@@ -514,6 +537,13 @@ public sealed class LiveEngineOperations : IEngineOperations
             .StartAsync(options, isAdministrator: IsElevationAvailable, preferredGame: null, ct: ct)
             .ConfigureAwait(false);
 
+        // Игры нет — это не отказ: человек нажал кнопку, чтобы сеть стала лучше во всём, а не только
+        // в игре. Включаем безопасный набор настроек и говорим прямо, чего он не делает.
+        if (snapshot.State == RealtimeOptimizationState.Failed && snapshot.GameTitleRu is null)
+        {
+            return await StartGeneralNetworkAsync(sessionId, startedUtc, ct).ConfigureAwait(false);
+        }
+
         await RecordSessionStartAsync(sessionId, startedUtc, snapshot, ct).ConfigureAwait(false);
         // При отказе не добавляем хвост «Игра: не найдена, задержка: не измерено»: человек и так
         // читает причину отказа, а хвост превращает её в длинную склейку из двух предложений.
@@ -542,6 +572,134 @@ public sealed class LiveEngineOperations : IEngineOperations
             snapshot.GainVerdictRu));
 
         return new EngineOperationResult(snapshot.State != RealtimeOptimizationState.Failed, startMessage, startData);
+    }
+
+    /// <summary>
+    /// Игры нет — и это не повод отказывать: человек нажал «Оптимизировать соединение», чтобы сеть
+    /// стала лучше во всём, а не только в игре. Включаем набор настроек сетевого стека — он работает
+    /// для любого трафика — и говорим прямо, чего режим не делает: маршрута и приоритета пакетов,
+    /// потому что они ставятся только на адрес сервера игры, а его нет.
+    /// </summary>
+    private async Task<EngineOperationResult> StartGeneralNetworkAsync(
+        string sessionId,
+        DateTime startedUtc,
+        CancellationToken ct)
+    {
+        IReadOnlyList<ITweak> tweaks = _catalog.GetByPreset(TweakProfilePreset.LowLatencyGaming);
+        if (tweaks.Count == 0)
+        {
+            return EngineOperationResult.Failure(
+                "Игры нет, и общий набор пуст: каталог не отдал ни одной настройки для всей сети. " +
+                "Это ошибка каталога, а не «всё уже включено».");
+        }
+
+        TweakBatchReport report = await _coordinator
+            .ExecuteBatchAsync(
+                "Общая оптимизация сети (игра не запущена)",
+                TweakProfilePreset.LowLatencyGaming,
+                tweaks,
+                requestWindowsRestorePoint: false,
+                ct)
+            .ConfigureAwait(false);
+
+        if (report.AppliedCount == 0 && report.NoOpCount == 0)
+        {
+            string first = report.Results
+                .Select(result => result.FailureReasonRu)
+                .FirstOrDefault(reason => !string.IsNullOrWhiteSpace(reason))
+                ?? "ни одна настройка не применилась";
+
+            return EngineOperationResult.Failure(
+                $"Игры нет, и общий набор не применился: {first}. Сеть не изменена.");
+        }
+
+        _generalSnapshotId = report.Snapshot.SnapshotId;
+
+        string message = (report.AppliedCount > 0
+                ? $"Игры нет — включил общий набор для всей сети: изменено настроек {report.AppliedCount}. "
+                : "Игры нет — общий набор уже стоял, менять было нечего. ")
+            + "Это настройки сетевого стека Windows: они работают для любого трафика. "
+            + "Маршрут и приоритет пакетов не ставлю — они только на адрес сервера игры. "
+            + (report.RebootRequired ? "Часть настроек заработает после перезагрузки. " : string.Empty)
+            + "Кнопка «Остановить» вернёт как было.";
+
+        _generalStatusRu = message;
+
+        // В журнал сессий общий режим пишется честно: игры нет, работа есть.
+        var journalSnapshot = new RealtimeSnapshot(
+            RealtimeOptimizationState.ActiveMonitoring,
+            message,
+            GeneralModeTitleRu,
+            Endpoint: null,
+            BaselineRttMs: null,
+            CurrentRttMs: null,
+            FloorRttMs: null,
+            CurrentJitterMs: null,
+            CurrentLossPercent: null,
+            ImprovementMs: null,
+            QualityLabelRu: "без игры",
+            AppliedActions: Array.Empty<OptimizationActionDescriptor>(),
+            Warnings: report.Results
+                .Select(result => result.FailureReasonRu)
+                .Where(reason => !string.IsNullOrWhiteSpace(reason))
+                .Select(reason => reason!)
+                .ToList(),
+            UpdatedUtc: DateTime.UtcNow);
+
+        await RecordSessionStartAsync(sessionId, startedUtc, journalSnapshot, ct).ConfigureAwait(false);
+
+        string data = Encode(new RealtimeData(
+            "general",
+            GeneralModeTitleRu,
+            null,
+            null,
+            null,
+            null,
+            EverythingReverted: true,
+            AppliedActionTitles: report.Results
+                .Where(result => result.IsVerifiedInSystem)
+                .Select(result => result.TweakTitleRu)
+                .ToList(),
+            MethodRu: null,
+            BaselineMethodRu: null,
+            MethodTag: null,
+            BaselineMethodTag: null));
+
+        // Отказом это не считается: замеров пинга в этом режиме нет (мерить нечего, адреса игры нет),
+        // но изменение есть, и человек должен видеть «Остановить», а не «не получилось».
+        return new EngineOperationResult(true, message, data);
+    }
+
+    /// <summary>
+    /// Остановка общего режима: снимается снапшот, поставленный при включении. Это тот же откат,
+    /// что и в разделе «Твики», а не отдельная «своя» отмена.
+    /// </summary>
+    private async Task<EngineOperationResult> StopGeneralNetworkAsync(string snapshotId, CancellationToken ct)
+    {
+        _generalSnapshotId = null;
+        _generalStatusRu = null;
+
+        EngineOperationResult rollback = await RollbackAsync(snapshotId, ct).ConfigureAwait(false);
+
+        string message = rollback.Ok
+            ? "Общий режим остановлен: прежние настройки сети возвращены."
+            : $"Общий режим остановлен, но вернулось не всё: {rollback.MessageRu}";
+
+        string data = Encode(new RealtimeData(
+            "idle",
+            null,
+            null,
+            null,
+            null,
+            null,
+            EverythingReverted: rollback.Ok,
+            AppliedActionTitles: Array.Empty<string>(),
+            MethodRu: null,
+            BaselineMethodRu: null,
+            MethodTag: null,
+            BaselineMethodTag: null));
+
+        return new EngineOperationResult(true, message, data);
     }
 
     public async Task<EngineOperationResult> SessionsAsync(int limit, CancellationToken ct = default)
