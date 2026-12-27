@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using PingForge.App.ViewModels;
@@ -16,20 +15,20 @@ public partial class AboutView : UserControl
     /// Каталог создаётся, если его ещё нет: до первого запуска службы его может не быть, а кнопка
     /// должна открывать папку, а не сообщать «не найдено».
     /// </summary>
-    private void OpenDataFolderClick(object sender, RoutedEventArgs e)
-    {
-        string folder = PingForge.Core.Diagnostics.SupportPackageFactory.DataDirectory;
+    private void OpenDataFolderClick(object sender, RoutedEventArgs e) => DataFolderLauncher.Open();
 
-        try
+    /// <summary>
+    /// «Проверить установку»: те же факты, что печатает <c>--self-check</c>, но на экране — чтобы
+    /// не искать журнал. Отчёт собирается целиком в одном месте и ничего не меняет.
+    /// </summary>
+    private void CheckInstallationClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel main)
         {
-            Directory.CreateDirectory(folder);
-            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+            return;
         }
-        catch (Exception)
-        {
-            // Проводник не открылся — молчим: полный путь к папке виден в «Настройках», и человек
-            // может пройти туда руками. Модальное окно здесь мешало бы больше, чем помогало.
-        }
+
+        main.ShowInstallationReport(InstallationFactsReader.BuildReport(main.ChannelName, main.UsesLegacyChannel));
     }
 
     /// <summary>

@@ -2851,20 +2851,12 @@ internal static class SelfCheck
     {
         string legacy = PingForge.Core.ProductIdentity.LegacyServiceName;
 
-        try
+        return InstallationFactsReader.LegacyServicePresent() switch
         {
-            using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.LocalMachine
-                .OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{legacy}");
-
-            return key is null
-                ? "не найдена (так и должно быть: установщик снимает её сам)"
-                : $"ещё есть — запустите установщик заново, он снимет службу {legacy} и перенесёт данные";
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException
-            or IOException or PlatformNotSupportedException)
-        {
-            return $"не удалось проверить ({ex.GetType().Name}) — это не ошибка установки";
-        }
+            false => "не найдена (так и должно быть: установщик снимает её сам)",
+            true => $"ещё есть — запустите установщик заново, он снимет службу {legacy} и перенесёт данные",
+            null => "не удалось проверить (нет доступа к реестру) — это не ошибка установки",
+        };
     }
 
     private static int Finish(List<string> problems, int code)

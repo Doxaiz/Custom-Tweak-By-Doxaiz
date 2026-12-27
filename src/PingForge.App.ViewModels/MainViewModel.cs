@@ -201,6 +201,29 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Каким именем окно и служба нашли друг друга — в разделе «О программе».</summary>
     public string ChannelNoteRu => _engine.ChannelNoteRu;
 
+    /// <summary>Имя канала как оно есть: по нему отчёт «Проверить установку» называет правду.</summary>
+    public string? ChannelName => _engine.ChannelName;
+
+    /// <summary>Говорит ли окно со службой прежней версии.</summary>
+    public bool UsesLegacyChannel => _engine.UsesLegacyPipe;
+
+    /// <summary>
+    /// Отчёт «Проверить установку»: канал, след прежней службы, папки и база. Пусто, пока человек
+    /// не нажал кнопку: до этого собирать нечего, а показывать выдуманное нельзя.
+    /// </summary>
+    public string? InstallationReportRu { get; private set; }
+
+    /// <summary>Есть ли что показать после проверки установки.</summary>
+    public bool HasInstallationReport => !string.IsNullOrWhiteSpace(InstallationReportRu);
+
+    /// <summary>Положить готовый отчёт на экран. Текст собирает вызывающий: он один знает факты.</summary>
+    public void ShowInstallationReport(string reportRu)
+    {
+        InstallationReportRu = reportRu;
+        OnPropertyChanged(nameof(InstallationReportRu));
+        OnPropertyChanged(nameof(HasInstallationReport));
+    }
+
     public AsyncRelayCommand RepairNetworkCommand { get; }
 
     /// <summary>Идёт ли оптимизация прямо сейчас.</summary>

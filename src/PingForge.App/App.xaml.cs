@@ -173,7 +173,7 @@ public partial class App : Application
         }
 
         Step("Собираю модели представления");
-        Engine = new EngineClient(new NamedPipeEngineChannel());
+        Engine = new EngineClient(new NamedPipeEngineChannel(), StartupLog.Note);
 
         // pollStatusWhileOptimizing: пока оптимизация идёт, окно редко (раз в 3 с) спрашивает status —
         // команда только читает. Так график сети живёт без собственных зондов: точки приходят
