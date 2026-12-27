@@ -1022,6 +1022,41 @@ else
 
 Save-Window $handle 'главный-экран'
 
+# Общий режим без игры: кнопка включает набор настроек сетевого стека для всей сети. Проверка
+# «как человек» обещает не оставлять машину изменённой, поэтому снимаем его той же кнопкой и
+# убеждаемся, что программа говорит о возврате прежних настроек.
+function Stop-GeneralNetworkIfRunning([string]$where) {
+    $stopButton = Find-ByName $mainWindow 'Остановить и вернуть как было' 1500
+    if ($null -eq $stopButton) { return $false }
+
+    Say "без игры включён общий набор для всей сети — снимаю его ($where)"
+    Invoke-Element $stopButton 'Остановить и вернуть как было' | Out-Null
+
+    $stopText = ''
+    $stopDeadline = (Get-Date).AddSeconds(40)
+    while ((Get-Date) -lt $stopDeadline)
+    {
+        Start-Sleep -Milliseconds 700
+        if ($process.HasExited) { break }
+        Close-Dialogs $process.Id $handle | Out-Null
+        $stopText = Get-TextOfMainScreen $mainWindow
+        if ($stopText -match 'Общий режим остановлен' -or $stopText -match 'прежние настройки')
+        {
+            break
+        }
+    }
+
+    if ($stopText -notmatch 'Общий режим остановлен' -and $stopText -notmatch 'прежние настройки')
+    {
+        Write-Host '::error title=step3::general_mode_not_reverted'
+        $shown = ($stopText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 20) -join ' / '
+        throw "Общий режим не снялся: в ответе нет слов о возврате прежних настроек. Что было на экране: $shown"
+    }
+
+    Say 'общий режим снят: прежние настройки сети возвращены'
+    return $true
+}
+
 # ── 3. Нажатие большой кнопки ───────────────────────────────────────────────────────────────────
 Say ''
 Set-CurrentStep 'step3'
@@ -1101,6 +1136,8 @@ foreach ($line in ($answerText -split "`r?`n" | Where-Object { $_.Trim() } | Sel
 {
     Say "    $($line.Trim())"
 }
+
+Stop-GeneralNetworkIfRunning 'после первого нажатия' | Out-Null
 
 # ── 3б. Движок при существующем «игровом» потоке ────────────────────────────────────────────────
 # На сборочной машине игры нет и быть не может. Но проверить, что движок видит живой поток,
@@ -1214,6 +1251,8 @@ finally
         Stop-Process -Id $helper.Id -Force -ErrorAction SilentlyContinue
     }
 }
+
+Stop-GeneralNetworkIfRunning 'после проверки живого потока' | Out-Null
 
 # ── 4. Открытие игры ───────────────────────────────────────────────────────────────────────────
 Say ''

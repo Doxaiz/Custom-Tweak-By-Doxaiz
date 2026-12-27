@@ -541,7 +541,7 @@ public sealed class LiveEngineOperations : IEngineOperations
         // в игре. Включаем безопасный набор настроек и говорим прямо, чего он не делает.
         if (snapshot.State == RealtimeOptimizationState.Failed && snapshot.GameTitleRu is null)
         {
-            return await StartGeneralNetworkAsync(sessionId, startedUtc, ct).ConfigureAwait(false);
+            return await StartGeneralNetworkAsync(sessionId, startedUtc, snapshot.StatusRu, ct).ConfigureAwait(false);
         }
 
         await RecordSessionStartAsync(sessionId, startedUtc, snapshot, ct).ConfigureAwait(false);
@@ -580,9 +580,14 @@ public sealed class LiveEngineOperations : IEngineOperations
     /// для любого трафика — и говорим прямо, чего режим не делает: маршрута и приоритета пакетов,
     /// потому что они ставятся только на адрес сервера игры, а его нет.
     /// </summary>
+    /// <param name="noGameReasonRu">
+    /// Почему игры нет — словами движка. Причина остаётся в ответе: если в системе есть соединение,
+    /// похожее на игру, человек обязан это увидеть, а не только «включил общий набор».
+    /// </param>
     private async Task<EngineOperationResult> StartGeneralNetworkAsync(
         string sessionId,
         DateTime startedUtc,
+        string? noGameReasonRu,
         CancellationToken ct)
     {
         IReadOnlyList<ITweak> tweaks = _catalog.GetByPreset(TweakProfilePreset.LowLatencyGaming);
@@ -621,7 +626,8 @@ public sealed class LiveEngineOperations : IEngineOperations
             + "Это настройки сетевого стека Windows: они работают для любого трафика. "
             + "Маршрут и приоритет пакетов не ставлю — они только на адрес сервера игры. "
             + (report.RebootRequired ? "Часть настроек заработает после перезагрузки. " : string.Empty)
-            + "Кнопка «Остановить» вернёт как было.";
+            + "Кнопка «Остановить» вернёт как было."
+            + (string.IsNullOrWhiteSpace(noGameReasonRu) ? string.Empty : " " + noGameReasonRu.Trim());
 
         _generalStatusRu = message;
 
