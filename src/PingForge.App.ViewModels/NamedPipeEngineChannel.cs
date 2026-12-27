@@ -145,7 +145,8 @@ public sealed class NamedPipeEngineChannel : IEngineChannel
             if (frame is null)
             {
                 throw new EngineUnavailableException(
-                    "Служба закрыла канал, не ответив. Похоже, она остановилась во время работы.");
+                    "Служба закрыла канал, не ответив. Похоже, она остановилась во время работы: " +
+                    "проверьте её в «Службах» Windows и повторите нажатие.");
             }
 
             return EngineJson.DecodeResponse(frame);

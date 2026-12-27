@@ -13,6 +13,7 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
     private readonly IRawConnectionTableProvider _table;
     private readonly IProcessNameResolver _processNames;
     private readonly IWindowTitleResolver? _windowTitles;
+    private readonly IProcessPathResolver? _processPaths;
     private readonly GameProcessCatalog _catalog;
     private readonly IRemotePeerTracker? _peerTracker;
     private readonly GameFlowDetector _detector;
@@ -27,11 +28,13 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
         IRemotePeerTracker? peerTracker = null,
         TimeSpan? peerMaxAge = null,
         Func<DateTime>? clock = null,
-        IWindowTitleResolver? windowTitles = null)
+        IWindowTitleResolver? windowTitles = null,
+        IProcessPathResolver? processPaths = null)
     {
         _table = table ?? throw new ArgumentNullException(nameof(table));
         _processNames = processNames ?? throw new ArgumentNullException(nameof(processNames));
         _windowTitles = windowTitles;
+        _processPaths = processPaths;
         _catalog = catalog ?? new GameProcessCatalog();
         _peerTracker = peerTracker;
         _peerMaxAge = peerMaxAge ?? TimeSpan.FromSeconds(30);
@@ -55,7 +58,11 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
             }
         }
 
-        return _detector.Detect(rows, names, await ReadWindowTitlesAsync(names, ct).ConfigureAwait(false));
+        return _detector.Detect(
+            rows,
+            names,
+            await ReadWindowTitlesAsync(names, ct).ConfigureAwait(false),
+            await ReadProcessPathsAsync(names, ct).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -87,6 +94,37 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
         }
 
         return titles;
+    }
+
+    /// <summary>
+    /// Пути файлов — только для процессов с общим именем: папка запуска говорит, чей это клиент,
+    /// и это единственное доказательство, которое доступно службе (чужих окон она не видит).
+    /// </summary>
+    private async Task<IReadOnlyDictionary<int, string?>?> ReadProcessPathsAsync(
+        IReadOnlyDictionary<int, string> names,
+        CancellationToken ct)
+    {
+        if (_processPaths is null)
+        {
+            return null;
+        }
+
+        Dictionary<int, string?>? paths = null;
+
+        foreach ((int pid, string name) in names)
+        {
+            if (!_catalog.TryMatch(name, out KnownGame game) || !game.RequiresPortMatch)
+            {
+                continue;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            string? path = await _processPaths.TryGetProcessPathAsync(pid, ct).ConfigureAwait(false);
+            paths ??= new Dictionary<int, string?>();
+            paths[pid] = path;
+        }
+
+        return paths;
     }
 
     public async Task<IReadOnlyList<GameFlowInfo>> FindActiveGameFlowsAsync(CancellationToken ct = default)

@@ -164,9 +164,7 @@ public sealed class RealtimeOptimizer
         {
             string tail = string.IsNullOrWhiteSpace(noGameReason) ? string.Empty : " " + noGameReason;
 
-            return Fail(
-                "Запущенная игра не найдена. Оптимизировать «интернет вообще» нельзя: у каждой игры свой сервер и свой путь. " +
-                "Запустите игру, зайдите в матч и нажмите кнопку снова." + tail);
+            return Fail("Запущенная игра не найдена." + tail);
         }
 
         _flow = PickFlow(flows, preferredGame);
@@ -177,8 +175,8 @@ public sealed class RealtimeOptimizer
         {
             string lobbyTail = string.IsNullOrWhiteSpace(noGameReason) ? string.Empty : " " + noGameReason;
             return Fail(
-                $"Игра уже запущена: {_flow.GameTitleRu} найден в системе (PID {_flow.ProcessId}). Вы сейчас в лобби/творческом режиме — публичного адреса сервера матча пока нет. " +
-                "Твики Windows уже можно применить в разделе «Твики» (снижают задержки ввода и очереди), а маршрут и QoS применятся как только зайдёте в матч с живым адресом сервера — нажмите кнопку снова в матче." + lobbyTail);
+                $"Игра найдена, но адреса сервера пока нет: {_flow.GameTitleRu} в лобби. " +
+                "Зайдите в матч и нажмите кнопку снова." + lobbyTail);
         }
 
         // Честно про источник чисел: у замера два источника, и человек должен знать, какой сработал.
@@ -186,11 +184,9 @@ public sealed class RealtimeOptimizer
         // и лишних пакетов нет. Если событий нет — идут пробы к адресу сервера (ICMP-эхо и TCP-рукопожатие),
         // а это несколько пакетов сверх трафика игры. Способ замера называется рядом с числом, а не угадывается.
         SetState(RealtimeOptimizationState.MeasuringBaseline,
-            $"Меряем исходный пинг до {_flow.RemoteEndpoint}: {_options.BaselineWindows} окна по {_options.SamplesPerWindow} проб. " +
-            "Источник чисел — живой поток игры, если служба видит его события: тогда задержка считается по парам " +
-            "«отправка → ответ» и лишних пакетов нет. Если событий нет, идут пробы к адресу сервера " +
-            "(ICMP-эхо и TCP-рукопожатие) — это несколько пакетов сверх трафика игры. Что именно сработало, " +
-            "написано рядом с числом.");
+            $"Меряю задержку «до»: {_options.BaselineWindows} окон по {_options.SamplesPerWindow} проб. " +
+            "Источник — живой поток игры; если событий нет — пробы ICMP-эхо и TCP-рукопожатие, у потока лишних пакетов нет. " +
+            "Способ написан рядом с числом.");
 
         for (int i = 0; i < Math.Max(1, _options.BaselineWindows); i++)
         {
@@ -219,9 +215,8 @@ public sealed class RealtimeOptimizer
             // Игру называем даже в отказе: человек должен видеть, какой именно поток не измеряется,
             // иначе «не измеряется» нечем проверить — непонятно, ту ли игру вообще нашли.
             return Fail(
-                $"Живой поток игры {_flow.GameTitleRu} ({_flow.RemoteEndpoint}:{_flow.RemotePort}) не измеряется: " +
-                "игра может быть в меню, либо трафик идёт не туда, где мы ищем. " +
-                "Зайдите в матч и повторите — выдуманные числа мы не показываем.");
+                $"Поток {_flow.GameTitleRu} ({_flow.RemoteEndpoint}:{_flow.RemotePort}) не измеряется: " +
+                "игра, похоже, в меню. Зайдите в матч и повторите — выдуманных чисел не будет.");
         }
 
         _baselineRttMs = Median(_baselineWindows);
@@ -244,7 +239,7 @@ public sealed class RealtimeOptimizer
         }
 
         SetState(RealtimeOptimizationState.ApplyingActions,
-            $"Применяем {planned.Count} действий. Каждое действие можно снять одной кнопкой — оно не остаётся в системе после остановки.");
+            $"Применяю действий: {planned.Count}. «Остановить» вернёт всё как было.");
 
         foreach (OptimizationActionDescriptor action in planned)
         {
