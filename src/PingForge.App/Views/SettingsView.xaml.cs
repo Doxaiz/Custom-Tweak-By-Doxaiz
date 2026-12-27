@@ -21,6 +21,10 @@ public partial class SettingsView : UserControl
 
     private SettingsViewModel? ViewModel => DataContext as SettingsViewModel;
 
+    /// <summary>«Открыть папку» рядом с базой: тот же запуск, что в «О программе».</summary>
+    private void OpenDataFolderClick(object sender, RoutedEventArgs e) => DataFolderLauncher.Open();
+
+
     private void SyncProfileButtons()
     {
         if (ViewModel is null)

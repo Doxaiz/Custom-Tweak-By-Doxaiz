@@ -32,11 +32,20 @@ public enum EngineVersionState
 public sealed class EngineClient
 {
     private readonly IEngineChannel _channel;
+    private readonly Action<string>? _note;
     private int _lastId;
     private bool _versionProbeAttempted;
+    private bool _channelLogged;
 
-    public EngineClient(IEngineChannel channel) =>
+    /// <param name="note">
+    /// Куда сказать, каким именем окно и служба нашли друг друга. Строка пишется один раз за запуск,
+    /// при первом удачном ответе: раньше этого имени ещё нет, а повторять его в журнале незачем.
+    /// </param>
+    public EngineClient(IEngineChannel channel, Action<string>? note = null)
+    {
         _channel = channel ?? throw new ArgumentNullException(nameof(channel));
+        _note = note;
+    }
 
     /// <summary>Номер последнего отправленного запроса — для журнала и тестов.</summary>
     public string LastRequestId { get; private set; } = string.Empty;
@@ -63,9 +72,10 @@ public sealed class EngineClient
     /// Одна строка правды о том, каким именем окно и служба нашли друг друга. Её спрашивают первой,
     /// когда «программа не видит службу», поэтому она есть в окне, а не только в журнале.
     /// </summary>
-    public string ChannelNoteRu => ChannelNote.BuildRu(
-        (_channel as NamedPipeEngineChannel)?.PipeName,
-        UsesLegacyPipe);
+    public string ChannelNoteRu => ChannelNote.BuildRu(ChannelName, UsesLegacyPipe);
+
+    /// <summary>Имя канала, по которому идёт разговор. <c>null</c> — канал не про именованный канал.</summary>
+    public string? ChannelName => (_channel as NamedPipeEngineChannel)?.PipeName;
 
     /// <summary>Версия протокола этой сборки окна.</summary>
     public static int SelfProtocolVersion => EngineProtocol.Version;
@@ -192,9 +202,25 @@ public sealed class EngineClient
         if (response.Ok)
         {
             AbsorbVersions(response.DataJson);
+            NoteChannelOnce();
         }
 
         return response;
+    }
+
+    /// <summary>
+    /// Одна строка в журнал запуска: каким именем окно говорит со службой. Пишется при первом удачном
+    /// ответе и только если есть куда писать — в проверках журнала нет, и это нормально.
+    /// </summary>
+    private void NoteChannelOnce()
+    {
+        if (_channelLogged || _note is null)
+        {
+            return;
+        }
+
+        _channelLogged = true;
+        _note("Канал службы: " + ChannelNote.BuildRu(ChannelName, UsesLegacyPipe));
     }
 
     /// <summary>Меняет ли команда настройки Windows или программы. Один список с каналом чтения службы:
