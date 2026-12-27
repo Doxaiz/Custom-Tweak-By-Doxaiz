@@ -126,11 +126,11 @@ public sealed class GameFlowDetector
 
             // Общий процесс (javaw.exe/java.exe) называется игрой только при доказательстве: совпал порт
             // или в заголовке окна стоит имя самой игры. Иначе — честный кандидат.
-            string? title = windowTitles is not null && windowTitles.TryGetValue(group.Key, out string? known)
+            string? windowTitle = windowTitles is not null && windowTitles.TryGetValue(group.Key, out string? known)
                 ? known
                 : null;
             string? titleProofRu = game is { RequiresPortMatch: true }
-                ? GameWindowMarkers.DescribeRu(exe, title)
+                ? GameWindowMarkers.DescribeRu(exe, windowTitle)
                 : null;
 
             bool portConfirmed = game is null || !game.RequiresPortMatch || game.MatchesPort(best.RemotePort);
