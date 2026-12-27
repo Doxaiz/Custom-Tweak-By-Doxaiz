@@ -1559,13 +1559,27 @@ jobs:
 
             ![Окно программы на живой Windows](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/app-window.png)
 
-            Снимки остальных разделов — в файлах этого выпуска: `app-tweaks.png`, `app-games.png`,
-            `app-journal.png`, `app-settings.png`, `app-about.png`. Их снимает та же живая проверка
-            на Windows, переключая разделы по-настоящему; если какой-то снимок не снялся, в журнале
-            прогона сказано, какой и почему, — выдумывать картинку вместо этого никто не станет.
+            Снимки остальных разделов снимает та же живая проверка на Windows, переключая разделы по-настоящему:
+
+            | Твики и наборы | Игры и маршруты | Журнал |
+            |---|---|---|
+            | ![Твики и наборы](https://github.com/Doxaiz/Custom-Tweak-By-Doxaiz/releases/download/v1.0.0/app-tweaks.png) | ![Игры и маршруты](https://github.com/Doxaiz/Custom-Tweak-By-Doxaiz/releases/download/v1.0.0/app-games.png) | ![Журнал](https://github.com/Doxaiz/Custom-Tweak-By-Doxaiz/releases/download/v1.0.0/app-journal.png) |
+            | **Настройки** | **О программе и служба** | **Файлы снимков** |
+            | ![Настройки](https://github.com/Doxaiz/Custom-Tweak-By-Doxaiz/releases/download/v1.0.0/app-settings.png) | ![О программе](https://github.com/Doxaiz/Custom-Tweak-By-Doxaiz/releases/download/v1.0.0/app-about.png) | Те же снимки лежат рядом с установщиком: `app-window.png`, `app-tweaks.png`, `app-games.png`, `app-journal.png`, `app-settings.png`, `app-about.png`. Не снялся — в журнале прогона сказано, какой и почему: выдумывать картинку вместо снимка никто не станет |
+
 
             Витрина интерфейса лежит в репозитории: `docs/custom-tweak-by-doxaiz.html` — откройте её в браузере,
             там та же программа, но без установки. Цифры на странице собираются из каталога проекта, а не вписаны руками.
+
+            ## Требования
+
+            | Что | Сколько нужно |
+            |---|---|
+            | Система | Windows 10 или Windows 11, только x64 |
+            | Права | Смотреть и запускать — обычные права. Менять систему может только служба: её ставит установщик от администратора |
+            | .NET | Установщику и `portable`-архиву не нужен; `compact`-архиву нужен [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+            | Куда ставится | Программа — в «C:\Program Files\Custom Tweak By Doxaiz», данные и журнал — в «%ProgramData%\CustomTweakByDoxaiz» |
+
 
             ## Что важно знать
 
