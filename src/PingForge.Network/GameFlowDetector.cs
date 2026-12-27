@@ -55,9 +55,19 @@ public sealed class GameFlowDetector
         _includeUnknownProcesses = includeUnknownProcesses;
     }
 
+    /// <summary>
+    /// Отобрать игровые потоки и назвать игры. Заголовки окон — необязательное доказательство для
+    /// процессов с общим именем файла (javaw.exe у Minecraft и у любой другой Java-программы).
+    /// </summary>
+    /// <param name="windowTitles">
+    /// Заголовки окон по идентификатору процесса. Необязательны, но именно они подтверждают игру у
+    /// общего процесса: у Minecraft на Java файл называется javaw.exe, как и у любой Java-программы,
+    /// а заголовок окна говорит правду — «Minecraft 1.20.1». Без заголовков поведение прежнее.
+    /// </param>
     public GameFlowDetectionReport Detect(
         IReadOnlyList<RawConnectionRow> rows,
-        IReadOnlyDictionary<int, string> processNames)
+        IReadOnlyDictionary<int, string> processNames,
+        IReadOnlyDictionary<int, string?>? windowTitles = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(processNames);
@@ -114,15 +124,28 @@ public sealed class GameFlowDetector
             string transport = best.Protocol == ConnectionProtocol.Udp ? "UDP" : "TCP";
             int score = ScoreForGame(best, game);
 
-            // Общий процесс (javaw.exe/java.exe) называется игрой только при совпадении порта.
-            bool portConfirmed = game is null || !game.RequiresPortMatch || game.MatchesPort(best.RemotePort);
+            // Общий процесс (javaw.exe/java.exe) называется игрой только при доказательстве: совпал порт
+            // или в заголовке окна стоит имя самой игры. Иначе — честный кандидат.
+            string? title = windowTitles is not null && windowTitles.TryGetValue(group.Key, out string? known)
+                ? known
+                : null;
+            string? titleProofRu = game is { RequiresPortMatch: true }
+                ? GameWindowMarkers.DescribeRu(exe, title)
+                : null;
 
-            if (game is not null && portConfirmed)
+            bool portConfirmed = game is null || !game.RequiresPortMatch || game.MatchesPort(best.RemotePort);
+            bool titleConfirmed = titleProofRu is not null;
+
+            if (game is not null && (portConfirmed || titleConfirmed))
             {
                 string tail = $"анти-чит: {game.AntiCheatName}";
                 if (game.MatchesPort(best.RemotePort))
                 {
                     tail = $"{tail}; порт {best.RemotePort} совпал с портом игры";
+                }
+                else if (titleConfirmed)
+                {
+                    tail = $"{tail}; {titleProofRu}";
                 }
 
                 games.Add(new DetectedGameFlow(
