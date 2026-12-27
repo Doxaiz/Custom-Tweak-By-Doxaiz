@@ -12,6 +12,8 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
 {
     private readonly IRawConnectionTableProvider _table;
     private readonly IProcessNameResolver _processNames;
+    private readonly IWindowTitleResolver? _windowTitles;
+    private readonly GameProcessCatalog _catalog;
     private readonly IRemotePeerTracker? _peerTracker;
     private readonly GameFlowDetector _detector;
     private readonly TimeSpan _peerMaxAge;
@@ -24,14 +26,17 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
         bool includeUnknownProcesses = false,
         IRemotePeerTracker? peerTracker = null,
         TimeSpan? peerMaxAge = null,
-        Func<DateTime>? clock = null)
+        Func<DateTime>? clock = null,
+        IWindowTitleResolver? windowTitles = null)
     {
         _table = table ?? throw new ArgumentNullException(nameof(table));
         _processNames = processNames ?? throw new ArgumentNullException(nameof(processNames));
+        _windowTitles = windowTitles;
+        _catalog = catalog ?? new GameProcessCatalog();
         _peerTracker = peerTracker;
         _peerMaxAge = peerMaxAge ?? TimeSpan.FromSeconds(30);
         _clock = clock ?? (() => DateTime.UtcNow);
-        _detector = new GameFlowDetector(catalog, includeUnknownProcesses);
+        _detector = new GameFlowDetector(_catalog, includeUnknownProcesses);
     }
 
     /// <summary>Полный отчёт: нужен интерфейсу, чтобы показать и «не из списка» тоже.</summary>
@@ -50,7 +55,38 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
             }
         }
 
-        return _detector.Detect(rows, names);
+        return _detector.Detect(rows, names, await ReadWindowTitlesAsync(names, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Заголовки окон — только там, где без них игру не подтвердить: процесс с общим именем файла
+    /// (javaw.exe). Спрашивать заголовок у каждой игры незачем: у них имя файла говорит само.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<int, string?>?> ReadWindowTitlesAsync(
+        IReadOnlyDictionary<int, string> names,
+        CancellationToken ct)
+    {
+        if (_windowTitles is null)
+        {
+            return null;
+        }
+
+        Dictionary<int, string?>? titles = null;
+
+        foreach ((int pid, string name) in names)
+        {
+            if (!_catalog.TryMatch(name, out KnownGame game) || !game.RequiresPortMatch)
+            {
+                continue;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            string? title = await _windowTitles.TryGetWindowTitleAsync(pid, ct).ConfigureAwait(false);
+            titles ??= new Dictionary<int, string?>();
+            titles[pid] = title;
+        }
+
+        return titles;
     }
 
     public async Task<IReadOnlyList<GameFlowInfo>> FindActiveGameFlowsAsync(CancellationToken ct = default)
