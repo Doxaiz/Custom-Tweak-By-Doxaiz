@@ -18,16 +18,19 @@ public class MinecraftLegacyLauncherTests
         new(ConnectionProtocol.Tcp, 6412, "192.168.1.50", 51235, "142.250.185.78", 443, "Established"),
     ];
 
-    private static GameFlowDetectionReport Detect(int port, string? title, string? path = null)
+    private static GameFlowDetectionReport Detect(
+        int port, string? title, string? path = null, string? commandLine = null)
     {
         var titles = new Dictionary<int, string?> { [6412] = title };
         var paths = path is null ? null : new Dictionary<int, string?> { [6412] = path };
+        var lines = commandLine is null ? null : new Dictionary<int, string?> { [6412] = commandLine };
 
         return new GameFlowDetector().Detect(
             Rows(port),
             new Dictionary<int, string> { [6412] = "javaw.exe" },
             titles,
-            paths);
+            paths,
+            lines);
     }
 
     [Fact]
@@ -89,6 +92,42 @@ public class MinecraftLegacyLauncherTests
             30000,
             null,
             @"C:\Program Files\JetBrains\IntelliJ IDEA\jbr\bin\javaw.exe");
+
+        Assert.Empty(report.Games);
+        UnknownGameCandidate candidate = Assert.Single(report.UnknownCandidates);
+        Assert.True(candidate.IsAmbiguousProcess);
+    }
+
+    [Fact]
+    public void Системная_Java_подтверждается_командной_строкой()
+    {
+        // Самая частая беда лаунчеров: клиент запускается системной Java, файл лежит в
+        // «C:\Program Files\Java\…» — ни имя, ни папка игру не выдают. Правду говорит командная
+        // строка: класс запуска клиента и папка игры.
+        GameFlowDetectionReport report = Detect(
+            30000,
+            null,
+            @"C:\Program Files\Java\jre1.8.0_411\bin\javaw.exe",
+            "\"C:\\Program Files\\Java\\jre1.8.0_411\\bin\\javaw.exe\" -Xmx2G " +
+            "-Djava.library.path=C:\\Users\\Doxaiz\\AppData\\Roaming\\.minecraft\\versions\\1.20.1 " +
+            "net.minecraft.client.main.Main --gameDir C:\\Users\\Doxaiz\\AppData\\Roaming\\.minecraft");
+
+        DetectedGameFlow flow = Assert.Single(report.Games);
+        Assert.Equal("Minecraft (Java)", flow.GameTitleRu);
+        Assert.Equal(30000, flow.Flow.RemotePort);
+        Assert.Contains("командной строкой", flow.ReasonRu, StringComparison.Ordinal);
+        Assert.DoesNotContain("совпал с портом игры", flow.ReasonRu, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Чужая_командная_строка_игру_не_подтверждает()
+    {
+        // Тот же javaw.exe, но запущен как чужая программа: «java» в строке ничего не доказывает.
+        GameFlowDetectionReport report = Detect(
+            30000,
+            null,
+            @"C:\Program Files\Java\jre1.8.0_411\bin\javaw.exe",
+            "javaw.exe -jar C:\\Tools\\mytool.jar --server 10.0.0.5");
 
         Assert.Empty(report.Games);
         UnknownGameCandidate candidate = Assert.Single(report.UnknownCandidates);

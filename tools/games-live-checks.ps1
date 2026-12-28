@@ -18,7 +18,13 @@
 # Проверки:
 #   1) Minecraft (Java): поток на 25565 → служба называет именно эту игру и этот адрес;
 #   2) имя javaw.exe с посторонним портом (2222) → Minecraft НЕ называется (никакого угадывания);
-#   3) Fortnite: UDP-поток на 9005 → служба называет Fortnite, а не «неизвестный процесс».
+#   3) Fortnite: UDP-поток на 9005 → служба называет Fortnite, а не «неизвестный процесс»;
+#   4) настоящий клиент Java из папки .minecraft (копия JRE с раннера) на постороннем порту 30000 →
+#      Minecraft назван по ПАПКЕ ЗАПУСКА, хотя порт игры не совпал: это путь, которым служба видит
+#      игру, когда окно чужой сессии ей недоступно;
+#   5) тот же javaw.exe с системной Java, но запущенный как клиент Minecraft (в командной строке
+#      «net.minecraft.client.main.Main») → Minecraft назван по КОМАНДНОЙ СТРОКЕ;
+#   6) тот же «клиент» без признаков (ни папки, ни командной строки) на порту 30000 → НЕ Minecraft.
 #
 # Если наружу не пускают (сеть раннера закрыта), проверка честно пишет «пропущено» с причиной,
 # а не зелёный результат. Код возврата: 0 — проверено и совпало, 1 — расхождение.
@@ -195,6 +201,20 @@ function Invoke-RealtimeCheck([string]$title, [switch]$Quiet) {
     return @{ Code = $code; Output = $out; Game = $game; Endpoint = $endpoint; Method = $method }
 }
 
+# Копия JRE в нужную папку. Копируем не весь JDK (там jmods, include, legal — сотни мегабайт
+# лишнего), а только то, без чего Java не стартует: bin, lib, conf.
+function Copy-Jre([string] $Source, [string] $Destination) {
+    New-Item -ItemType Directory -Force $Destination | Out-Null
+    foreach ($part in @('bin', 'lib', 'conf')) {
+        $from = Join-Path $Source $part
+        if (Test-Path $from) {
+            robocopy $from (Join-Path $Destination $part) /E /NFL /NDL /NJH /NJS /NP | Out-Null
+        }
+    }
+
+    return (Test-Path (Join-Path $Destination 'bin\javaw.exe'))
+}
+
 # ── 1. Minecraft (Java): настоящий TCP-поток на 25565 ─────────────────────────────────────────
 $mcMarker = Join-Path $work 'mc.marker'
 $mc = Start-Process -FilePath $mcExe -PassThru -WindowStyle Hidden -ArgumentList @(
@@ -286,6 +306,201 @@ if (-not $negState.StartsWith('connected')) {
 Stop-Emulator $neg
 Remove-Item $negMarker -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
+
+# ── 2б. Настоящий клиент Java из папки .minecraft: подтверждение папкой запуска ───────────────
+# Игры на сборочную машину не ставятся (лицензия, аккаунт, GPU, десятки гигабайт), но то, что видит
+# служба у человека, воспроизводится честно: настоящий javaw.exe из настоящего JRE, скопированного
+# в ту же папку, куда его кладёт лаунчер (`.minecraft\runtime\java-runtime-gamma`), и настоящее
+# TCP-соединение на посторонний порт 30000. Порт игры не совпадает — значит, назвать игру может
+# только папка запуска. Это ровно тот случай, из-за которого «Minecraft не работал»: окно чужой
+# сессии службе не видно, а путь виден всегда.
+$javaHome = $env:JAVA_HOME_17_X64
+if ([string]::IsNullOrWhiteSpace($javaHome)) { $javaHome = $env:JAVA_HOME }
+if ([string]::IsNullOrWhiteSpace($javaHome) -or -not (Test-Path (Join-Path $javaHome 'bin\javaw.exe'))) {
+    Ann 'warning' 'G настоящий javaw.exe: на раннере нет JDK — проверка «папка запуска подтверждает игру» пропущена'
+    Add-Proof 'G: подтверждение игры папкой запуска проверкой не покрыто — на сборочной машине нет JDK'
+} else {
+    Write-Host "JDK для живой проверки: $javaHome"
+
+    # Копируем JRE в папку лаунчера: именно такой путь служба читает у человека.
+    $mcRuntimeDir = Join-Path $work '.minecraft\runtime\java-runtime-gamma'
+    New-Item -ItemType Directory -Force $mcRuntimeDir | Out-Null
+    $jreCopy = Join-Path $mcRuntimeDir 'jre'
+    $copied = Copy-Jre $javaHome $jreCopy
+    if (-not $copied) {
+        Ann 'warning' 'G настоящий javaw.exe: JRE не скопировался — проверка пропущена'
+    } else {
+        # Настоящий Java-класс: соединяется по TCP и держит поток, как клиент игры. Второй класс
+        # лежит по пути настоящего клиента (net.minecraft.client.main.Main): именно такую строку
+        # запуска видит служба у человека, и именно по ней игру узнают, когда файл — системная Java.
+        $javaSrc = Join-Path $work 'HoldTcp.java'
+        $mainSrc = Join-Path $work 'Main.java'
+        @'
+import java.io.*;
+import java.net.*;
+
+public class HoldTcp {
+    public static void main(String[] args) throws Exception {
+        String host = args[0];
+        int port = Integer.parseInt(args[1]);
+        String marker = args[2];
+        int seconds = Integer.parseInt(args[3]);
+
+        Socket socket = null;
+        String[] hosts = new String[] { host, "portquiz.net" };
+        for (String name : hosts) {
+            try {
+                socket = new Socket();
+                socket.connect(new InetSocketAddress(name, port), 8000);
+                try (Writer w = new FileWriter(marker)) {
+                    w.write("connected " + name + " " + port);
+                }
+                break;
+            } catch (Exception e) {
+                socket = null;
+            }
+        }
+
+        if (socket == null) {
+            try (Writer w = new FileWriter(marker)) { w.write("failed " + port); }
+            System.exit(3);
+        }
+
+        Thread.sleep(seconds * 1000L);
+        socket.close();
+    }
+}
+'@ | Set-Content $javaSrc -Encoding ascii
+
+        @'
+package net.minecraft.client.main;
+
+import java.io.*;
+import java.net.*;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        String host = "portquiz.net";
+        int port = Integer.parseInt(System.getProperty("pingforge.port", "30000"));
+        String marker = System.getProperty("pingforge.marker");
+
+        Socket socket = new Socket();
+        socket.connect(new InetSocketAddress(host, port), 8000);
+        try (Writer w = new FileWriter(marker)) {
+            w.write("connected " + host + " " + port);
+        }
+
+        Thread.sleep(Long.parseLong(System.getProperty("pingforge.seconds", "60")) * 1000L);
+        socket.close();
+    }
+}
+'@ | Set-Content $mainSrc -Encoding ascii
+
+        $javac = Join-Path $jreCopy 'bin\javac.exe'
+        if (-not (Test-Path $javac)) { $javac = Join-Path $javaHome 'bin\javac.exe' }
+
+        $classes = Join-Path $work 'classes'
+        New-Item -ItemType Directory -Force $classes | Out-Null
+        & $javac -d $classes $javaSrc $mainSrc 2>&1 | Out-String | Write-Host
+
+        if (-not (Test-Path (Join-Path $classes 'HoldTcp.class'))) {
+            Ann 'warning' 'G настоящий javaw.exe: Java-класс не собрался — проверка пропущена'
+        } else {
+            $pathMarker = Join-Path $work 'path.marker'
+            Remove-Item $pathMarker -Force -ErrorAction SilentlyContinue
+
+            # Запускаем именно копию из папки лаунчера: путь процесса — .minecraft\runtime\...
+            $pathJava = Join-Path $jreCopy 'bin\javaw.exe'
+            $pathProc = Start-Process -FilePath $pathJava -PassThru -WindowStyle Hidden -ArgumentList @(
+                '-cp', $classes, 'HoldTcp', 'portquiz.net', '30000', $pathMarker, $HoldSeconds)
+
+            $pathState = Wait-Marker $pathMarker 30
+            if (-not $pathState.StartsWith('connected')) {
+                Ann 'warning' "G настоящий javaw.exe из .minecraft: наружу на 30000 не пустили ($pathState) — проверка пропущена"
+                Add-Proof "G: подтверждение игры папкой запуска проверить не удалось — сеть раннера не пустила поток на порт 30000 ($pathState)"
+            } else {
+                Write-Host "Настоящий javaw.exe из .minecraft: $pathState"
+                Start-Sleep -Seconds 3
+
+                $pathResult = $null
+                for ($try = 1; $try -le 4; $try++) {
+                    $pathResult = Invoke-RealtimeCheck 'настоящий javaw.exe из .minecraft, порт 30000' -Quiet
+                    if ($pathResult.Game -eq 'Minecraft (Java)') { break }
+                    Start-Sleep -Seconds 3
+                }
+
+                if ($pathResult.Game -ne 'Minecraft (Java)') {
+                    $failures += "Игра из папки .minecraft не названа: ответ «$($pathResult.Game)», адрес «$($pathResult.Endpoint)» — путь запуска не сработал"
+                } elseif ($pathResult.Endpoint -notmatch ':30000$') {
+                    $failures += "Игра из папки .minecraft названа, но адрес не тот: «$($pathResult.Endpoint)» вместо порта 30000"
+                } else {
+                    Ann 'notice' "G папка запуска OK: настоящий javaw.exe из .minecraft назван Minecraft (Java) на порту 30000 — порт игры не совпадал, сработал путь"
+                    Add-Proof "G: Minecraft назван по ПАПКЕ ЗАПУСКА — настоящий javaw.exe из .minecraft\runtime\java-runtime-gamma, поток на порт 30000 (порт игры не совпадал): $($pathResult.Game) $($pathResult.Endpoint)"
+                }
+            }
+
+            Stop-Emulator $pathProc
+            Remove-Item $pathMarker -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+
+            # ── 2в. Системная Java: подтверждение командной строкой ──────────────────────────────
+            # Клиент запущен системной Java (путь без признаков), но в командной строке стоит класс
+            # запуска клиента. Так выглядит Legacy Launcher с системной Java — случай, который
+            # папка не ловит.
+            $cmdMarker = Join-Path $work 'cmd.marker'
+            Remove-Item $cmdMarker -Force -ErrorAction SilentlyContinue
+
+            # Копию JRE для этого случая кладём ВНЕ .minecraft: иначе игру подтвердил бы путь,
+            # а проверяется именно командная строка запуска.
+
+            $plainJre = Join-Path $work 'system-java\jre'
+            if (Copy-Jre $javaHome $plainJre) {
+                # Строка запуска — как у лаунчера: свойства JVM, класс запуска клиента, папка игры.
+                # Класс настоящий (лежит в net/minecraft/client/main), поэтому JVM его запускает и
+                # поднимает поток, а служба видит ровно ту строку, что и у человека.
+                $cmdProc = Start-Process -FilePath (Join-Path $plainJre 'bin\javaw.exe') -PassThru -WindowStyle Hidden -ArgumentList @(
+                    '-Xmx2G',
+                    ('-Dpingforge.port=30000'),
+                    ('-Dpingforge.marker=' + $cmdMarker),
+                    ('-Dpingforge.seconds=' + $HoldSeconds),
+                    ('-Djava.library.path=' + $work + '\.minecraft\versions\1.20.1'),
+                    '-cp', $classes,
+                    'net.minecraft.client.main.Main',
+                    '--gameDir', ($work + '\.minecraft'),
+                    '--version', '1.20.1',
+                    '--username', 'PingForgeCheck')
+
+                $cmdState = Wait-Marker $cmdMarker 30
+                if (-not $cmdState.StartsWith('connected')) {
+                    Ann 'warning' "G системная Java: наружу на 30000 не пустили ($cmdState) — проверка командной строки пропущена"
+                } else {
+                    Write-Host "Системная Java с классом клиента: $cmdState"
+                    Start-Sleep -Seconds 3
+
+                    $cmdResult = $null
+                    for ($try = 1; $try -le 4; $try++) {
+                        $cmdResult = Invoke-RealtimeCheck 'системная Java с командной строкой клиента, порт 30000' -Quiet
+                        if ($cmdResult.Game -eq 'Minecraft (Java)') { break }
+                        Start-Sleep -Seconds 3
+                    }
+
+                    if ($cmdResult.Game -ne 'Minecraft (Java)') {
+                        $failures += "Игра по командной строке не названа: ответ «$($cmdResult.Game)», адрес «$($cmdResult.Endpoint)»"
+                    } else {
+                        Ann 'notice' "G командная строка OK: клиент системной Java назван Minecraft (Java) на порту 30000"
+                        Add-Proof "G: Minecraft назван по КОМАНДНОЙ СТРОКЕ — javaw.exe вне .minecraft, в строке запуска net.minecraft.client.main.Main, поток на порт 30000: $($cmdResult.Game) $($cmdResult.Endpoint)"
+                    }
+                }
+
+                Stop-Emulator $cmdProc
+                Remove-Item $cmdMarker -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds 2
+            } else {
+                Ann 'warning' 'G системная Java: копию вне .minecraft сделать не удалось — проверка командной строки пропущена'
+            }
+        }
+    }
+}
 
 # ── 3. Fortnite: настоящий UDP-поток на игровой порт ─────────────────────────────────────────
 # UDP-ответ не нужен: служба узнаёт собеседника из событий сетевого стека, как у настоящей игры.

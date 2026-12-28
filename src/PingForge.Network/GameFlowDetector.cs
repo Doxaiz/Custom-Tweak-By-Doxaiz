@@ -66,6 +66,11 @@ public sealed class GameFlowDetector
     /// общего процесса: у Minecraft на Java файл называется javaw.exe, как и у любой Java-программы,
     /// а заголовок окна говорит правду — «Minecraft 1.20.1». Без заголовков поведение прежнее.
     /// </param>
+    /// <param name="processCommandLines">
+    /// Командные строки процессов. Нужны для случая, который не покрывает путь: лаунчер запускает клиент
+    /// системной Java, файл лежит в «Program Files\Java\…», а класс запуска в командной строке говорит
+    /// правду — <c>net.minecraft.client.main.Main</c>.
+    /// </param>
     /// <param name="processPaths">
     /// Полные пути файлов процессов. Второе доказательство того же рода, но доступное службе:
     /// команда в системной сессии чужих окон не видит, а путь читает всегда. Папка <c>.minecraft</c>
@@ -75,7 +80,8 @@ public sealed class GameFlowDetector
         IReadOnlyList<RawConnectionRow> rows,
         IReadOnlyDictionary<int, string> processNames,
         IReadOnlyDictionary<int, string?>? windowTitles = null,
-        IReadOnlyDictionary<int, string?>? processPaths = null)
+        IReadOnlyDictionary<int, string?>? processPaths = null,
+        IReadOnlyDictionary<int, string?>? processCommandLines = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(processNames);
@@ -141,18 +147,26 @@ public sealed class GameFlowDetector
                 ? knownPath
                 : null;
 
+            string? commandLine = processCommandLines is not null && processCommandLines.TryGetValue(group.Key, out string? knownLine)
+                ? knownLine
+                : null;
+
             string? titleProofRu = game is { RequiresPortMatch: true }
                 ? GameWindowMarkers.DescribeRu(exe, windowTitle)
                 : null;
             string? pathProofRu = game is { RequiresPortMatch: true }
                 ? GamePathMarkers.DescribeRu(exe, processPath)
                 : null;
+            string? commandProofRu = game is { RequiresPortMatch: true }
+                ? GameCommandLineMarkers.DescribeRu(exe, commandLine)
+                : null;
 
             bool portConfirmed = game is null || !game.RequiresPortMatch || game.MatchesPort(best.RemotePort);
             bool titleConfirmed = titleProofRu is not null;
             bool pathConfirmed = pathProofRu is not null;
+            bool commandConfirmed = commandProofRu is not null;
 
-            if (game is not null && (portConfirmed || titleConfirmed || pathConfirmed))
+            if (game is not null && (portConfirmed || titleConfirmed || pathConfirmed || commandConfirmed))
             {
                 string tail = $"анти-чит: {game.AntiCheatName}";
                 if (game.MatchesPort(best.RemotePort))
@@ -172,6 +186,11 @@ public sealed class GameFlowDetector
                     tail = $"{tail}; {pathProofRu}";
                 }
 
+                if (commandConfirmed)
+                {
+                    tail = $"{tail}; {commandProofRu}";
+                }
+
                 games.Add(new DetectedGameFlow(
                     new GameFlowInfo(group.Key, exe, game.TitleRu, best.RemoteAddress, best.RemotePort, transport, game.AntiCheat),
                     score,
@@ -186,7 +205,7 @@ public sealed class GameFlowDetector
             string reasonRu = game is null
                 ? "Процесса нет в списке известных игр — название по имени файла не угадываем."
                 : $"Процесс «{exe}» общий для многих программ: игру «{game.TitleRu}» подтверждает порт " +
-                  $"({game.DescribePortsRu()}), заголовок окна или папка запуска, а здесь не совпало ни то, ни другое. " +
+                  $"({game.DescribePortsRu()}), заголовок окна, папка или командная строка запуска, а здесь не совпало ничего. " +
                   "Название по имени файла не угадываем — иначе маршрут ушёл бы в чужое соединение.";
 
             if (_includeUnknownProcesses)
