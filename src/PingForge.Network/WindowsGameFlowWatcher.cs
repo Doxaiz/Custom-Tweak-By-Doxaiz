@@ -14,6 +14,7 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
     private readonly IProcessNameResolver _processNames;
     private readonly IWindowTitleResolver? _windowTitles;
     private readonly IProcessPathResolver? _processPaths;
+    private readonly IProcessCommandLineResolver? _processCommandLines;
     private readonly GameProcessCatalog _catalog;
     private readonly IRemotePeerTracker? _peerTracker;
     private readonly GameFlowDetector _detector;
@@ -29,12 +30,14 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
         TimeSpan? peerMaxAge = null,
         Func<DateTime>? clock = null,
         IWindowTitleResolver? windowTitles = null,
-        IProcessPathResolver? processPaths = null)
+        IProcessPathResolver? processPaths = null,
+        IProcessCommandLineResolver? processCommandLines = null)
     {
         _table = table ?? throw new ArgumentNullException(nameof(table));
         _processNames = processNames ?? throw new ArgumentNullException(nameof(processNames));
         _windowTitles = windowTitles;
         _processPaths = processPaths;
+        _processCommandLines = processCommandLines;
         _catalog = catalog ?? new GameProcessCatalog();
         _peerTracker = peerTracker;
         _peerMaxAge = peerMaxAge ?? TimeSpan.FromSeconds(30);
@@ -58,11 +61,14 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
             }
         }
 
+        IReadOnlyDictionary<int, string?>? paths = await ReadProcessPathsAsync(names, ct).ConfigureAwait(false);
+
         return _detector.Detect(
             rows,
             names,
             await ReadWindowTitlesAsync(names, ct).ConfigureAwait(false),
-            await ReadProcessPathsAsync(names, ct).ConfigureAwait(false));
+            paths,
+            await ReadCommandLinesAsync(names, paths, ct).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -125,6 +131,46 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
         }
 
         return paths;
+    }
+
+    /// <summary>
+    /// Командные строки — только для процессов с общим именем и только там, где папка запуска игру
+    /// не подтвердила: лаунчер мог запустить клиент системной Java, и тогда правду говорит класс запуска.
+    /// Чтение идёт из службы через CIM, поэтому занимает время; спрашиваем по одной штуке и только
+    /// когда путь молчит.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<int, string?>?> ReadCommandLinesAsync(
+        IReadOnlyDictionary<int, string> names,
+        IReadOnlyDictionary<int, string?>? paths,
+        CancellationToken ct)
+    {
+        if (_processCommandLines is null)
+        {
+            return null;
+        }
+
+        Dictionary<int, string?>? lines = null;
+
+        foreach ((int pid, string name) in names)
+        {
+            if (!_catalog.TryMatch(name, out KnownGame game) || !game.RequiresPortMatch)
+            {
+                continue;
+            }
+
+            if (paths is not null && paths.TryGetValue(pid, out string? knownPath)
+                && GamePathMarkers.ConfirmsGame(name, knownPath))
+            {
+                continue;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            string? line = await _processCommandLines.TryGetCommandLineAsync(pid, ct).ConfigureAwait(false);
+            lines ??= new Dictionary<int, string?>();
+            lines[pid] = line;
+        }
+
+        return lines;
     }
 
     public async Task<IReadOnlyList<GameFlowInfo>> FindActiveGameFlowsAsync(CancellationToken ct = default)

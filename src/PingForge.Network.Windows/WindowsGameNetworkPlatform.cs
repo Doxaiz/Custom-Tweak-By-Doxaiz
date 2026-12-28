@@ -36,6 +36,7 @@ public sealed class WindowsGameNetworkPlatform : IDisposable
         var processNames = new Win32ProcessNameResolver();
         ProcessNames = processNames;
         ProcessPaths = processNames;
+        ProcessCommandLines = new PowerShellProcessCommandLineResolver(_platform.Command);
         WindowTitles = new Win32WindowTitleResolver();
         RouteTable = new RoutePrintTableReader(_platform.Command);
 
@@ -46,7 +47,8 @@ public sealed class WindowsGameNetworkPlatform : IDisposable
             includeUnknownProcesses,
             peerTracker,
             windowTitles: WindowTitles,
-            processPaths: ProcessPaths);
+            processPaths: ProcessPaths,
+            processCommandLines: ProcessCommandLines);
 
         RouteActions = new RouteForGameActionRunner(
             _platform.Command,
@@ -68,9 +70,16 @@ public sealed class WindowsGameNetworkPlatform : IDisposable
 
     /// <summary>
     /// Пути файлов процессов: папка запуска подтверждает игру там, где заголовка нет.
+    /// А командная строка — там, где нет и папки: клиент запущен системной Java.
     /// Из службы окна чужой сессии не видны, а путь читается всегда.
     /// </summary>
     public IProcessPathResolver ProcessPaths { get; }
+
+    /// <summary>
+    /// Командные строки процессов: класс запуска клиента подтверждает игру, когда файл лежит в системной
+    /// Java. Читается через CIM — служба видит процессы всех сессий.
+    /// </summary>
+    public IProcessCommandLineResolver ProcessCommandLines { get; }
 
     public IRouteTableReader RouteTable { get; }
 

@@ -81,3 +81,70 @@ public static class GamePathMarkers
         return trimmed.Length <= limit ? trimmed : "…" + trimmed[^limit..];
     }
 }
+
+/// <summary>
+/// Командная строка процесса. Третье доказательство того же рода, но для случая, который не покрывает
+/// путь: лаунчер запускает клиент <b>системной</b> Java — тогда файл лежит в «Program Files\Java\…»,
+/// а по имени и пути игру не узнать. Зато в командной строке стоит класс запуска
+/// <c>net.minecraft.client.main.Main</c> и папка игры. Читается из службы (CIM видит чужие процессы),
+/// поэтому работает и там, где окна не видны.
+/// </summary>
+public interface IProcessCommandLineResolver
+{
+    /// <summary>Командная строка процесса либо <c>null</c>, если прочитать не удалось.</summary>
+    Task<string?> TryGetCommandLineAsync(int processId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Признаки игры в командной строке для процессов, чьё имя файла общее. Правило узкое: только класс
+/// запуска клиента или его папка. Слово «java» в командной строке не доказывает ничего.
+/// </summary>
+public static class GameCommandLineMarkers
+{
+    /// <summary>Части командной строки (нижний регистр), которых достаточно, чтобы назвать процесс Minecraft.</summary>
+    private static readonly string[] MinecraftMarkers =
+    [
+        "net.minecraft.client.main",
+        "--gamedir",
+        ".minecraft",
+        "legacylauncher",
+        "tlauncher",
+        "prismlauncher",
+        "multimc",
+        "modrinth",
+        "curseforge",
+        "sklauncher",
+        "atlauncher",
+    ];
+
+    /// <summary>Подтверждает ли командная строка игру для этого процесса.</summary>
+    public static bool ConfirmsGame(string? processName, string? commandLine)
+    {
+        if (string.IsNullOrWhiteSpace(processName) || string.IsNullOrWhiteSpace(commandLine))
+        {
+            return false;
+        }
+
+        string exe = GameProcessCatalog.Normalize(processName);
+        if (exe is not ("javaw.exe" or "java.exe"))
+        {
+            return false;
+        }
+
+        string line = commandLine.ToLowerInvariant();
+        return MinecraftMarkers.Any(marker => line.Contains(marker, StringComparison.Ordinal));
+    }
+
+    /// <summary>Как назвать подтверждение человеку; <c>null</c> — подтверждения нет.</summary>
+    public static string? DescribeRu(string? processName, string? commandLine)
+    {
+        if (!ConfirmsGame(processName, commandLine))
+        {
+            return null;
+        }
+
+        string line = commandLine!.ToLowerInvariant();
+        string marker = MinecraftMarkers.First(m => line.Contains(m, StringComparison.Ordinal));
+        return $"игра подтверждена командной строкой («{marker}»): имя {GameProcessCatalog.Normalize(processName!)} общее, а запуск говорит, что это клиент Minecraft";
+    }
+}
