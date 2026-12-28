@@ -24,7 +24,9 @@
 #      игру, когда окно чужой сессии ей недоступно;
 #   5) тот же javaw.exe с системной Java, но запущенный как клиент Minecraft (в командной строке
 #      «net.minecraft.client.main.Main») → Minecraft назван по КОМАНДНОЙ СТРОКЕ;
-#   6) тот же «клиент» без признаков (ни папки, ни командной строки) на порту 30000 → НЕ Minecraft.
+#   6) тот же «клиент» без признаков (ни папки, ни командной строки) на порту 30000 → НЕ Minecraft;
+#   7) ВСЕ игры каталога: для каждой запускается настоящий процесс с её именем и настоящее соединение —
+#      служба обязана назвать именно эту игру (список берётся у `--catalog-games`, а не из копии здесь).
 #
 # Если наружу не пускают (сеть раннера закрыта), проверка честно пишет «пропущено» с причиной,
 # а не зелёный результат. Код возврата: 0 — проверено и совпало, 1 — расхождение.
@@ -507,6 +509,109 @@ public class Main {
                 Ann 'warning' 'G системная Java: копию вне .minecraft сделать не удалось — проверка командной строки пропущена'
             }
         }
+    }
+}
+
+# ── 2г. Все игры каталога: служба называет каждую по её собственному процессу ────────────────
+# Список берётся у самой программы (`--catalog-games` печатает то, что знает детектор), а не из
+# копии в этом скрипте: проверка со своей копией списка доказывает только совпадение копии.
+# Для каждой игры запускается настоящий процесс с её именем и настоящее TCP-соединение. Игры,
+# которым порт не обязателен, называются по имени файла — им годится любой рабочий порт; игре,
+# которой нужен именно её порт (Minecraft на Java), даётся её порт, и она проверена отдельно выше.
+$gamesJson = (& $SmokePath '--catalog-games' 2>&1 | Out-String)
+$catalogGames = @()
+try {
+    $catalogGames = @($gamesJson | ConvertFrom-Json)
+} catch {
+    $failures += "Список игр у проверяющего инструмента не разобрался: $($_.Exception.Message)"
+}
+
+if ($catalogGames.Count -eq 0) {
+    $failures += 'Список игр пуст — проверять нечего (это ошибка проверки, а не «игр нет»)'
+} else {
+    $neutralPort = 30000
+    $gameRows = New-Object System.Collections.Generic.List[string]
+    $namedCount = 0
+    $skippedRu = New-Object System.Collections.Generic.List[string]
+    $notNamed = New-Object System.Collections.Generic.List[string]
+
+    foreach ($game in $catalogGames) {
+        $exeName = [string]$game.processName
+        $title = [string]$game.titleRu
+
+        # Minecraft на Java проверен отдельными случаями выше: порт, папка запуска, командная строка.
+        if ($exeName -eq 'javaw.exe') {
+            $gameRows.Add("$title ($exeName): отдельные случаи выше — порт 25565, папка запуска, командная строка")
+            continue
+        }
+
+        $port = $neutralPort
+        if ($game.requiresPortMatch -and @($game.ports).Count -gt 0) {
+            $port = [int]@($game.ports)[0]
+        }
+
+        $exePath = Join-Path $work ("bin\" + $exeName)
+        New-Item -ItemType Directory -Force (Split-Path $exePath) | Out-Null
+        if (-not (Test-Path $exePath)) {
+            Copy-Item $shell $exePath -Force
+        }
+
+        $marker = Join-Path $work ('game-' + ([guid]::NewGuid().ToString('N').Substring(0, 8)) + '.marker')
+        Remove-Item $marker -Force -ErrorAction SilentlyContinue
+
+        $proc = Start-Process -FilePath $exePath -PassThru -WindowStyle Hidden -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $tcpScript,
+            '-Target', 'portquiz.net', '-Port', $port, '-Marker', $marker, '-HoldSeconds', $HoldSeconds)
+
+        $state = Wait-Marker $marker 25
+        if (-not $state.StartsWith('connected')) {
+            # Порт не пустили с раннера — это пропуск с причиной, а не «игра не называется».
+            $skippedRu.Add("$title ($exeName, порт $port): $state")
+            $gameRows.Add("$title ($exeName, порт $port): ПРОПУСК — наружу не пустили ($state)")
+            Stop-Emulator $proc
+            Remove-Item $marker -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+            continue
+        }
+
+        Start-Sleep -Seconds 2
+        $shown = $null
+        for ($try = 1; $try -le 3; $try++) {
+            $shown = Invoke-RealtimeCheck "игра «$title», процесс $exeName, порт $port" -Quiet
+            if ($shown.Game -eq $title) { break }
+            Start-Sleep -Seconds 2
+        }
+
+        if ($shown.Game -eq $title) {
+            $namedCount++
+            $gameRows.Add("$title ($exeName, порт $port): названа — $($shown.Endpoint)")
+        } else {
+            $notNamed.Add("$title ($exeName, порт $port) — служба ответила «$($shown.Game)», адрес «$($shown.Endpoint)»")
+            $gameRows.Add("$title ($exeName, порт $port): РАСХОЖДЕНИЕ — служба ответила «$($shown.Game)»")
+        }
+
+        Stop-Emulator $proc
+        Remove-Item $marker -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+    }
+
+    Write-Host '── Все игры каталога'
+    foreach ($row in $gameRows) { Write-Host "   $row" }
+
+    if ($notNamed.Count -gt 0) {
+        foreach ($miss in $notNamed) { $failures += "игра не названа: $miss" }
+    }
+
+    if ($skippedRu.Count -gt 0) {
+        Ann 'warning' ("G все игры: пропущено $($skippedRu.Count) — сеть раннера не пустила поток: " + ($skippedRu -join '; '))
+    }
+
+    Ann 'notice' "G все игры каталога: названо $namedCount из $($catalogGames.Count), пропущено $($skippedRu.Count), расхождений $($notNamed.Count)"
+
+    if ($namedCount -gt 0 -and $notNamed.Count -eq 0) {
+        Add-Proof "G: служба назвала каждую игру каталога по её собственному процессу — $namedCount из $($catalogGames.Count) (остальные проверены отдельными случаями или пропущены сетью раннера)"
+    } elseif ($notNamed.Count -gt 0) {
+        Add-Proof ("G: не все игры названы — расхождения: " + ($notNamed -join '; '))
     }
 }
 
