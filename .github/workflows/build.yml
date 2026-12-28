@@ -620,6 +620,13 @@ jobs:
 
               $script:mapLines.Add('')
               $script:mapLines.Add("Элементов: $total; правее края окна: $pastRight; ниже видимой части (прокрутка): $belowFold.")
+
+              # Если координаты считаны не от окна, элементы уезжают в минус. Это ошибка замера,
+              # а не вёрстки, и её надо назвать, иначе карту читают как «окно сломано».
+              $aboveTop = @($rows | Where-Object { $_.Y -lt -8 }).Count
+              if ($rows.Count -gt 0 -and $aboveTop -gt [Math]::Max(3, [Math]::Floor($rows.Count / 5))) {
+                $script:mapLines.Add("**Координаты не от окна:** выше верхнего края $aboveTop из $($rows.Count) — начало координат задано неверно, вёрстку по этой карте не судят.")
+              }
               $script:mapLines.Add('')
               foreach ($row in ($rows | Sort-Object Y, X | Select-Object -First 24)) {
                 $script:mapLines.Add(('- x={0,4} y={1,4} {2,4}×{3,-4} {4,-10} {5}' -f $row.X, $row.Y, $row.W, $row.H, $row.Type, $row.Name))
@@ -665,7 +672,12 @@ jobs:
           [PfWin]::GetWindowRect($handle, [ref]$rect) | Out-Null
           $width = $rect.Right - $rect.Left
           $height = $rect.Bottom - $rect.Top
-          Write-Host "  окно: ${width}×${height} в точке $($rect.Left),$($rect.Top)"
+          # Начало координат окна — в собственные переменные: ниже в этом же шаге $rect
+          # переиспользуется замером вёрстки, и во втором прогоне карта четырёх разделов уехала
+          # ровно на (26, 672) — в точку подвала окна. Карта это и показала отрицательными Y.
+          $winLeft = [int]$rect.Left
+          $winTop = [int]$rect.Top
+          Write-Host "  окно: ${width}×${height} в точке $winLeft,$winTop"
 
           $bitmap = New-Object System.Drawing.Bitmap $width, $height
           $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
@@ -675,13 +687,13 @@ jobs:
           $graphics.ReleaseHdc($hdc)
           if (-not $printed) {
             Write-Host '  PrintWindow не смог — снимаю с экрана'
-            $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $width, $height))
+            $graphics.CopyFromScreen($winLeft, $winTop, 0, 0, (New-Object System.Drawing.Size $width, $height))
           }
           $shot = Join-Path (Get-Location) 'dist\app-window.png'
           $bitmap.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
           $graphics.Dispose(); $bitmap.Dispose()
           Write-Host "  [есть] снимок окна: $shot"
-          Add-ScreenMap $shot 'Окно программы' $root $rect.Left $rect.Top
+          Add-ScreenMap $shot 'Окно программы' $root $winLeft $winTop
 
           # Снимки остальных разделов. «Посмотреть на окно» должно значить «посмотреть на окно»,
           # а не на макет в браузере: макет рисует текст по-своему, и расхождения видны только здесь.
@@ -716,14 +728,14 @@ jobs:
                 $ok = [PfWin]::PrintWindow($handle, $hdc2, 2)
                 $g.ReleaseHdc($hdc2)
                 if (-not $ok) {
-                  $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $width, $height))
+                  $g.CopyFromScreen($winLeft, $winTop, 0, 0, (New-Object System.Drawing.Size $width, $height))
                 }
                 $file = Join-Path (Get-Location) ('dist\' + $section[1])
                 $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
                 $g.Dispose(); $bmp.Dispose()
                 $shots += $section[1]
                 Write-Host "  [есть] снимок раздела: $($section[0]) → $($section[1])"
-                Add-ScreenMap $file $section[0] $root $rect.Left $rect.Top
+                Add-ScreenMap $file $section[0] $root $winLeft $winTop
 
                 # Вёрстку видно только на картинке, а картинку из песочницы не открыть. Поэтому
                 # окно само называет размеры: самый высокий текстовый блок на экране «Твики» —
@@ -753,9 +765,9 @@ jobs:
                     $tallest = 0
                     $tallestName = ''
                     foreach ($t in $texts) {
-                      $rect = $t.Current.BoundingRectangle
-                      if ($rect.IsEmpty) { continue }
-                      $h = $rect.Height
+                      $textRect = $t.Current.BoundingRectangle
+                      if ($textRect.IsEmpty) { continue }
+                      $h = $textRect.Height
                       if ([double]::IsNaN($h) -or [double]::IsInfinity($h)) { continue }
                       $hi = [int][Math]::Round($h)
                       if ($hi -le 0) { continue }
@@ -771,9 +783,9 @@ jobs:
                       foreach ($t in $all) {
                         $name = [string]$t.Current.Name
                         if ([string]::IsNullOrWhiteSpace($name)) { continue }
-                        $rect = $t.Current.BoundingRectangle
-                        if ($rect.IsEmpty) { continue }
-                        $h = $rect.Height
+                        $textRect = $t.Current.BoundingRectangle
+                        if ($textRect.IsEmpty) { continue }
+                        $h = $textRect.Height
                         if ([double]::IsNaN($h) -or [double]::IsInfinity($h)) { continue }
                         $hi = [int][Math]::Round($h)
                         if ($hi -le 0) { continue }

@@ -237,6 +237,14 @@ public sealed class WalkthroughScriptTests
         Assert.Contains("test-results/layout-map.md", workflow, StringComparison.Ordinal);
         Assert.Contains("<!-- layout-map -->", workflow, StringComparison.Ordinal);
         Assert.Contains("github.event_name == 'pull_request'", workflow, StringComparison.Ordinal);
+
+        // Начало координат окна лежит в своих переменных. Во втором прогоне карта брала $rect,
+        // который к тому времени переписал замер вёрстки, и четыре раздела уехали на (26, 672) —
+        // в подвал окна. Карта это и показала: Y у всех элементов отрицательные.
+        Assert.Contains("$winLeft", workflow, StringComparison.Ordinal);
+        Assert.Contains("Add-ScreenMap $file $section[0] $root $winLeft $winTop", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("$rect = $t.Current.BoundingRectangle", workflow, StringComparison.Ordinal);
+        Assert.Contains("Координаты не от окна", workflow, StringComparison.Ordinal);
     }
 
     [Fact]
