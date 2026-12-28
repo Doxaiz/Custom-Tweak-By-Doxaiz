@@ -259,7 +259,9 @@ public sealed class UiThemeTests
         string optimize = ReadChecked("checked-OptimizeView.xaml");
 
         int hero = optimize.IndexOf("StaticResource HeroCard", StringComparison.Ordinal);
-        int games = optimize.IndexOf("Найденные игры", StringComparison.Ordinal);
+        // Ищем саму карточку, а не упоминание в пояснении: слова «Найденные игры» есть и в
+        // комментарии о порядке карточек, и поиск по ним показывал начало файла.
+        int games = optimize.IndexOf("Text=\"Найденные игры\"", StringComparison.Ordinal);
         int notice = optimize.IndexOf("IsNoticeVisible", StringComparison.Ordinal);
 
         Assert.True(hero > 0, "главная карточка на месте");
