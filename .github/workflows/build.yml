@@ -479,6 +479,29 @@ jobs:
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
           $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 
+          # Первый запуск: поверх окна стоит мастер «Добро пожаловать». Пока его не закрыть,
+          # КАЖДЫЙ снимок — это мастер, а не раздел (так и вышло: все шесть картинок совпали).
+          # Закрываем его кнопкой «Позже» и ждём, пока он уйдёт.
+          $onboarding = 'не найден'
+          try {
+            $laterCondition = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::NameProperty, 'Позже')
+            $later = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $laterCondition)
+            if ($later) {
+              $later.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+              $onboarding = 'закрыт кнопкой «Позже»'
+              for ($i = 0; $i -lt 20; $i++) {
+                Start-Sleep -Milliseconds 250
+                if (-not $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $laterCondition)) { break }
+              }
+            } else {
+              $onboarding = 'мастера нет'
+            }
+          } catch {
+            $onboarding = 'не удалось закрыть: ' + $_.Exception.Message
+          }
+          Write-Host "  мастер первого запуска: $onboarding"
+
           # ── Карта экрана ────────────────────────────────────────────────────────────────
           # Картинку из песочницы не открыть, а «посмотреть, как выглядит окно» — требование
           # человека, а не пожелание. Поэтому окно пересказывает себя текстом: грубая карта
@@ -793,6 +816,31 @@ jobs:
           }
           Write-Host ("  снимков разделов: " + $shots.Count)
 
+          # Одинаковые картинки — это не «похожие разделы», а не переключившийся раздел.
+          # В первом прогоне карты так и вышло: все шесть снимков были мастером первого запуска.
+          $sameShots = @()
+          try {
+            $hashes = @{}
+            foreach ($name in (@('app-window.png') + $shots)) {
+              $path = Join-Path (Get-Location) ('dist\' + $name)
+              if (-not (Test-Path $path)) { continue }
+              $hash = (Get-FileHash $path -Algorithm SHA256).Hash
+              if ($hashes.ContainsKey($hash)) { $sameShots += "$name = $($hashes[$hash])" }
+              else { $hashes[$hash] = $name }
+            }
+            if ($sameShots.Count -gt 0) {
+              Write-Host ("::warning title=снимки разделов::Снимки совпали байт в байт: " + ($sameShots -join '; ') + " — раздел не переключился")
+            }
+          } catch {
+            Write-Host "  сравнить снимки не удалось: $($_.Exception.Message)"
+          }
+
+          $script:mapLines.Insert(0, 'Собрано на живой Windows. `яркость` — грубая карта светлого и тёмного; `занятость` — сколько элементов накрывает клетку.')
+          $script:mapLines.Insert(1, '')
+          $script:mapLines.Insert(2, "Мастер первого запуска: $onboarding")
+          if ($sameShots.Count -gt 0) {
+            $script:mapLines.Insert(3, ("**Снимки совпали байт в байт:** " + ($sameShots -join '; ') + " — раздел не переключился, смотреть нечего."))
+          }
           try {
             [System.IO.File]::WriteAllText($mapPath, ($script:mapLines -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
             Write-Host ("  карта экрана строк: " + $script:mapLines.Count + " → " + $mapPath)

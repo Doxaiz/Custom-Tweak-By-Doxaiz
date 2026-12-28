@@ -238,4 +238,35 @@ public sealed class WalkthroughScriptTests
         Assert.Contains("<!-- layout-map -->", workflow, StringComparison.Ordinal);
         Assert.Contains("github.event_name == 'pull_request'", workflow, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Мастер_первого_запуска_закрывается_до_снимка()
+    {
+        // Первый прогон карты показал шесть одинаковых картинок: поверх окна стоял мастер
+        // «Добро пожаловать», и каждый снимок был им, а не разделом. Снимок обязан снимать
+        // программу, а не приветствие, — поэтому мастер закрывается кнопкой «Позже» до съёмки.
+        string workflow = File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "checked-build.yml"));
+
+        Assert.Contains("мастер первого запуска", workflow, StringComparison.Ordinal);
+        Assert.Contains("Позже", workflow, StringComparison.Ordinal);
+        Assert.Contains("Снимки совпали байт в байт", workflow, StringComparison.Ordinal);
+
+        int wizard = workflow.IndexOf("мастер первого запуска", StringComparison.Ordinal);
+        int firstShot = workflow.IndexOf("Add-ScreenMap $shot", StringComparison.Ordinal);
+        Assert.True(wizard < firstShot, "мастер закрывается раньше первого снимка");
+    }
+
+    [Fact]
+    public void Заголовок_окна_тёмный_как_и_интерфейс()
+    {
+        // Заголовок рисует Windows, и в светлой теме он выходил белой полосой над тёмным окном.
+        // Просим систему нарисовать его тёмным; отказ системы ничего не ломает.
+        string chrome = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "checked-WindowChrome.cs"));
+        Assert.Contains("DwmSetWindowAttribute", chrome, StringComparison.Ordinal);
+        Assert.Contains("dwmapi.dll", chrome, StringComparison.Ordinal);
+
+        string window = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "checked-MainWindow.xaml.cs"));
+        Assert.Contains("WindowChrome.UseDarkTitleBar(this)", window, StringComparison.Ordinal);
+    }
 }
