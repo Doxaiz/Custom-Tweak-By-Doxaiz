@@ -135,6 +135,66 @@ public class MinecraftLegacyLauncherTests
     }
 
     [Fact]
+    public void Неподтверждённый_javaw_объясняет_что_уже_проверено()
+    {
+        // Человек нажимает кнопку и читает «игра не найдена». Без этого объяснения нельзя понять,
+        // смотрела ли программа папку запуска и командную строку — или не смотрела вовсе.
+        GameFlowDetectionReport report = Detect(
+            30000,
+            null,
+            @"C:\Program Files\Java\jre1.8.0_411\bin\javaw.exe",
+            @"C:\Program Files\Java\jre1.8.0_411\bin\javaw.exe -cp C:\Tools\mytool.jar mytool.Main");
+
+        string reason = WindowsGameFlowWatcher.DescribeNoGameRu(report);
+
+        Assert.Contains("Проверено:", reason, StringComparison.Ordinal);
+        Assert.Contains("папка запуска", reason, StringComparison.Ordinal);
+        Assert.Contains("командной строке", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Секреты_из_командной_строки_в_ответ_не_попадают()
+    {
+        // В строке запуска клиента лежит --accessToken: он даёт доступ к аккаунту. Показывать его
+        // в интерфейсе и журнале нельзя, даже если это токен самого человека.
+        GameFlowDetectionReport report = Detect(
+            30000,
+            null,
+            @"C:\Program Files\Java\jre1.8.0_411\bin\javaw.exe",
+            "javaw.exe -cp mytool.jar --accessToken SECRET123 --sessionId SECRET456 mytool.Main");
+
+        string reason = WindowsGameFlowWatcher.DescribeNoGameRu(report);
+
+        Assert.DoesNotContain("SECRET123", reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET456", reason, StringComparison.Ordinal);
+        Assert.Contains("<скрыто>", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Причина_называет_чем_игра_подтверждена()
+    {
+        // В ответе службы рядом с именем игры должно стоять доказательство: у javaw.exe имя общее,
+        // и «найдено» без причины ничем не лучше «не найдено».
+        GameFlowDetectionReport report = Detect(
+            30000, null, @"C:\Users\Doxaiz\AppData\Roaming\.minecraft\runtime\java-runtime-gamma\jre\bin\javaw.exe");
+
+        DetectedGameFlow flow = Assert.Single(report.Games);
+        Assert.Equal("папка запуска", flow.Flow.EvidenceRu);
+    }
+
+    [Fact]
+    public void Секреты_скрываются_а_хвост_строки_остаётся()
+    {
+        string shown = CommandLineHint.TailRu(
+            "javaw.exe -Xmx2G -Djava.library.path=C:\\m\\.minecraft --accessToken abc123 net.minecraft.client.main.Main --gameDir C:\\m\\.minecraft",
+            120);
+
+        Assert.DoesNotContain("abc123", shown, StringComparison.Ordinal);
+        Assert.Contains("--accessToken <скрыто>", shown, StringComparison.Ordinal);
+        Assert.Contains("net.minecraft.client.main.Main", shown, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Без_заголовка_поведение_прежнее()
     {
         // Заголовков может не быть вовсе (окно не прочиталось, процесс консольный): тогда решает порт.

@@ -235,7 +235,15 @@ public sealed class WindowsGameFlowWatcher : IGameFlowReporter
                   "нужен поток на порт самой игры, и он подтвердится сам."
                 : "Если среди них ваша игра — добавьте её в список известных игр, и кнопка возьмёт именно этот поток.";
 
-            return $"{what}: {list} — {why}, а название по имени файла программа не угадывает.{more} {next}";
+            // У общего процесса человеку нужен не только отказ, но и что уже проверено: папка запуска
+            // и командная строка. Иначе «игра не найдена» не отличить от «программа не смотрела».
+            string checkedRu = best
+                .Select(candidate => candidate.EvidenceRu)
+                .FirstOrDefault(evidence => !string.IsNullOrWhiteSpace(evidence)) is { } evidenceRu
+                ? $" Проверено: {evidenceRu}."
+                : string.Empty;
+
+            return $"{what}: {list} — {why}, а название по имени файла программа не угадывает.{more} {next}{checkedRu}";
         }
 
         if (report.RowsRead == 0)

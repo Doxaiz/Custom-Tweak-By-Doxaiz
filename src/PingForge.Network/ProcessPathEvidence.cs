@@ -148,3 +148,73 @@ public static class GameCommandLineMarkers
         return $"игра подтверждена командной строкой («{marker}»): имя {GameProcessCatalog.Normalize(processName!)} общее, а запуск говорит, что это клиент Minecraft";
     }
 }
+
+/// <summary>
+/// Командная строка в виде, пригодном для показа человеку: без секретов и без километрового
+/// classpath. Клиент Minecraft получает в строке запуска <c>--accessToken</c> — показывать его
+/// в интерфейсе и журнале нельзя, даже если это свой собственный токен: он даёт доступ к аккаунту.
+/// </summary>
+public static class CommandLineHint
+{
+    /// <summary>Ключи, значение которых скрывается: доступ, сессия, токен авторизации.</summary>
+    private static readonly string[] SecretFlags =
+    [
+        "--accessToken",
+        "--sessionId",
+        "--clientToken",
+        "--access-token",
+        "-DaccessToken",
+        "-DsessionId",
+    ];
+
+    /// <summary>Строка без секретов. Всё остальное остаётся как есть: человек должен узнать свою игру.</summary>
+    public static string Redact(string? commandLine)
+    {
+        if (string.IsNullOrWhiteSpace(commandLine))
+        {
+            return string.Empty;
+        }
+
+        string[] parts = commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string part = parts[i];
+
+            // Две формы записи: «--accessToken abc» и «--accessToken=abc».
+            int equals = part.IndexOf('=', StringComparison.Ordinal);
+            string name = equals > 0 ? part[..equals] : part;
+
+            if (!SecretFlags.Any(flag => name.Equals(flag, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            if (equals > 0)
+            {
+                parts[i] = name + "=<скрыто>";
+            }
+            else if (i + 1 < parts.Length)
+            {
+                parts[i + 1] = "<скрыто>";
+            }
+        }
+
+        return string.Join(' ', parts);
+    }
+
+    /// <summary>
+    /// Хвост строки: у клиента полезное стоит в конце (класс запуска, папка игры), а начало занимает
+    /// путь к java и длинный classpath. Слишком длинный хвост режется с начала.
+    /// </summary>
+    public static string TailRu(string? commandLine, int limit = 150)
+    {
+        string redacted = Redact(commandLine);
+        if (redacted.Length <= limit)
+        {
+            return redacted;
+        }
+
+        return "…" + redacted[^limit..];
+    }
+}
