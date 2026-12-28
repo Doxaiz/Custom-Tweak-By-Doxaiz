@@ -39,7 +39,10 @@ public sealed record UnknownGameCandidate(
     string EndpointText,
     string ReasonRu,
     int Score = 0,
-    bool IsAmbiguousProcess = false);
+    bool IsAmbiguousProcess = false,
+    // Что уже проверено у процесса с общим именем: папка запуска и командная строка — или почему
+    // прочитать их не удалось. Без этого «игра не найдена» не отличить от «программа не смотрела».
+    string? EvidenceRu = null);
 
 /// <summary>Итог одного поиска игры: что нашли, что не смогли прочитать и что из этого следует.</summary>
 public sealed record GameFlowDetectionReport(

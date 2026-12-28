@@ -1109,6 +1109,7 @@ public sealed class RealtimeOptimizer
         State: _state,
         StatusRu: _statusRu,
         GameTitleRu: _flow?.GameTitleRu,
+        GameEvidenceRu: _flow?.EvidenceRu,
         Endpoint: _flow is null ? null : $"{_flow.RemoteEndpoint}:{_flow.RemotePort}",
         BaselineRttMs: _baselineRttMs,
         CurrentRttMs: _lastRttMs ?? _confirmationRttMs ?? Median(_baselineWindows.Count > 0 ? _baselineWindows : null),

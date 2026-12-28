@@ -41,7 +41,11 @@ public sealed record GameFlowInfo(
     string RemoteEndpoint,
     int RemotePort,
     string Transport,
-    AntiCheatStatus AntiCheat)
+    AntiCheatStatus AntiCheat,
+    // Чем именно подтверждена игра: «порт 25565», «папка запуска», «командная строка».
+    // Имя javaw.exe общее, и человек вправе знать, на чём основано решение, — иначе «игра найдена»
+    // и «игра не найдена» выглядят одинаково бездоказательно.
+    string? EvidenceRu = null)
 {
     public string Key => $"{ProcessName}:{ProcessId}";
 }
@@ -249,7 +253,9 @@ public sealed record RealtimeSnapshot(
     // Выигрыш засчитан только тогда, когда разница медиан выше шума (95% ДИ не накрывает ноль).
     // Без этого флага «стало лучше» — это разница в 0,6 мс при разбросе 5 мс, то есть шум.
     bool GainConfirmed = false,
-    string GainVerdictRu = "")
+    string GainVerdictRu = "",
+    // Чем подтверждена названная игра — уходит в ответ кнопки рядом с её именем.
+    string? GameEvidenceRu = null)
 {
     public bool IsRunning => State is RealtimeOptimizationState.ActiveMonitoring
         or RealtimeOptimizationState.Degraded

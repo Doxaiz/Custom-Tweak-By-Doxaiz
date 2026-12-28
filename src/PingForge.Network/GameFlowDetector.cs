@@ -192,7 +192,9 @@ public sealed class GameFlowDetector
                 }
 
                 games.Add(new DetectedGameFlow(
-                    new GameFlowInfo(group.Key, exe, game.TitleRu, best.RemoteAddress, best.RemotePort, transport, game.AntiCheat),
+                    new GameFlowInfo(
+                        group.Key, exe, game.TitleRu, best.RemoteAddress, best.RemotePort, transport, game.AntiCheat,
+                        DescribeEvidenceShortRu(portConfirmed, titleConfirmed, pathConfirmed, commandConfirmed)),
                     score,
                     candidates.Count,
                     DescribeChoice(best, transport, candidates.Count, tail)));
@@ -232,7 +234,9 @@ public sealed class GameFlowDetector
                     endpointText,
                     reasonRu,
                     score,
-                    IsAmbiguousProcess: game is not null));
+                    IsAmbiguousProcess: game is not null,
+                    // У общего процесса объясняем, что уже смотрели: папку запуска и командную строку.
+                    EvidenceRu: game is null ? null : DescribeTriedEvidenceRu(exe, processPath, commandLine)));
             }
         }
 
@@ -421,6 +425,62 @@ public sealed class GameFlowDetector
 
         return score;
     }
+
+    /// <summary>
+    /// Короткое доказательство для ответа службы: «порт 25565», «папка запуска», «командная строка».
+    /// Названо то, что действительно сработало, — а не «порт» по привычке.
+    /// </summary>
+    private static string? DescribeEvidenceShortRu(
+        bool portConfirmed, bool titleConfirmed, bool pathConfirmed, bool commandConfirmed)
+    {
+        var parts = new List<string>(3);
+
+        // Порт совпал с портом игры — объяснять нечего: это очевидное доказательство, и лишний
+        // хвост в ответе только удлиняет строку. Доказательство называем, когда оно неочевидно:
+        // сервер на постороннем порту, а игра всё равно названа — по папке, заголовку или строке.
+        if (portConfirmed)
+        {
+            return null;
+        }
+
+        if (titleConfirmed)
+        {
+            parts.Add("заголовок окна");
+        }
+
+        if (pathConfirmed)
+        {
+            parts.Add("папка запуска");
+        }
+
+        if (commandConfirmed)
+        {
+            parts.Add("командная строка");
+        }
+
+        return parts.Count == 0 ? null : string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// Что проверено у процесса с общим именем (javaw.exe/java.exe), когда игрой он не назван.
+    /// Пишем и удачный, и неудачный исход чтения: «прочитать не удалось» — это факт, который человек
+    /// может проверить сам (права, антивирус, другой пользователь), а молчание — нет.
+    /// </summary>
+    private static string DescribeTriedEvidenceRu(string exe, string? path, string? commandLine)
+    {
+        string folder = path is null
+            ? "папку запуска прочитать не удалось"
+            : $"папка запуска «{ShortenPath(path)}» не про Minecraft";
+
+        string line = string.IsNullOrWhiteSpace(commandLine)
+            ? "командную строку прочитать не удалось"
+            : $"в командной строке нет класса запуска Minecraft («{CommandLineHint.TailRu(commandLine)}»)";
+
+        return $"{folder}; {line} — поэтому имя «{exe}» игрой не названо";
+    }
+
+    private static string ShortenPath(string path) =>
+        path.Length <= 72 ? path : "…" + path[^72..];
 
     private static string DescribeChoice(RawConnectionRow row, string transport, int candidateCount, string tail) =>
         $"{transport}-поток к {row.RemoteAddress}:{row.RemotePort} — из {candidateCount} публичных потоков этого процесса " +

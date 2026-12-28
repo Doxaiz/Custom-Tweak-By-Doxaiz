@@ -552,7 +552,9 @@ public sealed class LiveEngineOperations : IEngineOperations
             RealtimeOptimizationState.Failed => snapshot.StatusRu,
             RealtimeOptimizationState.ReadOnlyNoAdmin =>
                 "Оптимизация запущена без прав: идут только замеры, менять сеть служба не станет.",
-            _ => $"{snapshot.StatusRu} Игра: {snapshot.GameTitleRu ?? "не найдена"}, задержка: {FormatMs(snapshot.CurrentRttMs)}."
+            _ => $"{snapshot.StatusRu} Игра: {snapshot.GameTitleRu ?? "не найдена"}" +
+                 (string.IsNullOrWhiteSpace(snapshot.GameEvidenceRu) ? string.Empty : $" (подтверждена: {snapshot.GameEvidenceRu})") +
+                 $", задержка: {FormatMs(snapshot.CurrentRttMs)}."
         };
 
         string startData = Encode(new RealtimeData(
