@@ -476,6 +476,89 @@ jobs:
           Start-Sleep -Seconds 3
 
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+
+          # ── Карта экрана ────────────────────────────────────────────────────────────────
+          # Картинку из песочницы не открыть, а «посмотреть, как выглядит окно» — требование
+          # человека, а не пожелание. Поэтому окно пересказывает себя текстом: грубая карта
+          # яркости (видно панели, пустоты и обрезанные края) и список элементов с координатами
+          # и подписями. Карта уходит комментарием в pull request — там её читают и человек, и я.
+          $mapPath = Join-Path (Get-Location) 'test-results/layout-map.md'
+          New-Item -ItemType Directory -Force -Path (Split-Path $mapPath) | Out-Null
+          $script:mapLines = New-Object System.Collections.Generic.List[string]
+
+          function Get-AsciiMap([string] $png, [int] $cols = 64, [int] $rows = 26) {
+            $image = [System.Drawing.Image]::FromFile($png)
+            try {
+              $bmp2 = New-Object System.Drawing.Bitmap $image
+              $ramp = ' .:-=+*#%@'
+              $sb = New-Object System.Text.StringBuilder
+              for ($ry = 0; $ry -lt $rows; $ry++) {
+                for ($rx = 0; $rx -lt $cols; $rx++) {
+                  $px = [int][Math]::Min($bmp2.Width - 1, [Math]::Floor($rx * $bmp2.Width / $cols))
+                  $py = [int][Math]::Min($bmp2.Height - 1, [Math]::Floor($ry * $bmp2.Height / $rows))
+                  $c = $bmp2.GetPixel($px, $py)
+                  $lum = (0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B) / 255.0
+                  $idx = [int][Math]::Min($ramp.Length - 1, [Math]::Floor($lum * $ramp.Length))
+                  [void]$sb.Append($ramp[$idx])
+                }
+                [void]$sb.Append("`n")
+              }
+              return $sb.ToString()
+            } finally {
+              $image.Dispose()
+            }
+          }
+
+          function Add-ScreenMap([string] $png, [string] $title, $root, [int] $originX = 0, [int] $originY = 0) {
+            try {
+              if (-not (Test-Path $png)) { $script:mapLines.Add("### $title`n`nснимка нет`n"); return }
+              $size = [System.Drawing.Image]::FromFile($png)
+              $w = $size.Width
+              $h = $size.Height
+              $size.Dispose()
+
+              $script:mapLines.Add("### $title — ${w}×${h}`n")
+              $script:mapLines.Add('```')
+              $script:mapLines.Add((Get-AsciiMap $png).TrimEnd())
+              $script:mapLines.Add('```')
+
+              # Элементы сверху вниз: видно, где панели, где текст длиннее своей рамки, где обрезка.
+              $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+              $rows = New-Object System.Collections.Generic.List[object]
+              $outside = 0
+              $total = 0
+              foreach ($el in $all) {
+                $r = $el.Current.BoundingRectangle
+                if ($r.IsEmpty) { continue }
+                if ($r.Width -le 1 -or $r.Height -le 1) { continue }
+                if ([double]::IsNaN($r.Width) -or [double]::IsInfinity($r.Width)) { continue }
+                $total++
+                if (($r.Right - $originX) -gt ($w + 2) -or ($r.Bottom - $originY) -gt ($h + 2)) { $outside++ }
+                $name = [string]$el.Current.Name
+                if ([string]::IsNullOrWhiteSpace($name)) { continue }
+                $type = ([string]$el.Current.ControlType.ProgrammaticName) -replace 'ControlType\.', ''
+                if ($name.Length -gt 54) { $name = $name.Substring(0, 51) + '…' }
+                $name = ($name -replace "`r?`n", ' ')
+                $rows.Add([pscustomobject]@{
+                  X = [int]($r.Left - $originX); Y = [int]($r.Top - $originY)
+                  W = [int]$r.Width; H = [int]$r.Height
+                  Type = $type; Name = $name
+                })
+              }
+
+              $script:mapLines.Add('')
+              $script:mapLines.Add("Элементов на экране: $total; за краем окна: $outside.")
+              $script:mapLines.Add('')
+              foreach ($row in ($rows | Sort-Object Y, X | Select-Object -First 22)) {
+                $script:mapLines.Add(('- x={0,4} y={1,4} {2,4}×{3,-4} {4,-10} {5}' -f $row.X, $row.Y, $row.W, $row.H, $row.Type, $row.Name))
+              }
+              $script:mapLines.Add('')
+            } catch {
+              $script:mapLines.Add("### $title`n`nкарта не собралась: $($_.Exception.Message)`n")
+            }
+          }
 
           # Типы Win32 — массивом строк: here-string в PowerShell требует закрывающую метку
           # с начала строки, а это несовместимо с отступами YAML.
@@ -520,6 +603,7 @@ jobs:
           $bitmap.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
           $graphics.Dispose(); $bitmap.Dispose()
           Write-Host "  [есть] снимок окна: $shot"
+          Add-ScreenMap $shot 'Окно программы' $root $rect.Left $rect.Top
 
           # Снимки остальных разделов. «Посмотреть на окно» должно значить «посмотреть на окно»,
           # а не на макет в браузере: макет рисует текст по-своему, и расхождения видны только здесь.
@@ -561,6 +645,7 @@ jobs:
                 $g.Dispose(); $bmp.Dispose()
                 $shots += $section[1]
                 Write-Host "  [есть] снимок раздела: $($section[0]) → $($section[1])"
+                Add-ScreenMap $file $section[0] $root $rect.Left $rect.Top
 
                 # Вёрстку видно только на картинке, а картинку из песочницы не открыть. Поэтому
                 # окно само называет размеры: самый высокий текстовый блок на экране «Твики» —
@@ -653,6 +738,13 @@ jobs:
           }
           Write-Host ("  снимков разделов: " + $shots.Count)
 
+          try {
+            [System.IO.File]::WriteAllText($mapPath, ($script:mapLines -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
+            Write-Host ("  карта экрана строк: " + $script:mapLines.Count + " → " + $mapPath)
+          } catch {
+            Write-Host "  карту экрана записать не удалось: $($_.Exception.Message)"
+          }
+
           if (Test-Path $log) {
             Copy-Item $log 'dist\app-start.log' -Force
             Get-Content $log | Select-Object -Last 8 | ForEach-Object { Write-Host "   $_" }
@@ -724,6 +816,53 @@ jobs:
           }
           if ($mean -gt 60) {
             Write-Host "::warning file=.github/workflows/build.yml,line=1::Снимок темноват наполовину: средняя яркость $mean%"
+          }
+
+      # Карта экрана уходит комментарием в pull request: артефакты и снимки лежат на чужом хранилище,
+      # а «посмотри, как выглядит окно» должно быть выполнимо. Здесь же её читает тот, кто правит вёрстку,
+      # поэтому комментарий один и обновляется, а не копится с каждым прогоном.
+      - name: Карта экрана — показать в pull request
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $path = 'test-results/layout-map.md'
+          if (-not (Test-Path $path)) {
+            Write-Host 'карты экрана нет — окно не снималось'
+            exit 0
+          }
+
+          $map = [System.IO.File]::ReadAllText($path)
+          if ([string]::IsNullOrWhiteSpace($map)) { Write-Host 'карта пуста'; exit 0 }
+
+          $marker = '<!-- layout-map -->'
+          $body = $marker + "`n### Как выглядит окно: карта экрана`n`n" +
+            "Собрано из живого окна на сборочной Windows: карта яркости (видно панели и пустоты) " +
+            "и элементы с координатами. Обновляется каждым прогоном этого pull request.`n`n" + $map
+          if ($body.Length -gt 60000) {
+            $body = $body.Substring(0, 59500) + "`n(дальше обрезано: карта не поместилась в комментарий)"
+          }
+
+          $temp = Join-Path ([System.IO.Path]::GetTempPath()) 'layout-map-body.md'
+          [System.IO.File]::WriteAllText($temp, $body, (New-Object System.Text.UTF8Encoding($false)))
+
+          $repo = $env:GITHUB_REPOSITORY
+          $number = "${{ github.event.pull_request.number }}"
+          try {
+            $comments = gh api "repos/$repo/issues/$number/comments?per_page=100" | ConvertFrom-Json
+            $existing = $comments | Where-Object { $_.body -like ($marker + '*') } | Select-Object -First 1
+            if ($null -ne $existing) {
+              gh api -X PATCH "repos/$repo/issues/comments/$($existing.id)" -F "body=@$temp" | Out-Null
+              Write-Host "  карта обновлена в комментарии $($existing.id)"
+            } else {
+              gh api -X POST "repos/$repo/issues/$number/comments" -F "body=@$temp" | Out-Null
+              Write-Host '  карта добавлена комментарием'
+            }
+          } catch {
+            Write-Host "  карту в комментарий не отправить: $($_.Exception.Message)"
           }
 
       - name: Установщик — собрать (NSIS)

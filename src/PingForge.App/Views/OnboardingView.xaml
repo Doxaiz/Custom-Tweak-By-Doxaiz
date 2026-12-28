@@ -16,13 +16,13 @@
         <StackPanel Visibility="{Binding IsWelcomeStep, Converter={StaticResource BoolToVisibility}}">
           <TextBlock Style="{StaticResource Title}" Text="Добро пожаловать" FontSize="24" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0" TextWrapping="Wrap"
-                     Text="Custom Tweak By Doxaiz — оптимизация соединения для игр. Сейчас три коротких вопроса: по ответам программа сама подберёт, что включить. Ничего не меняется, пока вы не согласитесь на последнем шаге." />
+                     Text="Custom Tweak By Doxaiz — оптимизация соединения для игр. Три коротких вопроса, по ответам подберу, что включить. Ничего не меняется без вашего согласия." />
 
           <Border Style="{StaticResource Card}" Margin="0,18,0,0">
             <StackPanel>
               <TextBlock Text="Что будет дальше" FontWeight="SemiBold" />
               <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap"
-                         Text="1. Три вопроса о компьютере и жалобах.  2. Совет — какой набор твиков подходит.  3. Одно нажатие: прежние значения запоминаются, вернуть можно одной кнопкой." />
+                         Text="1. Три вопроса о компьютере и жалобах. 2. Совет, какой набор подходит. 3. Одно нажатие: прежние значения запоминаются, вернуть можно одной кнопкой." />
             </StackPanel>
           </Border>
 
@@ -88,7 +88,7 @@
               <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap"
                          Text="{Binding Recommended.WhyRu}" />
               <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0" TextWrapping="Wrap"
-                         Text="Профиль потребления будет выставлен по мощности компьютера. Перед изменением настроек Windows программа покажет подтверждение и предложит точку восстановления." />
+                         Text="Профиль потребления выставится по мощности компьютера. Перед изменением настроек Windows — подтверждение и предложение точки восстановления." />
             </StackPanel>
           </Border>
 

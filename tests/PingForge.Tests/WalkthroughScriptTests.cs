@@ -222,4 +222,20 @@ public sealed class WalkthroughScriptTests
         Assert.Contains("schedule:", Workflow, StringComparison.Ordinal);
         Assert.Contains("cron:", Workflow, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Карта_экрана_уходит_в_pull_request()
+    {
+        // Картинку из песочницы не открыть, а «посмотри, как выглядит окно» — требование человека.
+        // Поэтому сборка пересказывает окно текстом: карта яркости и элементы с координатами.
+        // Тест держит три вещи, без которых канала не станет: карту собирают, кладут в файл
+        // и отправляют комментарием именно в pull request.
+        string workflow = File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "checked-build.yml"));
+
+        Assert.Contains("Add-ScreenMap", workflow, StringComparison.Ordinal);
+        Assert.Contains("test-results/layout-map.md", workflow, StringComparison.Ordinal);
+        Assert.Contains("<!-- layout-map -->", workflow, StringComparison.Ordinal);
+        Assert.Contains("github.event_name == 'pull_request'", workflow, StringComparison.Ordinal);
+    }
 }
