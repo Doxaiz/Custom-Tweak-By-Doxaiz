@@ -97,64 +97,14 @@
   <StackPanel>
     <TextBlock Style="{StaticResource Title}" Text="Оптимизация соединения" />
 
-    <Border Style="{StaticResource Card}">
-      <StackPanel DataContext="{Binding GameSelection}">
-        <TextBlock Style="{StaticResource H2}" Text="Найденные игры" />
-        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Text="{Binding StatusRu}" />
-        <ItemsControl ItemsSource="{Binding Found}" Margin="0,8,0,0">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,7,0,7">
-                <StackPanel>
-                  <TextBlock Text="{Binding GameTitleRu}" FontWeight="SemiBold" />
-                  <TextBlock Style="{StaticResource Caption}" Text="{Binding EndpointText}" />
-                  <TextBlock Style="{StaticResource Caption}" Text="{Binding Flow.Transport}" />
-                </StackPanel>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" Text="Кандидаты вне списка известных игр показываются отдельно и целью не выбираются." />
-      </StackPanel>
-    </Border>
+    <!-- Порядок карточек — порядок взгляда: сначала главная кнопка и последний замер, потом ответ
+         на нажатие, потом найденные игры. Карта экрана показала, что список «Найденные игры» стоял
+         первым: чем больше нашлось игр, тем ниже уезжала главная кнопка — на сборочной Windows она
+         уходила за нижний край.
 
-    <!-- Ответ программы на нажатие. Живёт на экране, а не в модальном окне: модальное окно
-         раньше вешало главное окно до «(Not Responding)», и разделы не открывались. -->
-    <Border Style="{StaticResource Card}" Margin="0,0,0,12"
-            Visibility="{Binding IsNoticeVisible, Converter={StaticResource BoolToVisibility}}">
-      <StackPanel>
-        <!-- Цвет заголовка — по тону ответа: отказ красный, предупреждение жёлтое, сообщение
-             циановое. Одним цветом отказ и удача выглядели одинаково. -->
-        <TextBlock Text="{Binding NoticeTitleRu}">
-          <TextBlock.Style>
-            <Style TargetType="TextBlock">
-              <Setter Property="TextWrapping" Value="Wrap" />
-              <Setter Property="FontWeight" Value="SemiBold" />
-              <Setter Property="Foreground" Value="{StaticResource Accent2}" />
-              <Style.Triggers>
-                <DataTrigger Binding="{Binding NoticeIsProblem}" Value="True">
-                  <Setter Property="Foreground" Value="{StaticResource Danger}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding NoticeIsWarning}" Value="True">
-                  <Setter Property="Foreground" Value="{StaticResource Warn}" />
-                </DataTrigger>
-              </Style.Triggers>
-            </Style>
-          </TextBlock.Style>
-        </TextBlock>
-
-        <!-- Абзац ограничен по длине строки: во всю ширину окна его тяжело читать. -->
-        <TextBlock x:Name="NoticeText" Style="{StaticResource ReadableText}"
-                   Text="{Binding NoticeRu}" Margin="0,7,0,0" />
-        <Button Style="{StaticResource GhostButton}" Content="Понятно" Margin="0,13,0,0"
-                HorizontalAlignment="Left" Command="{Binding DismissNoticeCommand}" />
-      </StackPanel>
-    </Border>
-
-    <!-- Кнопка и состояние — в одной карточке; показатели — отдельной строкой ниже.
-         Раньше показатели делили строку с кнопкой, и на четыре карточки оставалось по сто точек:
-         подписи резались. Это видел снимок окна со сборочной Windows.
-         В оформлении это главная карточка экрана: акцентная кромка и больше воздуха. -->
+         Кнопка и состояние — в одной карточке; показатели — строкой ниже. Раньше показатели делили
+         строку с кнопкой, и на четыре карточки оставалось по сто точек: подписи резались. В оформлении
+         это главная карточка экрана: акцентная кромка и больше воздуха. -->
     <Border Style="{StaticResource HeroCard}">
       <Grid>
         <Grid.ColumnDefinitions>
@@ -250,6 +200,61 @@
                      Visibility="{Binding MethodLineRu, Converter={StaticResource StringToVisibility}}" />
         </StackPanel>
       </Grid>
+    </Border>
+
+    <!-- Ответ программы на нажатие. Живёт на экране, а не в модальном окне: модальное окно
+         раньше вешало главное окно до «(Not Responding)», и разделы не открывались. -->
+    <Border Style="{StaticResource Card}" Margin="0,0,0,12"
+            Visibility="{Binding IsNoticeVisible, Converter={StaticResource BoolToVisibility}}">
+      <StackPanel>
+        <!-- Цвет заголовка — по тону ответа: отказ красный, предупреждение жёлтое, сообщение
+             циановое. Одним цветом отказ и удача выглядели одинаково. -->
+        <TextBlock Text="{Binding NoticeTitleRu}">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Setter Property="TextWrapping" Value="Wrap" />
+              <Setter Property="FontWeight" Value="SemiBold" />
+              <Setter Property="Foreground" Value="{StaticResource Accent2}" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding NoticeIsProblem}" Value="True">
+                  <Setter Property="Foreground" Value="{StaticResource Danger}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NoticeIsWarning}" Value="True">
+                  <Setter Property="Foreground" Value="{StaticResource Warn}" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+
+        <!-- Абзац ограничен по длине строки: во всю ширину окна его тяжело читать. -->
+        <TextBlock x:Name="NoticeText" Style="{StaticResource ReadableText}"
+                   Text="{Binding NoticeRu}" Margin="0,7,0,0" />
+        <Button Style="{StaticResource GhostButton}" Content="Понятно" Margin="0,13,0,0"
+                HorizontalAlignment="Left" Command="{Binding DismissNoticeCommand}" />
+      </StackPanel>
+    </Border>
+
+    <!-- Найденные игры — после главного действия: список растёт, а кнопка обязана оставаться на виду. -->
+    <Border Style="{StaticResource Card}">
+      <StackPanel DataContext="{Binding GameSelection}">
+        <TextBlock Style="{StaticResource H2}" Text="Найденные игры" />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Text="{Binding StatusRu}" />
+        <ItemsControl ItemsSource="{Binding Found}" Margin="0,8,0,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,7,0,7">
+                <StackPanel>
+                  <TextBlock Text="{Binding GameTitleRu}" FontWeight="SemiBold" />
+                  <TextBlock Style="{StaticResource Caption}" Text="{Binding EndpointText}" />
+                  <TextBlock Style="{StaticResource Caption}" Text="{Binding Flow.Transport}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" Text="Кандидаты вне списка известных игр показываются отдельно и целью не выбираются." />
+      </StackPanel>
     </Border>
 
     <!-- Честный ответ на самый частый вопрос: «нажал — а пинг в игре не упал».
