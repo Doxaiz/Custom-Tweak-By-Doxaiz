@@ -500,7 +500,9 @@ jobs:
                   $py = [int][Math]::Min($bmp2.Height - 1, [Math]::Floor($ry * $bmp2.Height / $rows))
                   $c = $bmp2.GetPixel($px, $py)
                   $lum = (0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B) / 255.0
-                  $idx = [int][Math]::Min($ramp.Length - 1, [Math]::Floor($lum * $ramp.Length))
+                  # Тёмная тема: у фона яркость около 0,03, у карточек 0,06. Без корня разница
+                  # не видна и карта выглядит пустой — поэтому берём квадратный корень.
+                  $idx = [int][Math]::Min($ramp.Length - 1, [Math]::Floor([Math]::Sqrt($lum) * $ramp.Length))
                   [void]$sb.Append($ramp[$idx])
                 }
                 [void]$sb.Append("`n")
@@ -520,6 +522,7 @@ jobs:
               $size.Dispose()
 
               $script:mapLines.Add("### $title — ${w}×${h}`n")
+              $script:mapLines.Add('Яркость (корень, иначе тёмная тема пустая):')
               $script:mapLines.Add('```')
               $script:mapLines.Add((Get-AsciiMap $png).TrimEnd())
               $script:mapLines.Add('```')
@@ -527,7 +530,9 @@ jobs:
               # Элементы сверху вниз: видно, где панели, где текст длиннее своей рамки, где обрезка.
               $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
               $rows = New-Object System.Collections.Generic.List[object]
-              $outside = 0
+              $allRects = New-Object System.Collections.Generic.List[object]
+              $pastRight = 0
+              $belowFold = 0
               $total = 0
               foreach ($el in $all) {
                 $r = $el.Current.BoundingRectangle
@@ -535,7 +540,17 @@ jobs:
                 if ($r.Width -le 1 -or $r.Height -le 1) { continue }
                 if ([double]::IsNaN($r.Width) -or [double]::IsInfinity($r.Width)) { continue }
                 $total++
-                if (($r.Right - $originX) -gt ($w + 2) -or ($r.Bottom - $originY) -gt ($h + 2)) { $outside++ }
+                # Вправо за край — ошибка вёрстки (обрезано). Вниз за край — обычная прокрутка
+                # длинной страницы в окне, которое Windows ужала до рабочего стола раннера.
+                if (($r.Right - $originX) -gt ($w + 2)) { $pastRight++ }
+                if (($r.Bottom - $originY) -gt ($h + 2)) { $belowFold++ }
+                # Занятость строим по всем прямоугольникам, включая неименованные панели:
+                # иначе карта покажет только подписи и не расскажет, где карточки.
+                $allRects.Add([pscustomobject]@{
+                  X = [int]($r.Left - $originX); Y = [int]($r.Top - $originY)
+                  W = [int]$r.Width; H = [int]$r.Height
+                })
+
                 $name = [string]$el.Current.Name
                 if ([string]::IsNullOrWhiteSpace($name)) { continue }
                 $type = ([string]$el.Current.ControlType.ProgrammaticName) -replace 'ControlType\.', ''
@@ -548,11 +563,51 @@ jobs:
                 })
               }
 
+              # Карта занятости: в каждой клетке — сколько элементов её накрывает. Видно, где панели,
+              # где пустота, а где элементы наезжают друг на друга.
+              $cols = 64
+              $gridRows = 26
+              $grid = New-Object 'int[,]' $gridRows, $cols
+              foreach ($row in $allRects) {
+                $x0 = [Math]::Max(0, [int][Math]::Floor($row.X * $cols / [Math]::Max(1, $w)))
+                $x1 = [Math]::Min($cols - 1, [int][Math]::Floor(($row.X + $row.W) * $cols / [Math]::Max(1, $w)))
+                $y0 = [Math]::Max(0, [int][Math]::Floor($row.Y * $gridRows / [Math]::Max(1, $h)))
+                $y1 = [Math]::Min($gridRows - 1, [int][Math]::Floor(($row.Y + $row.H) * $gridRows / [Math]::Max(1, $h)))
+                for ($gy = $y0; $gy -le $y1; $gy++) {
+                  for ($gx = $x0; $gx -le $x1; $gx++) { $grid[$gy, $gx] = $grid[$gy, $gx] + 1 }
+                }
+              }
               $script:mapLines.Add('')
-              $script:mapLines.Add("Элементов на экране: $total; за краем окна: $outside.")
+              $script:mapLines.Add('Занятость (сколько элементов на клетку):')
+              $script:mapLines.Add('```')
+              for ($gy = 0; $gy -lt $gridRows; $gy++) {
+                $line = New-Object System.Text.StringBuilder
+                for ($gx = 0; $gx -lt $cols; $gx++) {
+                  $n = $grid[$gy, $gx]
+                  $ch = ' '
+                  if ($n -eq 1) { $ch = '.' }
+                  elseif ($n -eq 2) { $ch = ':' }
+                  elseif ($n -eq 3) { $ch = '*' }
+                  elseif ($n -ge 4) { $ch = '#' }
+                  [void]$line.Append($ch)
+                }
+                $script:mapLines.Add($line.ToString())
+              }
+              $script:mapLines.Add('```')
+
               $script:mapLines.Add('')
-              foreach ($row in ($rows | Sort-Object Y, X | Select-Object -First 22)) {
+              $script:mapLines.Add("Элементов: $total; правее края окна: $pastRight; ниже видимой части (прокрутка): $belowFold.")
+              $script:mapLines.Add('')
+              foreach ($row in ($rows | Sort-Object Y, X | Select-Object -First 24)) {
                 $script:mapLines.Add(('- x={0,4} y={1,4} {2,4}×{3,-4} {4,-10} {5}' -f $row.X, $row.Y, $row.W, $row.H, $row.Type, $row.Name))
+              }
+              $edge = @($rows | Where-Object { ($_.X + $_.W) -gt ($w + 2) } | Sort-Object X)
+              if ($edge.Count -gt 0) {
+                $script:mapLines.Add('')
+                $script:mapLines.Add("Правее края окна ($($edge.Count)) — это и есть обрезка:")
+                foreach ($row in ($edge | Select-Object -First 10)) {
+                  $script:mapLines.Add(('- x={0,4} y={1,4} {2,4}×{3,-4} {4,-10} {5}' -f $row.X, $row.Y, $row.W, $row.H, $row.Type, $row.Name))
+                }
               }
               $script:mapLines.Add('')
             } catch {
