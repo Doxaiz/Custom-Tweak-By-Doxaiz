@@ -23,7 +23,7 @@ public sealed class PowerShellProcessCommandLineResolver : IProcessCommandLineRe
 
     // Кэш по паре «PID + время запуска»: PID переиспользуется, и строка чужого процесса не должна
     // достаться новому. Время берётся из самого процесса — оно бесплатно.
-    private readonly Dictionary<(int Pid, long Started), string?> _cache = new();
+    private readonly ProcessFactCache<string> _cache = new();
 
     public PowerShellProcessCommandLineResolver(ICommandPort command) =>
         _command = command ?? throw new ArgumentNullException(nameof(command));
@@ -39,12 +39,9 @@ public sealed class PowerShellProcessCommandLineResolver : IProcessCommandLineRe
 
         long started = StartTimeTicks(processId);
 
-        lock (_cache)
+        if (_cache.TryGet(processId, started, out string? cached))
         {
-            if (started != 0 && _cache.TryGetValue((processId, started), out string? cached))
-            {
-                return cached;
-            }
+            return cached;
         }
 
         string script =
@@ -69,13 +66,7 @@ public sealed class PowerShellProcessCommandLineResolver : IProcessCommandLineRe
             line = null;
         }
 
-        if (started != 0)
-        {
-            lock (_cache)
-            {
-                _cache[(processId, started)] = line;
-            }
-        }
+        _cache.Set(processId, started, line);
 
         return line;
     }
