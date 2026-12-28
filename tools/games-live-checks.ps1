@@ -208,7 +208,9 @@ function Copy-Jre([string] $Source, [string] $Destination) {
     foreach ($part in @('bin', 'lib', 'conf')) {
         $from = Join-Path $Source $part
         if (Test-Path $from) {
-            robocopy $from (Join-Path $Destination $part) /E /NFL /NDL /NJH /NJS /NP | Out-Null
+            # 2>&1 — чтобы строка ошибки robocopy не стала исключением: у этого скрипта
+            # $ErrorActionPreference = 'Stop', и stderr посторонней программы его не должно ронять.
+            robocopy $from (Join-Path $Destination $part) /E /NFL /NDL /NJH /NJS /NP 2>&1 | Out-Null
         }
     }
 
