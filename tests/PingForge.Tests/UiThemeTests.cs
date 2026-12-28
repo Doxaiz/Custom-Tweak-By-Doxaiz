@@ -250,6 +250,24 @@ public sealed class UiThemeTests
     }
 
     [Fact]
+    public void Главная_кнопка_стоит_выше_списка_игр()
+    {
+        // Карта экрана со сборочной Windows показала порядок: «Найденные игры» стояли первыми,
+        // и чем больше находилось игр, тем ниже уезжала главная кнопка — на 704 точках высоты
+        // она уходила за нижний край. Порядок карточек — это и есть внешний вид экрана,
+        // поэтому он держится тестом, а не памятью.
+        string optimize = ReadChecked("checked-OptimizeView.xaml");
+
+        int hero = optimize.IndexOf("StaticResource HeroCard", StringComparison.Ordinal);
+        int games = optimize.IndexOf("Найденные игры", StringComparison.Ordinal);
+        int notice = optimize.IndexOf("IsNoticeVisible", StringComparison.Ordinal);
+
+        Assert.True(hero > 0, "главная карточка на месте");
+        Assert.True(games > hero, "список игр идёт после главной карточки");
+        Assert.True(notice > hero && notice < games, "ответ на нажатие — между ними");
+    }
+
+    [Fact]
     public void На_главном_экране_число_без_замера_показывается_прочерком()
     {
         // Крупная цифра — обещание точности: пока замера нет, на её месте прочерк. Ноль читался бы
