@@ -435,7 +435,7 @@ public class Main {
                     $failures += "Игра из папки .minecraft не названа: ответ «$($pathResult.Game)», адрес «$($pathResult.Endpoint)» — путь запуска не сработал"
                 } elseif ($pathResult.Endpoint -notmatch ':30000$') {
                     $failures += "Игра из папки .minecraft названа, но адрес не тот: «$($pathResult.Endpoint)» вместо порта 30000"
-                } elseif ($pathResult.Output -notmatch 'подтверждена: папка запуска') {
+                } elseif ($pathResult.Output -notmatch 'подтверждена.*папка запуска') {
                     # Служба назвала игру, но не сказала, на чём основано решение. У javaw.exe имя
                     # общее: «найдено» без доказательства человек проверить не может.
                     $failures += "Игра из папки .minecraft названа, но ответ службы не говорит, чем именно: «папка запуска» в ответе нет"
@@ -492,7 +492,7 @@ public class Main {
 
                     if ($cmdResult.Game -ne 'Minecraft (Java)') {
                         $failures += "Игра по командной строке не названа: ответ «$($cmdResult.Game)», адрес «$($cmdResult.Endpoint)»"
-                    } elseif ($cmdResult.Output -notmatch 'подтверждена: командная строка') {
+                    } elseif ($cmdResult.Output -notmatch 'подтверждена.*командная строка') {
                         $failures += "Игра по командной строке названа, но ответ службы не называет доказательство: «командная строка» в ответе нет"
                     } else {
                         Ann 'notice' "G командная строка OK: клиент системной Java назван Minecraft (Java) на порту 30000, ответ называет доказательство — «подтверждена: командная строка»"

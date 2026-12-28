@@ -1236,7 +1236,13 @@ public sealed class RealtimeOptimizer
     private RealtimeSnapshot Fail(string reason)
     {
         _state = RealtimeOptimizationState.Failed;
-        _statusRu = reason;
+
+        // Отказ тоже называет доказательство, если поток уже найден: у javaw.exe имя общее, и человек,
+        // прочитавший «поток не измеряется», вправе знать, почему программа вообще решила, что это игра.
+        _statusRu = _flow?.EvidenceRu is { Length: > 0 } evidence
+            ? $"{reason} Игра «{_flow.GameTitleRu}» подтверждена: {evidence}."
+            : reason;
+
         Updated?.Invoke(Current);
         return Current;
     }

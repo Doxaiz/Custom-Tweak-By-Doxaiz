@@ -1074,8 +1074,17 @@ jobs:
               (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
             }
 
-            & tools\games-live-checks.ps1 -SmokePath $smoke
-            $code = $LASTEXITCODE
+            # Транскрипт шага в test-results: аннотации GitHub обрезаются (50 на прогон), а комментарий
+            # о провале читает именно файлы — значит, играм тоже нужен свой журнал.
+            $logPath = Join-Path 'test-results' 'games-live.log'
+            New-Item -ItemType Directory -Force 'test-results' | Out-Null
+            Start-Transcript -Path $logPath -Force | Out-Null
+            try {
+              & tools\games-live-checks.ps1 -SmokePath $smoke
+              $code = $LASTEXITCODE
+            } finally {
+              Stop-Transcript -ErrorAction SilentlyContinue | Out-Null
+            }
             Write-Host "::notice $ann::games-live exit=$code"
 
             $uninstaller = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz\Uninstall.exe'
