@@ -47,6 +47,32 @@ internal static class Program
             || flags.Contains("--apply-and-rollback") || flags.Contains("--rollback-only")
             || flags.Contains("--apply-hold") || flags.Contains("--realtime")
             || flags.Contains("--route-measure");
+        // Список игр берётся у самой программы, а не переписывается в проверке руками: проверка,
+        // которая сверяется со своей же копией списка, доказывает только то, что копия совпала.
+        // Печатаем чистый JSON и ничего больше — этот вывод разбирает живая проверка.
+        if (flags.Contains("--catalog-games"))
+        {
+            var games = PingForge.Network.GameProcessCatalog.DefaultGames
+                .Select(game => new
+                {
+                    processName = game.ProcessName,
+                    titleRu = game.TitleRu,
+                    requiresPortMatch = game.RequiresPortMatch,
+                    ports = game.PortHints ?? Array.Empty<int>(),
+                    ranges = (game.PortRanges ?? Array.Empty<(int From, int To)>())
+                        .Select(range => new[] { range.From, range.To }),
+                })
+                .ToList();
+
+            Console.WriteLine(JsonSerializer.Serialize(games, new JsonSerializerOptions
+            {
+                WriteIndented = false,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            }));
+
+            return 0;
+        }
+
         Console.WriteLine("Custom Tweak By Doxaiz — живая проверка службы");
 
         // Живая оптимизация ищет поток и меряет «до» — это дольше обычного запроса,
