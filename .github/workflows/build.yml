@@ -476,6 +476,174 @@ jobs:
           Start-Sleep -Seconds 3
 
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+
+          # Первый запуск: поверх окна стоит мастер «Добро пожаловать». Пока его не закрыть,
+          # КАЖДЫЙ снимок — это мастер, а не раздел (так и вышло: все шесть картинок совпали).
+          # Закрываем его кнопкой «Позже» и ждём, пока он уйдёт.
+          $onboarding = 'не найден'
+          try {
+            $laterCondition = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::NameProperty, 'Позже')
+            $later = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $laterCondition)
+            if ($later) {
+              $later.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+              $onboarding = 'закрыт кнопкой «Позже»'
+              for ($i = 0; $i -lt 20; $i++) {
+                Start-Sleep -Milliseconds 250
+                if (-not $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $laterCondition)) { break }
+              }
+            } else {
+              $onboarding = 'мастера нет'
+            }
+          } catch {
+            $onboarding = 'не удалось закрыть: ' + $_.Exception.Message
+          }
+          Write-Host "  мастер первого запуска: $onboarding"
+
+          # ── Карта экрана ────────────────────────────────────────────────────────────────
+          # Картинку из песочницы не открыть, а «посмотреть, как выглядит окно» — требование
+          # человека, а не пожелание. Поэтому окно пересказывает себя текстом: грубая карта
+          # яркости (видно панели, пустоты и обрезанные края) и список элементов с координатами
+          # и подписями. Карта уходит комментарием в pull request — там её читают и человек, и я.
+          $mapPath = Join-Path (Get-Location) 'test-results/layout-map.md'
+          New-Item -ItemType Directory -Force -Path (Split-Path $mapPath) | Out-Null
+          $script:mapLines = New-Object System.Collections.Generic.List[string]
+
+          function Get-AsciiMap([string] $png, [int] $cols = 64, [int] $rows = 26) {
+            $image = [System.Drawing.Image]::FromFile($png)
+            try {
+              $bmp2 = New-Object System.Drawing.Bitmap $image
+              $ramp = ' .:-=+*#%@'
+              $sb = New-Object System.Text.StringBuilder
+              for ($ry = 0; $ry -lt $rows; $ry++) {
+                for ($rx = 0; $rx -lt $cols; $rx++) {
+                  $px = [int][Math]::Min($bmp2.Width - 1, [Math]::Floor($rx * $bmp2.Width / $cols))
+                  $py = [int][Math]::Min($bmp2.Height - 1, [Math]::Floor($ry * $bmp2.Height / $rows))
+                  $c = $bmp2.GetPixel($px, $py)
+                  $lum = (0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B) / 255.0
+                  # Тёмная тема: у фона яркость около 0,03, у карточек 0,06. Без корня разница
+                  # не видна и карта выглядит пустой — поэтому берём квадратный корень.
+                  $idx = [int][Math]::Min($ramp.Length - 1, [Math]::Floor([Math]::Sqrt($lum) * $ramp.Length))
+                  [void]$sb.Append($ramp[$idx])
+                }
+                [void]$sb.Append("`n")
+              }
+              return $sb.ToString()
+            } finally {
+              $image.Dispose()
+            }
+          }
+
+          function Add-ScreenMap([string] $png, [string] $title, $root, [int] $originX = 0, [int] $originY = 0) {
+            try {
+              if (-not (Test-Path $png)) { $script:mapLines.Add("### $title`n`nснимка нет`n"); return }
+              $size = [System.Drawing.Image]::FromFile($png)
+              $w = $size.Width
+              $h = $size.Height
+              $size.Dispose()
+
+              $script:mapLines.Add("### $title — ${w}×${h}`n")
+              $script:mapLines.Add('Яркость (корень, иначе тёмная тема пустая):')
+              $script:mapLines.Add('```')
+              $script:mapLines.Add((Get-AsciiMap $png).TrimEnd())
+              $script:mapLines.Add('```')
+
+              # Элементы сверху вниз: видно, где панели, где текст длиннее своей рамки, где обрезка.
+              $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+              $rows = New-Object System.Collections.Generic.List[object]
+              $allRects = New-Object System.Collections.Generic.List[object]
+              $pastRight = 0
+              $belowFold = 0
+              $total = 0
+              foreach ($el in $all) {
+                $r = $el.Current.BoundingRectangle
+                if ($r.IsEmpty) { continue }
+                if ($r.Width -le 1 -or $r.Height -le 1) { continue }
+                if ([double]::IsNaN($r.Width) -or [double]::IsInfinity($r.Width)) { continue }
+                $total++
+                # Вправо за край — ошибка вёрстки (обрезано). Вниз за край — обычная прокрутка
+                # длинной страницы в окне, которое Windows ужала до рабочего стола раннера.
+                if (($r.Right - $originX) -gt ($w + 2)) { $pastRight++ }
+                if (($r.Bottom - $originY) -gt ($h + 2)) { $belowFold++ }
+                # Занятость строим по всем прямоугольникам, включая неименованные панели:
+                # иначе карта покажет только подписи и не расскажет, где карточки.
+                $allRects.Add([pscustomobject]@{
+                  X = [int]($r.Left - $originX); Y = [int]($r.Top - $originY)
+                  W = [int]$r.Width; H = [int]$r.Height
+                })
+
+                $name = [string]$el.Current.Name
+                if ([string]::IsNullOrWhiteSpace($name)) { continue }
+                $type = ([string]$el.Current.ControlType.ProgrammaticName) -replace 'ControlType\.', ''
+                if ($name.Length -gt 54) { $name = $name.Substring(0, 51) + '…' }
+                $name = ($name -replace "`r?`n", ' ')
+                $rows.Add([pscustomobject]@{
+                  X = [int]($r.Left - $originX); Y = [int]($r.Top - $originY)
+                  W = [int]$r.Width; H = [int]$r.Height
+                  Type = $type; Name = $name
+                })
+              }
+
+              # Карта занятости: в каждой клетке — сколько элементов её накрывает. Видно, где панели,
+              # где пустота, а где элементы наезжают друг на друга.
+              $cols = 64
+              $gridRows = 26
+              $grid = New-Object 'int[,]' $gridRows, $cols
+              foreach ($row in $allRects) {
+                $x0 = [Math]::Max(0, [int][Math]::Floor($row.X * $cols / [Math]::Max(1, $w)))
+                $x1 = [Math]::Min($cols - 1, [int][Math]::Floor(($row.X + $row.W) * $cols / [Math]::Max(1, $w)))
+                $y0 = [Math]::Max(0, [int][Math]::Floor($row.Y * $gridRows / [Math]::Max(1, $h)))
+                $y1 = [Math]::Min($gridRows - 1, [int][Math]::Floor(($row.Y + $row.H) * $gridRows / [Math]::Max(1, $h)))
+                for ($gy = $y0; $gy -le $y1; $gy++) {
+                  for ($gx = $x0; $gx -le $x1; $gx++) { $grid[$gy, $gx] = $grid[$gy, $gx] + 1 }
+                }
+              }
+              $script:mapLines.Add('')
+              $script:mapLines.Add('Занятость (сколько элементов на клетку):')
+              $script:mapLines.Add('```')
+              for ($gy = 0; $gy -lt $gridRows; $gy++) {
+                $line = New-Object System.Text.StringBuilder
+                for ($gx = 0; $gx -lt $cols; $gx++) {
+                  $n = $grid[$gy, $gx]
+                  $ch = ' '
+                  if ($n -eq 1) { $ch = '.' }
+                  elseif ($n -eq 2) { $ch = ':' }
+                  elseif ($n -eq 3) { $ch = '*' }
+                  elseif ($n -ge 4) { $ch = '#' }
+                  [void]$line.Append($ch)
+                }
+                $script:mapLines.Add($line.ToString())
+              }
+              $script:mapLines.Add('```')
+
+              $script:mapLines.Add('')
+              $script:mapLines.Add("Элементов: $total; правее края окна: $pastRight; ниже видимой части (прокрутка): $belowFold.")
+
+              # Если координаты считаны не от окна, элементы уезжают в минус. Это ошибка замера,
+              # а не вёрстки, и её надо назвать, иначе карту читают как «окно сломано».
+              $aboveTop = @($rows | Where-Object { $_.Y -lt -8 }).Count
+              if ($rows.Count -gt 0 -and $aboveTop -gt [Math]::Max(3, [Math]::Floor($rows.Count / 5))) {
+                $script:mapLines.Add("**Координаты не от окна:** выше верхнего края $aboveTop из $($rows.Count) — начало координат задано неверно, вёрстку по этой карте не судят.")
+              }
+              $script:mapLines.Add('')
+              foreach ($row in ($rows | Sort-Object Y, X | Select-Object -First 24)) {
+                $script:mapLines.Add(('- x={0,4} y={1,4} {2,4}×{3,-4} {4,-10} {5}' -f $row.X, $row.Y, $row.W, $row.H, $row.Type, $row.Name))
+              }
+              $edge = @($rows | Where-Object { ($_.X + $_.W) -gt ($w + 2) } | Sort-Object X)
+              if ($edge.Count -gt 0) {
+                $script:mapLines.Add('')
+                $script:mapLines.Add("Правее края окна ($($edge.Count)) — это и есть обрезка:")
+                foreach ($row in ($edge | Select-Object -First 10)) {
+                  $script:mapLines.Add(('- x={0,4} y={1,4} {2,4}×{3,-4} {4,-10} {5}' -f $row.X, $row.Y, $row.W, $row.H, $row.Type, $row.Name))
+                }
+              }
+              $script:mapLines.Add('')
+            } catch {
+              $script:mapLines.Add("### $title`n`nкарта не собралась: $($_.Exception.Message)`n")
+            }
+          }
 
           # Типы Win32 — массивом строк: here-string в PowerShell требует закрывающую метку
           # с начала строки, а это несовместимо с отступами YAML.
@@ -504,7 +672,12 @@ jobs:
           [PfWin]::GetWindowRect($handle, [ref]$rect) | Out-Null
           $width = $rect.Right - $rect.Left
           $height = $rect.Bottom - $rect.Top
-          Write-Host "  окно: ${width}×${height} в точке $($rect.Left),$($rect.Top)"
+          # Начало координат окна — в собственные переменные: ниже в этом же шаге $rect
+          # переиспользуется замером вёрстки, и во втором прогоне карта четырёх разделов уехала
+          # ровно на (26, 672) — в точку подвала окна. Карта это и показала отрицательными Y.
+          $winLeft = [int]$rect.Left
+          $winTop = [int]$rect.Top
+          Write-Host "  окно: ${width}×${height} в точке $winLeft,$winTop"
 
           $bitmap = New-Object System.Drawing.Bitmap $width, $height
           $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
@@ -514,12 +687,13 @@ jobs:
           $graphics.ReleaseHdc($hdc)
           if (-not $printed) {
             Write-Host '  PrintWindow не смог — снимаю с экрана'
-            $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $width, $height))
+            $graphics.CopyFromScreen($winLeft, $winTop, 0, 0, (New-Object System.Drawing.Size $width, $height))
           }
           $shot = Join-Path (Get-Location) 'dist\app-window.png'
           $bitmap.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
           $graphics.Dispose(); $bitmap.Dispose()
           Write-Host "  [есть] снимок окна: $shot"
+          Add-ScreenMap $shot 'Окно программы' $root $winLeft $winTop
 
           # Снимки остальных разделов. «Посмотреть на окно» должно значить «посмотреть на окно»,
           # а не на макет в браузере: макет рисует текст по-своему, и расхождения видны только здесь.
@@ -554,13 +728,14 @@ jobs:
                 $ok = [PfWin]::PrintWindow($handle, $hdc2, 2)
                 $g.ReleaseHdc($hdc2)
                 if (-not $ok) {
-                  $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $width, $height))
+                  $g.CopyFromScreen($winLeft, $winTop, 0, 0, (New-Object System.Drawing.Size $width, $height))
                 }
                 $file = Join-Path (Get-Location) ('dist\' + $section[1])
                 $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
                 $g.Dispose(); $bmp.Dispose()
                 $shots += $section[1]
                 Write-Host "  [есть] снимок раздела: $($section[0]) → $($section[1])"
+                Add-ScreenMap $file $section[0] $root $winLeft $winTop
 
                 # Вёрстку видно только на картинке, а картинку из песочницы не открыть. Поэтому
                 # окно само называет размеры: самый высокий текстовый блок на экране «Твики» —
@@ -590,9 +765,9 @@ jobs:
                     $tallest = 0
                     $tallestName = ''
                     foreach ($t in $texts) {
-                      $rect = $t.Current.BoundingRectangle
-                      if ($rect.IsEmpty) { continue }
-                      $h = $rect.Height
+                      $textRect = $t.Current.BoundingRectangle
+                      if ($textRect.IsEmpty) { continue }
+                      $h = $textRect.Height
                       if ([double]::IsNaN($h) -or [double]::IsInfinity($h)) { continue }
                       $hi = [int][Math]::Round($h)
                       if ($hi -le 0) { continue }
@@ -608,9 +783,9 @@ jobs:
                       foreach ($t in $all) {
                         $name = [string]$t.Current.Name
                         if ([string]::IsNullOrWhiteSpace($name)) { continue }
-                        $rect = $t.Current.BoundingRectangle
-                        if ($rect.IsEmpty) { continue }
-                        $h = $rect.Height
+                        $textRect = $t.Current.BoundingRectangle
+                        if ($textRect.IsEmpty) { continue }
+                        $h = $textRect.Height
                         if ([double]::IsNaN($h) -or [double]::IsInfinity($h)) { continue }
                         $hi = [int][Math]::Round($h)
                         if ($hi -le 0) { continue }
@@ -652,6 +827,38 @@ jobs:
             Write-Host "  [пропуск] снимки разделов: $($_.Exception.Message)"
           }
           Write-Host ("  снимков разделов: " + $shots.Count)
+
+          # Одинаковые картинки — это не «похожие разделы», а не переключившийся раздел.
+          # В первом прогоне карты так и вышло: все шесть снимков были мастером первого запуска.
+          $sameShots = @()
+          try {
+            $hashes = @{}
+            foreach ($name in (@('app-window.png') + $shots)) {
+              $path = Join-Path (Get-Location) ('dist\' + $name)
+              if (-not (Test-Path $path)) { continue }
+              $hash = (Get-FileHash $path -Algorithm SHA256).Hash
+              if ($hashes.ContainsKey($hash)) { $sameShots += "$name = $($hashes[$hash])" }
+              else { $hashes[$hash] = $name }
+            }
+            if ($sameShots.Count -gt 0) {
+              Write-Host ("::warning title=снимки разделов::Снимки совпали байт в байт: " + ($sameShots -join '; ') + " — раздел не переключился")
+            }
+          } catch {
+            Write-Host "  сравнить снимки не удалось: $($_.Exception.Message)"
+          }
+
+          $script:mapLines.Insert(0, 'Собрано на живой Windows. `яркость` — грубая карта светлого и тёмного; `занятость` — сколько элементов накрывает клетку.')
+          $script:mapLines.Insert(1, '')
+          $script:mapLines.Insert(2, "Мастер первого запуска: $onboarding")
+          if ($sameShots.Count -gt 0) {
+            $script:mapLines.Insert(3, ("**Снимки совпали байт в байт:** " + ($sameShots -join '; ') + " — раздел не переключился, смотреть нечего."))
+          }
+          try {
+            [System.IO.File]::WriteAllText($mapPath, ($script:mapLines -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
+            Write-Host ("  карта экрана строк: " + $script:mapLines.Count + " → " + $mapPath)
+          } catch {
+            Write-Host "  карту экрана записать не удалось: $($_.Exception.Message)"
+          }
 
           if (Test-Path $log) {
             Copy-Item $log 'dist\app-start.log' -Force
@@ -724,6 +931,53 @@ jobs:
           }
           if ($mean -gt 60) {
             Write-Host "::warning file=.github/workflows/build.yml,line=1::Снимок темноват наполовину: средняя яркость $mean%"
+          }
+
+      # Карта экрана уходит комментарием в pull request: артефакты и снимки лежат на чужом хранилище,
+      # а «посмотри, как выглядит окно» должно быть выполнимо. Здесь же её читает тот, кто правит вёрстку,
+      # поэтому комментарий один и обновляется, а не копится с каждым прогоном.
+      - name: Карта экрана — показать в pull request
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $path = 'test-results/layout-map.md'
+          if (-not (Test-Path $path)) {
+            Write-Host 'карты экрана нет — окно не снималось'
+            exit 0
+          }
+
+          $map = [System.IO.File]::ReadAllText($path)
+          if ([string]::IsNullOrWhiteSpace($map)) { Write-Host 'карта пуста'; exit 0 }
+
+          $marker = '<!-- layout-map -->'
+          $body = $marker + "`n### Как выглядит окно: карта экрана`n`n" +
+            "Собрано из живого окна на сборочной Windows: карта яркости (видно панели и пустоты) " +
+            "и элементы с координатами. Обновляется каждым прогоном этого pull request.`n`n" + $map
+          if ($body.Length -gt 60000) {
+            $body = $body.Substring(0, 59500) + "`n(дальше обрезано: карта не поместилась в комментарий)"
+          }
+
+          $temp = Join-Path ([System.IO.Path]::GetTempPath()) 'layout-map-body.md'
+          [System.IO.File]::WriteAllText($temp, $body, (New-Object System.Text.UTF8Encoding($false)))
+
+          $repo = $env:GITHUB_REPOSITORY
+          $number = "${{ github.event.pull_request.number }}"
+          try {
+            $comments = gh api "repos/$repo/issues/$number/comments?per_page=100" | ConvertFrom-Json
+            $existing = $comments | Where-Object { $_.body -like ($marker + '*') } | Select-Object -First 1
+            if ($null -ne $existing) {
+              gh api -X PATCH "repos/$repo/issues/comments/$($existing.id)" -F "body=@$temp" | Out-Null
+              Write-Host "  карта обновлена в комментарии $($existing.id)"
+            } else {
+              gh api -X POST "repos/$repo/issues/$number/comments" -F "body=@$temp" | Out-Null
+              Write-Host '  карта добавлена комментарием'
+            }
+          } catch {
+            Write-Host "  карту в комментарий не отправить: $($_.Exception.Message)"
           }
 
       - name: Установщик — собрать (NSIS)

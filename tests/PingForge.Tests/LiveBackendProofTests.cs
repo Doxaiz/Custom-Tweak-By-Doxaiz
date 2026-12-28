@@ -639,7 +639,7 @@ public sealed class LiveBackendProofTests
         Assert.Contains("выше двух строк (выше $twoLines px)", workflow, StringComparison.Ordinal);
         Assert.Contains("$twoLines = 2 * $median", workflow, StringComparison.Ordinal);
 
-        Assert.Contains("$rect.IsEmpty", workflow, StringComparison.Ordinal);
+        Assert.Contains("$textRect.IsEmpty", workflow, StringComparison.Ordinal);
         Assert.Contains("[double]::IsInfinity($h)", workflow, StringComparison.Ordinal);
         Assert.Contains("Числа вёрстки, которые назвало само окно", workflow, StringComparison.Ordinal);
 

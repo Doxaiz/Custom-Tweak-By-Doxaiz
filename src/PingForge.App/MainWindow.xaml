@@ -126,7 +126,7 @@
         <!-- Подвал: честная плашка про макет интерфейса. -->
         <Border Grid.Row="2" Background="{StaticResource Deep}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="18,9">
           <TextBlock Style="{StaticResource Caption}" FontSize="11.5"
-                     Text="Пока вы не нажали кнопку, ничего не меняется. Окно и связь со службой проверяются на живой Windows при каждой сборке." />
+                     Text="Ничего не меняется без вашего нажатия. Окно и служба проверяются на живой Windows при каждой сборке." />
         </Border>
       </Grid>
 

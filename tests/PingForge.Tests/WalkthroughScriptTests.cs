@@ -222,4 +222,59 @@ public sealed class WalkthroughScriptTests
         Assert.Contains("schedule:", Workflow, StringComparison.Ordinal);
         Assert.Contains("cron:", Workflow, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Карта_экрана_уходит_в_pull_request()
+    {
+        // Картинку из песочницы не открыть, а «посмотри, как выглядит окно» — требование человека.
+        // Поэтому сборка пересказывает окно текстом: карта яркости и элементы с координатами.
+        // Тест держит три вещи, без которых канала не станет: карту собирают, кладут в файл
+        // и отправляют комментарием именно в pull request.
+        string workflow = File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "checked-build.yml"));
+
+        Assert.Contains("Add-ScreenMap", workflow, StringComparison.Ordinal);
+        Assert.Contains("test-results/layout-map.md", workflow, StringComparison.Ordinal);
+        Assert.Contains("<!-- layout-map -->", workflow, StringComparison.Ordinal);
+        Assert.Contains("github.event_name == 'pull_request'", workflow, StringComparison.Ordinal);
+
+        // Начало координат окна лежит в своих переменных. Во втором прогоне карта брала $rect,
+        // который к тому времени переписал замер вёрстки, и четыре раздела уехали на (26, 672) —
+        // в подвал окна. Карта это и показала: Y у всех элементов отрицательные.
+        Assert.Contains("$winLeft", workflow, StringComparison.Ordinal);
+        Assert.Contains("Add-ScreenMap $file $section[0] $root $winLeft $winTop", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("$rect = $t.Current.BoundingRectangle", workflow, StringComparison.Ordinal);
+        Assert.Contains("Координаты не от окна", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Мастер_первого_запуска_закрывается_до_снимка()
+    {
+        // Первый прогон карты показал шесть одинаковых картинок: поверх окна стоял мастер
+        // «Добро пожаловать», и каждый снимок был им, а не разделом. Снимок обязан снимать
+        // программу, а не приветствие, — поэтому мастер закрывается кнопкой «Позже» до съёмки.
+        string workflow = File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "checked-build.yml"));
+
+        Assert.Contains("мастер первого запуска", workflow, StringComparison.Ordinal);
+        Assert.Contains("Позже", workflow, StringComparison.Ordinal);
+        Assert.Contains("Снимки совпали байт в байт", workflow, StringComparison.Ordinal);
+
+        int wizard = workflow.IndexOf("мастер первого запуска", StringComparison.Ordinal);
+        int firstShot = workflow.IndexOf("Add-ScreenMap $shot", StringComparison.Ordinal);
+        Assert.True(wizard < firstShot, "мастер закрывается раньше первого снимка");
+    }
+
+    [Fact]
+    public void Заголовок_окна_тёмный_как_и_интерфейс()
+    {
+        // Заголовок рисует Windows, и в светлой теме он выходил белой полосой над тёмным окном.
+        // Просим систему нарисовать его тёмным; отказ системы ничего не ломает.
+        string chrome = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "checked-WindowChrome.cs"));
+        Assert.Contains("DwmSetWindowAttribute", chrome, StringComparison.Ordinal);
+        Assert.Contains("dwmapi.dll", chrome, StringComparison.Ordinal);
+
+        string window = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "checked-MainWindow.xaml.cs"));
+        Assert.Contains("WindowChrome.UseDarkTitleBar(this)", window, StringComparison.Ordinal);
+    }
 }
