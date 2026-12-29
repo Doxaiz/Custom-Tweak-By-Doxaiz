@@ -297,6 +297,9 @@ Section "Uninstall"
   Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\*.json"
   Delete "$INSTDIR\Uninstall.exe"
+  ; Всё, что осталось: утилита проверки службы и прочие файлы сборки. Явный список не мог знать
+  ; о них заранее — из-за него папка установки оставалась на диске после «удаления».
+  Delete "$INSTDIR\*.*"
   RMDir "$INSTDIR"
 
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"

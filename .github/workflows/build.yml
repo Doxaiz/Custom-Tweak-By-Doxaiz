@@ -1194,7 +1194,10 @@ jobs:
           $remove = Start-Process (Join-Path $installDir 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
           if ($remove.ExitCode -ne 0) { throw "Удаление вернуло код $($remove.ExitCode)" }
 
-          if (Test-Path $installDir) { throw "Папка установки осталась: $installDir" }
+          if (Test-Path $installDir) {
+            $left = (Get-ChildItem $installDir -Force | ForEach-Object { $_.Name }) -join ', '
+            throw "Папка установки осталась: $installDir (в ней: $left)"
+          }
           if (Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue) { throw 'Служба осталась после удаления' }
           if (Get-Service -Name PingForge -ErrorAction SilentlyContinue) { throw 'Служба прежнего имени осталась после удаления' }
           if (Test-Path $arp) { throw 'Запись в «Программах и компонентах» осталась' }
