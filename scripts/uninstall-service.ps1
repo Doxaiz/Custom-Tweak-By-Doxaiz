@@ -322,7 +322,10 @@ Say ''
 if ($RemoveData) {
     Say 'Удаляю данные программы (журнал, снапшоты, настройки).'
     $hasDb = (Test-Path (Join-Path $dataDir 'pingforge.db')) -or (Test-Path (Join-Path $legacyDataDir 'pingforge.db'))
-    if ($hasDb -and -not $rollbackDone -and -not $Force) {
+    # Снапшоты нужны только тогда, когда есть что возвращать и откат не прошёл. Пустой журнал
+    # изменений — не повод отказывать: удалять нечего, терять нечего.
+    $needsSnapshots = $applied -gt 0 -or $tracesUnknown
+    if ($hasDb -and $needsSnapshots -and -not $rollbackDone -and -not $Force) {
         Fail ('Удалять данные нельзя: изменения не сняты, а вместе с данными исчезнут снапшоты, которыми ' +
             'их можно вернуть. Сделайте откат (-RollbackAndRemove) или удалите с -Force, понимая, что ' +
             'откатывать будет нечем.') 4

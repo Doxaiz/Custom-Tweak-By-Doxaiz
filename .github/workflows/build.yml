@@ -1441,6 +1441,12 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $ann = 'file=scripts/uninstall-service.ps1,line=1'
 
+          # Причина провала — в аннотацию: иначе шаг падает с голым кодом возврата.
+          trap {
+            Write-Host "::error $ann::$($_.Exception.Message)"
+            exit 1
+          }
+
           function Query-Engine {
               param([string]$Pipe, [string]$Command, [hashtable]$CmdArgs)
               $p = New-Object System.IO.Pipes.NamedPipeClientStream('.', $Pipe, [System.IO.Pipes.PipeDirection]::InOut)

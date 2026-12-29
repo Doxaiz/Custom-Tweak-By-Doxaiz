@@ -122,7 +122,7 @@ public sealed class LiveEngineOperations : IEngineOperations
             : $"Ваше подключение: личность не определена ({client.ProblemRu}) — считаю, что изменять настройки оно не может.";
 
         string message = $"Служба жива: {_productName} {_appVersion}, протокол {EngineProtocol.Version}, " +
-            $"твиков в каталоге: {tweakCount}. {rights}. {clientNote}" +
+            $"твиков в каталоге: {tweakCount}. {rights} {clientNote}" +
             (_databaseNote is null ? string.Empty : $" ВНИМАНИЕ: {_databaseNote}");
 
         string data = Encode(new PingData(
