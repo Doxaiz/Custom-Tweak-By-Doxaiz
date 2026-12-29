@@ -69,7 +69,14 @@ public sealed class JsonFileSettingsStore : IAppSettingsStore
                 return new AppSettings();
             }
 
-            return settings;
+            // null и пустой список — одно и то же: служба читает этот файл и на null писала
+            // предупреждение на каждом старте. Наружу отдаётся один и тот же пустой массив:
+            // настройки — запись, и сравнение «что записали / что прочли» идёт по ссылке на список.
+            return settings with
+            {
+                CustomGames = KnownEmpty(settings.CustomGames),
+                RoutingNodes = KnownEmpty(settings.RoutingNodes),
+            };
         }
         catch (JsonException ex)
         {
@@ -83,6 +90,13 @@ public sealed class JsonFileSettingsStore : IAppSettingsStore
         }
     }
 
+    /// <summary>
+    /// Пустой список в одном экземпляре. Настройки — запись, и списки в ней сравниваются по ссылке:
+    /// без общего пустого массива «сохранили» и «прочитали обратно» никогда не совпадают.
+    /// </summary>
+    private static IReadOnlyList<T> KnownEmpty<T>(IReadOnlyList<T>? list) =>
+        list is { Count: > 0 } ? list : Array.Empty<T>();
+
     public void Save(AppSettings settings)
     {
         LastSaveProblemRu = null;
@@ -93,8 +107,8 @@ public sealed class JsonFileSettingsStore : IAppSettingsStore
             // предупреждение на каждом старте. Пустой список — то же самое, но без шума.
             AppSettings normalized = settings with
             {
-                CustomGames = settings.CustomGames ?? [],
-                RoutingNodes = settings.RoutingNodes ?? [],
+                CustomGames = KnownEmpty(settings.CustomGames),
+                RoutingNodes = KnownEmpty(settings.RoutingNodes),
             };
 
             JsonObject ours = JsonSerializer.SerializeToNode(normalized, Options)!.AsObject();

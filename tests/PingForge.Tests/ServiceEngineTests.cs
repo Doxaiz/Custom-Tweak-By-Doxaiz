@@ -64,7 +64,11 @@ public sealed class ServiceEngineTests : IDisposable
         Assert.True(result.Ok);
         Assert.Contains("Custom Tweak By Doxaiz", result.MessageRu);
         Assert.Contains("3", result.MessageRu);
-        Assert.Contains("права администратора есть", result.MessageRu);
+
+        // Права службы и права подключения — разные вещи, и в ответе они названы по отдельности:
+        // раньше одна строка складывала «права администратора есть» с «права администратора: нет».
+        Assert.Contains("Права службы: полные", result.MessageRu);
+        Assert.Contains("Ваше подключение:", result.MessageRu);
         Assert.Contains("\"tweakCount\":3", result.DataJson);
         Assert.Contains($"\"protocolVersion\":{EngineProtocol.Version}", result.DataJson);
     }
