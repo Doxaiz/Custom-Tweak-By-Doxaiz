@@ -111,7 +111,9 @@ internal static class ServiceSettings
                 }
             }
 
-            if (customGames is null)
+            // Ключа нет или в нём null — своих игр нет: это не поломка и не повод писать
+            // предупреждение на каждом запуске службы.
+            if (customGames is null || customGames.Value.ValueKind is JsonValueKind.Null)
             {
                 return [];
             }

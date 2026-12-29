@@ -616,12 +616,15 @@ public sealed class SessionHistoryTests
 
         Assert.Equal(SessionOutcomes.NoGame, record.Outcome);
         Assert.False(record.HasGame);
-        Assert.False(record.IsCompleted);
         Assert.Null(record.BaselineRttMs);
         Assert.Null(record.FinalRttMs);
         Assert.Contains("Игра не найдена", record.GameTitleRu);
-        Assert.Contains("итог неизвестен", record.StatusNoteRu);
-        Assert.Equal(SessionOutcomes.NoGame, record.Outcome);
+
+        // «Игра не найдена» — законченный исход: сессия закрыта тем же мгновением, а не висит
+        // в истории вечной незавершённостью (в базе такие записи держали stopped_utc = NULL).
+        Assert.True(record.IsCompleted);
+        Assert.Equal(record.StartedUtc, record.StoppedUtc);
+        Assert.Contains("сессия закрыта сразу", record.StatusNoteRu);
     }
 
     [Fact]

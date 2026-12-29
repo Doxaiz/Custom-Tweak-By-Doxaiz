@@ -26,7 +26,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$InstallDir = "$env:ProgramFiles\Custom Tweak By Doxaiz",
+    # ProgramW6432, а не ProgramFiles: из 32-разрядного окружения ProgramFiles — это (x86),
+    # и снятие искало бы программу не там, где она стоит.
+    [string]$InstallDir = $(if ($env:ProgramW6432) { Join-Path $env:ProgramW6432 'Custom Tweak By Doxaiz' } else { Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz' }),
     [string]$ServiceName = 'CustomTweakByDoxaiz',
     [switch]$RemoveData,
     [switch]$KeepFiles,
@@ -279,10 +281,24 @@ if ($KeepFiles) {
     Warn 'Ключ -KeepFiles: файлы программы остаются на месте.'
 } else {
     Say 'Удаляю файлы программы.'
-    if (Test-Path $InstallDir) {
-        Remove-Item -Path $InstallDir -Recurse -Force
-        Ok "Папка удалена: $InstallDir"
-    } else {
+
+    # Чистим и ошибочную вторую копию: если прежняя установка шла из 32-разрядного окружения,
+    # рядом в Program Files (x86) лежит вторая такая же папка — иначе она осталась бы навсегда.
+    $folders = @($InstallDir)
+    if ($env:ProgramW6432 -and ($env:ProgramFiles -ine $env:ProgramW6432)) {
+        $folders += (Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz')
+    }
+
+    $removedFolders = 0
+    foreach ($folder in ($folders | Select-Object -Unique)) {
+        if (Test-Path (Join-Path $folder 'CustomTweakByDoxaiz.exe') -or (Test-Path (Join-Path $folder 'CustomTweakByDoxaiz.Service.exe'))) {
+            Remove-Item -Path $folder -Recurse -Force
+            Ok "Папка удалена: $folder"
+            $removedFolders++
+        }
+    }
+
+    if ($removedFolders -eq 0) {
         Warn "Папка не найдена: $InstallDir"
     }
 
@@ -324,6 +340,36 @@ if ($RemoveData) {
 }
 
 Say ''
-Say 'Снятие завершено. Изменения возвращены туда, где были до программы; программа удалена полностью.'
+Say 'Снятие завершено. Что именно сделано:'
+
+# Итог перечисляет сделанное, а не повторяет обещание. Раньше здесь всегда стояло «изменения
+# возвращены, программа удалена полностью» — даже с -KeepFiles, со оставленными изменениями
+# и когда служба не работала и откатывать было нечем.
+if ($rollbackDone) {
+    Ok 'Настройки Windows возвращены туда, где были до программы.'
+} elseif ($choice -eq 'KeepChangesAndRemove') {
+    Warn 'Изменения Windows оставлены как есть — вы выбрали именно это.'
+} else {
+    Warn 'Откат не выполнялся (служба не работала или снимать было нечего): изменения Windows не возвращались.'
+}
+
+if ($KeepFiles) {
+    Warn "Файлы программы оставлены на месте: $InstallDir"
+} else {
+    Ok 'Файлы программы удалены.'
+}
+
+if ($KeepFiles) {
+    Warn 'Программа удалена не полностью — файлы остались (ключ -KeepFiles).'
+} else {
+    Ok 'Программа удалена полностью: службы, файлов и ярлыков не осталось.'
+}
+
+if (-not $RemoveData) {
+    Warn "Данные оставлены: $dataDir (журнал, снапшоты, настройки). Удалить их: запустите с -RemoveData."
+} else {
+    Ok 'Данные программы удалены.'
+}
+
 Say ''
 exit 0

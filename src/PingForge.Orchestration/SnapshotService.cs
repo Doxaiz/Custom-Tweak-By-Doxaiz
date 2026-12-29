@@ -183,13 +183,13 @@ public sealed class SnapshotService : ISnapshotService
         if (!requested)
         {
             return (RestorePointResultKind.NotRequested,
-                "Точка восстановления Windows не запрашивалась. Создан внутренний снапшот PingForge с точными исходными значениями.");
+                "Точка восстановления Windows не запрашивалась. Создан внутренний снапшот Custom Tweak By Doxaiz с точными исходными значениями.");
         }
 
         if (_restorePoints is null)
         {
             return (RestorePointResultKind.NotRequested,
-                "Служба точек восстановления недоступна. Создан внутренний снапшот PingForge.");
+                "Служба точек восстановления недоступна. Создан внутренний снапшот Custom Tweak By Doxaiz.");
         }
 
         return _restorePoints.TryCreateRestorePoint($"PingForge: {label}");

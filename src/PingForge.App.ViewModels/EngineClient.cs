@@ -78,6 +78,14 @@ public sealed class EngineClient
     /// <summary>Имя канала, по которому идёт разговор. <c>null</c> — канал не про именованный канал.</summary>
     public string? ChannelName => (_channel as NamedPipeEngineChannel)?.PipeName;
 
+    /// <summary>
+    /// Окно говорит со службой каналом только для чтения. Так бывает всегда, когда программа
+    /// запущена без прав администратора: замеры и просмотр доступны, изменения — нет.
+    /// </summary>
+    public bool IsReadOnlyChannel =>
+        ChannelName is { Length: > 0 } name
+        && name.Contains("ReadOnly", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Версия протокола этой сборки окна.</summary>
     public static int SelfProtocolVersion => EngineProtocol.Version;
 

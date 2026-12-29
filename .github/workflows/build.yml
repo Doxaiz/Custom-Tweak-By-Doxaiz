@@ -1120,6 +1120,34 @@ jobs:
           # человек увидит две программы и не поймёт, какая из них работает.
           if (Get-Service -Name PingForge -ErrorAction SilentlyContinue) { throw 'Служба прежнего имени осталась после установки' }
 
+          # Одна папка на всю установку. В первом прогоне на сборочной Windows 32-разрядный
+          # установщик поставил вторую копию в Program Files (x86) и зарегистрировал службу оттуда,
+          # а ярлыки и запись удаления указывали в Program Files. Здесь это проверяется словами.
+          $registeredPath = (Get-CimInstance Win32_Service -Filter "Name='CustomTweakByDoxaiz'").PathName
+          $expectedPath = [char]34 + (Join-Path $installDir 'CustomTweakByDoxaiz.Service.exe') + [char]34
+          if ($registeredPath.Trim() -ine $expectedPath) {
+            throw "Служба зарегистрирована не из папки установки: «$registeredPath», а ждали «$expectedPath»"
+          }
+          Write-Host '  [есть] служба смотрит ровно в папку установки'
+
+          $duplicate = Join-Path ${env:ProgramFiles(x86)} 'Custom Tweak By Doxaiz'
+          if (Test-Path $duplicate) { throw "Вторая копия программы в Program Files (x86): $duplicate" }
+          Write-Host '  [нет] второй копии программы'
+
+          # Права на папку данных: служба работает от LocalSystem и хранит там базу, поэтому
+          # запись обычным пользователям — это путь подменить снапшот.
+          $dataDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz'
+          $writeRights = [System.Security.AccessControl.FileSystemRights]'Write,CreateFiles,AppendData,Modify,Delete,ChangePermissions,TakeOwnership'
+          $usersWrite = @((Get-Acl $dataDir).Access | Where-Object {
+            $_.AccessControlType -eq 'Allow' -and
+            $_.IdentityReference.Value -match '(Пользователи|Users|Everyone|Все)' -and
+            (($_.FileSystemRights -band $writeRights) -ne 0)
+          })
+          if ($usersWrite.Count -gt 0) {
+            throw "Пользователи могут писать в папку данных службы: $dataDir ($($usersWrite[0].IdentityReference))"
+          }
+          Write-Host '  [есть] в папку данных службы обычные пользователи не пишут'
+
           Write-Host '── Живой разговор со службой (тем же каналом, что у окна программы)'
           $smoke = "${{ runner.temp }}/art/bin/PingForge.EngineSmoke/release/PingForge.EngineSmoke.exe"
           if (-not (Test-Path $smoke)) { throw "Не нашёл утилиту проверки: $smoke" }

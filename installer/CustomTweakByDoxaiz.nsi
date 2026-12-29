@@ -96,6 +96,23 @@ VIAddVersionKey /LANG=1049 "LegalCopyright" "MIT, ${PUBLISHER}"
 
 !insertmacro MUI_LANGUAGE "Russian"
 
+; ── выбранный PowerShell ─────────────────────────────────────────────────────────────────────────────
+; Установщик NSIS — 32-разрядный. «powershell.exe» из него — это PowerShell из SysWOW64, где
+; $env:ProgramFiles разворачивается в «C:\Program Files (x86)». Один прогон на сборочной Windows
+; из-за этого поставил ВТОРУЮ копию программы в (x86) и зарегистрировал службу оттуда: 486 МБ вместо
+; 243 и служба не в той папке, что ярлыки и запись удаления. Берём 64-разрядный PowerShell.
+Var PowerShellExe
+
+Function SelectPowerShell
+  StrCpy $PowerShellExe "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${IfNot} ${FileExists} "$PowerShellExe"
+    StrCpy $PowerShellExe "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$PowerShellExe"
+    StrCpy $PowerShellExe "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+FunctionEnd
+
 ; ── проверки перед началом ──────────────────────────────────────────────────────────────────────────
 Function .onInit
   ; Учёт 64-разрядного реестра: SetRegView допустим только внутри функции или секции.
@@ -113,6 +130,8 @@ Function .onInit
     ${EndIf}
     Abort
   ${EndIf}
+
+  Call SelectPowerShell
 
   ; Программу перед установкой закрываем: иначе Windows не даст заменить файлы.
   ; Прыжки — только по меткам: относительные здесь считать нельзя, «+2» от IfSilent
@@ -195,7 +214,9 @@ Section "Служба CustomTweakByDoxaiz (регистрируется и за�
   ; Тот же скрипт, что лежит в архиве: одна логика на всех, а не две разные.
   ; Вывод уходит в файл рядом с программой: если служба не встанет, будет что показать
   ; человеку и проверке на сборочной машине, а не пустое окно.
-  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\install-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\install-service.ps1$\' -NoShortcut -Force; $code = $LASTEXITCODE } catch { $_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $code"'
+  ; Папка установки передаётся явно: тогда скрипт не догадывается о ней по $env:ProgramFiles,
+  ; а служба, ярлыки и запись удаления говорят об одном и том же месте.
+  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\install-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\install-service.ps1$\' -InstallDir $\'$INSTDIR$\' -NoShortcut -Force; $code = $LASTEXITCODE } catch { $_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $code"'
   Pop $0
   ${If} $0 != "0"
     DetailPrint "Служба не зарегистрировалась, код возврата: $0"
@@ -242,7 +263,8 @@ Section "Uninstall"
   ; Windows как было до снятия. В тихом режиме спросить некого, поэтому спрашиваем право: если в
   ; системе остались применённые изменения и откат не прошёл, скрипт выйдет с ненулевым кодом,
   ; а установщик остановится и всё оставит — файлы и данные на месте, лог рядом с программой.
-  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\uninstall-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\uninstall-service.ps1$\' -KeepFiles -RollbackAndRemove; $code = $LASTEXITCODE } catch { $_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $code"'
+  Call SelectPowerShell
+  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\uninstall-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\uninstall-service.ps1$\' -InstallDir $\'$INSTDIR$\' -KeepFiles -RollbackAndRemove; $code = $LASTEXITCODE } catch { $_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $code"'
   Pop $0
   ${If} $0 != "0"
     DetailPrint "Удаление остановлено: скрипт снятия вернул код $0"

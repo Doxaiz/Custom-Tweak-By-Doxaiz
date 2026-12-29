@@ -82,7 +82,7 @@
                                Text="{Binding Code}" />
                     <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap">
                       <Run Text="Было → стало: " Foreground="{StaticResource Muted}" />
-                      <Run Text="{Binding ChangeLineRu}" />
+                      <Run Text="{Binding ChangeLineRu, Mode=OneWay}" />
                     </TextBlock>
                     <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" Foreground="{StaticResource Muted}"
                                Text="{Binding StatusRu}" />

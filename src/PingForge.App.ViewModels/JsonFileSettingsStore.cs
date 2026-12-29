@@ -89,7 +89,15 @@ public sealed class JsonFileSettingsStore : IAppSettingsStore
 
         try
         {
-            JsonObject ours = JsonSerializer.SerializeToNode(settings, Options)!.AsObject();
+            // null в списках превращается в []: служба читает этот файл и на null писала
+            // предупреждение на каждом старте. Пустой список — то же самое, но без шума.
+            AppSettings normalized = settings with
+            {
+                CustomGames = settings.CustomGames ?? [],
+                RoutingNodes = settings.RoutingNodes ?? [],
+            };
+
+            JsonObject ours = JsonSerializer.SerializeToNode(normalized, Options)!.AsObject();
 
             // Пишем поверх прочитанного, а не вместо него: в этом же файле живут поля, которых окно
             // не знает (служба пишет свои), и запись «целиком из своей копии» стирала их молча.

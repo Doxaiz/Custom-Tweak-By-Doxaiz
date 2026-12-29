@@ -25,10 +25,12 @@ public static class OptimizationSessionMapping
         bool noGame = snapshot.State == RealtimeOptimizationState.Failed
             && string.IsNullOrWhiteSpace(snapshot.GameTitleRu);
 
+        // «Игра не найдена» — это законченный исход, а не оборванная сессия: оптимизировать было
+        // нечего, и держать stopped_utc пустым значило показывать в истории вечную незавершённость.
         return new OptimizationSessionRecord(
             SessionId: sessionId,
             StartedUtc: startedUtc,
-            StoppedUtc: null,
+            StoppedUtc: noGame ? startedUtc : null,
             GameTitleRu: noGame ? "Игра не найдена" : snapshot.GameTitleRu ?? "Игра не определена",
             ProcessExeName: string.Empty,
             Endpoint: snapshot.Endpoint ?? string.Empty,
@@ -38,12 +40,12 @@ public static class OptimizationSessionMapping
             ImprovementMs: null,
             Actions: [],
             RollbackState: SessionRollbackStates.Unknown,
-            IsCompleted: false,
+            IsCompleted: noGame,
             Outcome: noGame ? SessionOutcomes.NoGame : SessionOutcomes.NotFinished,
             BaselineMethodTag: snapshot.BaselineMethodTag,
             FinalMethodTag: string.Empty,
             StatusNoteRu: noGame
-                ? "Игра не найдена: замер не состоялся — итог неизвестен."
+                ? "Игра не найдена: оптимизировать было нечего, сессия закрыта сразу."
                 : "Сессия не завершена: итог неизвестен, «после» ещё не измерено.");
     }
 
@@ -82,10 +84,11 @@ public static class OptimizationSessionMapping
                 : report.EverythingReverted
                     ? SessionRollbackStates.EverythingReverted
                     : SessionRollbackStates.PartiallyReverted,
-            IsCompleted = measured,
+            // Сессия без игры уже закрыта на старте; остановка её не «завершает» второй раз.
+            IsCompleted = measured || noGame,
             Outcome = noGame ? SessionOutcomes.NoGame : measured ? SessionOutcomes.Completed : SessionOutcomes.NotFinished,
             StatusNoteRu = noGame
-                ? "Игра не найдена: замер не состоялся — итог неизвестен."
+                ? "Игра не найдена: оптимизировать было нечего, сессия закрыта сразу."
                 : measured
                     ? (report.EverythingReverted
                         ? "Сессия завершена: «после» измерено, свои изменения сняты."

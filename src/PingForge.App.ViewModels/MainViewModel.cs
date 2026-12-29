@@ -194,6 +194,17 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(IsNoticeVisible));
     }
 
+    /// <summary>
+    /// Окно подключено каналом только для чтения: программа запущена без прав администратора.
+    /// Плашка говорит это до нажатия, а не после десятого отказа службы.
+    /// </summary>
+    public bool IsReadOnlyMode => _engine.IsReadOnlyChannel;
+
+    /// <summary>Что именно недоступно в режиме просмотра — одной строкой.</summary>
+    public string ReadOnlyNoteRu =>
+        "Замеры, проверки и просмотр работают. Изменения — только от имени администратора: " +
+        "закройте программу и запустите её снова через «Запуск от имени администратора».";
+
     public AsyncRelayCommand OptimizeCommand { get; }
 
     public AsyncRelayCommand RefreshStatusCommand { get; }
@@ -549,6 +560,15 @@ public sealed class MainViewModel : ObservableObject
     {
         if (IsOptimizing)
         {
+            return;
+        }
+
+        // Канал только для чтения: команда всё равно вернётся отказом по правам, и человек
+        // нажимал кнопку по шестнадцать раз подряд. Говорим сразу и не отправляем.
+        if (IsReadOnlyMode)
+        {
+            StatusRu = "Нужны права администратора: в режиме просмотра изменения недоступны.";
+            ShowNotice("Нужны права администратора", ReadOnlyNoteRu);
             return;
         }
 

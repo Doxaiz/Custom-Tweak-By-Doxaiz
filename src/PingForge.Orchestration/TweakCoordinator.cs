@@ -2,6 +2,7 @@ using System.Text.Json;
 using PingForge.Core.Abstractions;
 using PingForge.Core.Models;
 using PingForge.Core.Security;
+using PingForge.Core.Tweaks;
 using PingForge.Data.Repositories;
 
 namespace PingForge.Orchestration;
@@ -50,21 +51,98 @@ public sealed class TweakCoordinator : ITweakCoordinator
             throw new ArgumentException("Не выбран ни один твик для применения.", nameof(selectedTweaks));
         }
 
+        // ── проверка до изменений ────────────────────────────────────────────────────────────────
+        // Твик с вычисляемым значением (MTU по DF-пингу, DNS — победитель бенчмарка, буферы NIC)
+        // считается ДО снапшота. Иначе получалось так: значения не было, снапшот с пустым
+        // planned_value всё равно создавался, в журнал незавершённых операций уходила запись
+        // FAILED, а человеку приходило «создан внутренний снапшот с точными исходными значениями» —
+        // хотя менять было нечего.
+        var prepared = new List<ITweak>(selectedTweaks.Count);
+        var preflight = new List<TweakOperationResult>();
+
+        foreach (ITweak tweak in selectedTweaks)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            if (tweak is not IComputedTargetValueTweak computed)
+            {
+                prepared.Add(tweak);
+                continue;
+            }
+
+            ComputedTargetValue value;
+            try
+            {
+                (TweakTarget target, _) = await tweak.ResolveTargetAsync(ct).ConfigureAwait(false);
+                value = await computed.ComputeTargetValueAsync(target, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                value = ComputedTargetValue.Unavailable($"значение не вычислилось: {ex.Message}");
+            }
+
+            if (value.IsAvailable)
+            {
+                prepared.Add(tweak);
+                continue;
+            }
+
+            preflight.Add(new TweakOperationResult(
+                tweak.Id,
+                tweak.Descriptor.TitleRu,
+                tweak.Descriptor.ResourceLocator,
+                TweakOutcome.SkippedUnsupported,
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                $"{value.ExplanationRu} Твик не применён; снапшот и запись в журнал операций для него не создавались.",
+                false,
+                DateTime.UtcNow));
+        }
+
+        if (prepared.Count == 0)
+        {
+            // Применять нечего: ни снапшота, ни резервной копии базы, ни записей в журнал операций.
+            // Ответ называет причину по каждому твику — это и есть «ничего не применено».
+            var empty = new SystemSnapshot(
+                Guid.NewGuid().ToString("N"),
+                DateTime.UtcNow,
+                batchTitle,
+                preset,
+                OsRestorePointCreated: false,
+                PayloadSha256: string.Empty,
+                WasRolledBack: false,
+                RolledBackUtc: null,
+                Entries: []);
+
+            return new TweakBatchReport(
+                empty,
+                RestorePointResultKind.NotRequested,
+                "Ничего не применено: применять было нечего, поэтому снапшот и резервная копия базы не создавались.",
+                preflight,
+                AppliedCount: 0,
+                NoOpCount: 0,
+                SkippedCount: preflight.Count,
+                FailedCount: 0,
+                RebootRequired: false);
+        }
+
         (SystemSnapshot snapshot, RestorePointResultKind restoreStatus, string restoreMessage) =
-            await _snapshotService.CreateSnapshotAsync(batchTitle, preset, selectedTweaks, requestWindowsRestorePoint, ct).ConfigureAwait(false);
+            await _snapshotService.CreateSnapshotAsync(batchTitle, preset, prepared, requestWindowsRestorePoint, ct).ConfigureAwait(false);
 
         if (!SnapshotHasher.VerifyIntegrity(snapshot))
         {
             throw new InvalidOperationException("Контрольная сумма только что созданного снапшота не совпала — применение отменено.");
         }
 
-        var results = new List<TweakOperationResult>(selectedTweaks.Count);
+        var results = new List<TweakOperationResult>(prepared.Count + preflight.Count);
+        results.AddRange(preflight);
         int applied = 0;
         int noOp = 0;
-        int skipped = 0;
+        int skipped = preflight.Count;
         int failed = 0;
 
-        foreach (ITweak tweak in selectedTweaks)
+        foreach (ITweak tweak in prepared)
         {
             ct.ThrowIfCancellationRequested();
 

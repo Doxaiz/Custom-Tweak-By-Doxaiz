@@ -19,7 +19,11 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$InstallDir = "$env:ProgramFiles\Custom Tweak By Doxaiz",
+    # Запуск из 32-разрядного окружения (установщик NSIS, SysWOW64-PowerShell) разворачивает
+    # $env:ProgramFiles в «C:\Program Files (x86)» — так и появилась вторая копия программы,
+    # а служба оказалась не в той папке, что ярлыки и запись удаления. ProgramW6432 всегда
+    # указывает на настоящую 64-разрядную папку.
+    [string]$InstallDir = $(if ($env:ProgramW6432) { Join-Path $env:ProgramW6432 'Custom Tweak By Doxaiz' } else { Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz' }),
     [string]$ServiceName = 'CustomTweakByDoxaiz',
     [switch]$SkipService,
     [switch]$NoShortcut,
@@ -68,6 +72,21 @@ if ($existing -and -not $Force) {
 # ── 2. Копирование файлов ───────────────────────────────────────────────────────────────────────
 
 Say 'Шаг 1. Копирую файлы.'
+
+# Запущенная программа держит свои файлы: копирование поверх падало бы с «файл занят», а человек
+# видел бы «установка не удалась» без причины. Закрываем её заранее и говорим об этом.
+$running = @(Get-Process -Name 'CustomTweakByDoxaiz' -ErrorAction SilentlyContinue)
+if ($running.Count -gt 0) {
+    Say "  Закрываю запущенную программу (процессов: $($running.Count))…"
+    foreach ($process in $running) {
+        $process.CloseMainWindow() | Out-Null
+        Start-Sleep -Milliseconds 400
+        if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+    }
+    Start-Sleep -Seconds 1
+    Ok 'Программа закрыта.'
+}
+
 if (-not (Test-Path $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 }
@@ -82,8 +101,11 @@ if ($sameFolder) {
         ForEach-Object { Copy-Item $_.FullName -Destination $InstallDir -Force }
 }
 
-# Из компактной сборки нужен рантайм .NET; проверяем и говорим прямо, если его нет.
-if (-not (Test-Path (Join-Path $InstallDir 'e_sqlite3.dll'))) {
+# Внешняя библиотека SQLite нужна только сборке, которая зависит от рантайма: рядом с ней лежит
+# CustomTweakByDoxaiz.deps.json. В однофайловой сборке (её и кладёт установщик) никакого
+# e_sqlite3.dll нет, и предупреждение о нём было ложной тревогой на каждой установке.
+$frameworkDependent = Test-Path (Join-Path $InstallDir 'CustomTweakByDoxaiz.deps.json')
+if ($frameworkDependent -and -not (Test-Path (Join-Path $InstallDir 'e_sqlite3.dll'))) {
     Warn 'Похоже, архив распакован не полностью: не хватает библиотеки SQLite.'
 }
 
@@ -158,6 +180,17 @@ try {
 }
 Ok 'Служба зарегистрирована, запуск: автоматически.'
 
+# Проверка «служба смотрит туда же, куда ярлыки»: именно этого не хватило в первом прогоне,
+# когда служба оказалась в Program Files (x86), а всё остальное — в Program Files.
+$registered = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue).PathName
+$expected = [char]34 + $servicePath + [char]34
+if ($registered -and ($registered.Trim() -ine $expected)) {
+    Fail "Служба зарегистрирована не на ту папку: «$registered» вместо «$expected»."
+    Fail 'Остановите и удалите службу (sc.exe delete CustomTweakByDoxaiz), затем повторите установку.'
+    exit 1
+}
+Ok "Служба смотрит в папку установки: $servicePath"
+
 # Перезапуск при сбое: три попытки с минутой между ними. Служба не должна «умереть молча».
 sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
 Ok 'Настроен перезапуск при сбое (3 попытки).'
@@ -194,6 +227,65 @@ if (-not $NoShortcut) {
     $shortcut.Description = 'Оптимизация соединения для игр'
     $shortcut.Save()
     Ok "Ярлык создан: $shortcutPath"
+}
+
+
+# ── 4б. Права на папку данных ────────────────────────────────────────────────────────────────────
+#
+# C:\ProgramData наследует запись группе «Пользователи», поэтому папка данных программы была
+# открыта на запись всем: служба честно предупреждала об этом при каждом запуске, а закрывать
+# права было некому. Здесь права ставятся один раз и защищаются от наследования: система и
+# администраторы — полные, пользователи — только чтение. Окно читает настройки через службу,
+# а собственные журналы пишет в свою папку (%LOCALAPPDATA%), поэтому чтения ему хватает.
+Say ''
+Say 'Шаг 2б. Права на папку данных.'
+$dataDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz'
+try {
+    if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory -Path $dataDir -Force | Out-Null }
+
+    $acl = Get-Acl -Path $dataDir
+    $acl.SetAccessRuleProtection($true, $false)
+
+    foreach ($existing in @($acl.Access)) { [void]$acl.RemoveAccessRule($existing) }
+
+    $inheritance = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $propagation = [System.Security.AccessControl.PropagationFlags]::None
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        'NT AUTHORITY\SYSTEM', 'FullControl', $inheritance, $propagation, $allow)))
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        'BUILTIN\Administrators', 'FullControl', $inheritance, $propagation, $allow)))
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        'BUILTIN\Users', 'ReadAndExecute', $inheritance, $propagation, $allow)))
+
+    Set-Acl -Path $dataDir -AclObject $acl
+    Ok "Права на папку данных: система и администраторы — полные, пользователи — только чтение."
+} catch {
+    Warn "Права на папку данных выставить не удалось: $($_.Exception.Message)"
+    Warn 'Вручную то же самое: icacls "%ProgramData%\CustomTweakByDoxaiz" /inheritance:r /grant *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX'
+}
+
+# ── 4в. Вторая копия в Program Files (x86) ──────────────────────────────────────────────────────
+#
+# Если прежняя установка шла из 32-разрядного окружения, рядом лежит вторая копия программы.
+# Две копии по 243 МБ — это место на диске и путаница: какая из них работает. Убираем ту,
+# что не является папкой установки, но только если в ней лежат наши файлы.
+$otherRoot = $null
+if ($env:ProgramW6432 -and ($env:ProgramFiles -ine $env:ProgramW6432)) {
+    $otherRoot = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
+}
+
+if ($otherRoot -and (Test-Path $otherRoot) -and
+    ($otherRoot.TrimEnd('\') -ine $InstallDir.TrimEnd('\')) -and
+    (Test-Path (Join-Path $otherRoot 'CustomTweakByDoxaiz.exe'))) {
+    try {
+        Remove-Item -Path $otherRoot -Recurse -Force -ErrorAction Stop
+        Ok "Убрана лишняя вторая копия: $otherRoot"
+    } catch {
+        Warn "Вторая копия осталась: $otherRoot ($($_.Exception.Message))"
+        Warn 'Удалите её вручную: она не используется, но занимает место.'
+    }
 }
 
 # ── 5. Итог ─────────────────────────────────────────────────────────────────────────────────────

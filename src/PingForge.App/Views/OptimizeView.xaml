@@ -97,6 +97,18 @@
   <StackPanel>
     <TextBlock Style="{StaticResource Title}" Text="Оптимизация соединения" />
 
+    <!-- Режим просмотра: окно без прав администратора подключается каналом только для чтения.
+         Раньше об этом не говорило ничего, а каждая попытка нажать главную кнопку кончалась
+         отказом службы — человек нажимал её по десять-шестнадцать раз подряд. -->
+    <Border Style="{StaticResource Card}" Margin="0,0,0,12"
+            Visibility="{Binding IsReadOnlyMode, Converter={StaticResource BoolToVisibility}}">
+      <StackPanel>
+        <TextBlock Text="Режим просмотра" FontWeight="SemiBold" Foreground="{StaticResource Warn}" />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                   Text="{Binding ReadOnlyNoteRu}" />
+      </StackPanel>
+    </Border>
+
     <!-- Порядок карточек — порядок взгляда: сначала главная кнопка и последний замер, потом ответ
          на нажатие, потом найденные игры. Карта экрана показала, что список «Найденные игры» стоял
          первым: чем больше нашлось игр, тем ниже уезжала главная кнопка — на сборочной Windows она
