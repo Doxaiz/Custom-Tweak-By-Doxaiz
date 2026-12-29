@@ -1073,6 +1073,14 @@ jobs:
       - name: Установщик — проверка на Windows (тихая установка, служба, живой разговор, удаление)
         run: |
           $ErrorActionPreference = 'Stop'
+
+          # Причина провала обязана быть видна в аннотации прогона: в прошлый раз шаг упал
+          # с голым кодом возврата, и что именно не сошлось, пришлось выяснять заново.
+          trap {
+            Write-Host "::error::$($_.Exception.Message)"
+            Write-Host "  где: строка $($_.InvocationInfo.ScriptLineNumber) — $($_.InvocationInfo.Line.Trim())"
+            exit 1
+          }
           $version = ([regex]'<Version>([^<]+)</Version>').Match((Get-Content Directory.Build.props -Raw)).Groups[1].Value
           $setup = "dist\CustomTweakByDoxaiz-Setup-$version.exe"
           $installDir = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
@@ -1144,7 +1152,8 @@ jobs:
             (($_.FileSystemRights -band $writeRights) -ne 0)
           })
           if ($usersWrite.Count -gt 0) {
-            throw "Пользователи могут писать в папку данных службы: $dataDir ($($usersWrite[0].IdentityReference))"
+            $dump = ((Get-Acl $dataDir).Access | ForEach-Object { "$($_.IdentityReference)=$($_.FileSystemRights)" }) -join '; '
+            throw "Пользователи могут писать в папку данных службы: $dataDir. Права: $dump"
           }
           Write-Host '  [есть] в папку данных службы обычные пользователи не пишут'
 
