@@ -243,27 +243,30 @@ $dataDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz'
 try {
     if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory -Path $dataDir -Force | Out-Null }
 
-    $acl = Get-Acl -Path $dataDir
-    $acl.SetAccessRuleProtection($true, $false)
+    # Права собираются через icacls, а не через RemoveAccessRule: записи «Пользователи: запись»
+    # приходят из C:\ProgramData наследованием, и снять их правкой уже прочитанного списка нельзя —
+    # они возвращаются. /inheritance:r убирает унаследованные, /grant:r заменяет наши три записи.
+    # SID вместо имён: на английской Windows нет «Пользователей», а SID одинаков везде.
+    & icacls "$dataDir" /inheritance:r `
+        /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls вернул код $LASTEXITCODE" }
 
-    foreach ($existing in @($acl.Access)) { [void]$acl.RemoveAccessRule($existing) }
+    # Своими глазами: если запись на запись широкой группе всё же осталась — это не тихий успех.
+    $writes = @('Write', 'Modify', 'FullControl', 'CreateFiles', 'AppendData', 'Delete', 'WriteData')
+    $broad = @((Get-Acl -Path $dataDir).Access | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and
+        $_.IdentityReference.Value -match '(BUILTIN\\Users|Everyone|Пользователи|Все)' -and
+        (($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]($writes -join ', ')) -ne 0)
+    })
+    if ($broad.Count -gt 0) {
+        throw ("запись осталась у широкой группы: " +
+            (($broad | ForEach-Object { "$($_.IdentityReference)=$($_.FileSystemRights)" }) -join '; '))
+    }
 
-    $inheritance = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-    $propagation = [System.Security.AccessControl.PropagationFlags]::None
-    $allow = [System.Security.AccessControl.AccessControlType]::Allow
-
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        'NT AUTHORITY\SYSTEM', 'FullControl', $inheritance, $propagation, $allow)))
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        'BUILTIN\Administrators', 'FullControl', $inheritance, $propagation, $allow)))
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        'BUILTIN\Users', 'ReadAndExecute', $inheritance, $propagation, $allow)))
-
-    Set-Acl -Path $dataDir -AclObject $acl
-    Ok "Права на папку данных: система и администраторы — полные, пользователи — только чтение."
+    Ok 'Права на папку данных: система и администраторы — полные, пользователи — только чтение.'
 } catch {
     Warn "Права на папку данных выставить не удалось: $($_.Exception.Message)"
-    Warn 'Вручную то же самое: icacls "%ProgramData%\CustomTweakByDoxaiz" /inheritance:r /grant *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX'
+    Warn 'Вручную то же самое: icacls "%ProgramData%\CustomTweakByDoxaiz" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX'
 }
 
 # ── 4в. Вторая копия в Program Files (x86) ──────────────────────────────────────────────────────

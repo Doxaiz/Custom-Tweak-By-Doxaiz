@@ -72,9 +72,12 @@ public sealed class AuditRegressionTests
     {
         string install = Checked("checked-install-service.ps1");
 
-        // Права: наследование снимается, пользователям остаётся чтение.
-        Assert.Contains("SetAccessRuleProtection($true, $false)", install, StringComparison.Ordinal);
-        Assert.Contains("ReadAndExecute", install, StringComparison.Ordinal);
+        // Права: наследование снимается, пользователям остаётся чтение. Ставится это через icacls,
+        // а не правкой прочитанного списка прав: унаследованную запись «Пользователи: запись» от
+        // C:\ProgramData RemoveAccessRule не убирает — на сборочной Windows она и оставалась.
+        Assert.Contains("/inheritance:r", install, StringComparison.Ordinal);
+        Assert.Contains("/grant:r", install, StringComparison.Ordinal);
+        Assert.Contains("*S-1-5-32-545:(OI)(CI)RX", install, StringComparison.Ordinal);
         Assert.Contains("icacls", install, StringComparison.Ordinal);
 
         // Ложное предупреждение про SQLite: у однофайловой сборки внешней библиотеки нет.
