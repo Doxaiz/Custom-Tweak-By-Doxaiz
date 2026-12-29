@@ -113,6 +113,17 @@ Function SelectPowerShell
   ${EndIf}
 FunctionEnd
 
+; Тот же выбор, но для секции удаления: NSIS разрешает звать оттуда только функции с «un.».
+Function un.SelectPowerShell
+  StrCpy $PowerShellExe "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${IfNot} ${FileExists} "$PowerShellExe"
+    StrCpy $PowerShellExe "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$PowerShellExe"
+    StrCpy $PowerShellExe "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+FunctionEnd
+
 ; ── проверки перед началом ──────────────────────────────────────────────────────────────────────────
 Function .onInit
   ; Учёт 64-разрядного реестра: SetRegView допустим только внутри функции или секции.
@@ -216,7 +227,7 @@ Section "Служба CustomTweakByDoxaiz (регистрируется и за�
   ; человеку и проверке на сборочной машине, а не пустое окно.
   ; Папка установки передаётся явно: тогда скрипт не догадывается о ней по $env:ProgramFiles,
   ; а служба, ярлыки и запись удаления говорят об одном и том же месте.
-  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\install-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\install-service.ps1$\' -InstallDir $\'$INSTDIR$\' -NoShortcut -Force; $code = $LASTEXITCODE } catch { $_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $code"'
+  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\install-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\install-service.ps1$\' -InstallDir $\'$INSTDIR$\' -NoShortcut -Force; $\code = $\LASTEXITCODE } catch { $\_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $\code"'
   Pop $0
   ${If} $0 != "0"
     DetailPrint "Служба не зарегистрировалась, код возврата: $0"
@@ -263,8 +274,8 @@ Section "Uninstall"
   ; Windows как было до снятия. В тихом режиме спросить некого, поэтому спрашиваем право: если в
   ; системе остались применённые изменения и откат не прошёл, скрипт выйдет с ненулевым кодом,
   ; а установщик остановится и всё оставит — файлы и данные на месте, лог рядом с программой.
-  Call SelectPowerShell
-  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\uninstall-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\uninstall-service.ps1$\' -InstallDir $\'$INSTDIR$\' -KeepFiles -RollbackAndRemove; $code = $LASTEXITCODE } catch { $_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $code"'
+  Call un.SelectPowerShell
+  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\uninstall-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\uninstall-service.ps1$\' -InstallDir $\'$INSTDIR$\' -KeepFiles -RollbackAndRemove; $\code = $\LASTEXITCODE } catch { $\_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $\code"'
   Pop $0
   ${If} $0 != "0"
     DetailPrint "Удаление остановлено: скрипт снятия вернул код $0"

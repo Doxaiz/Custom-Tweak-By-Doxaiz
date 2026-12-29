@@ -1123,9 +1123,9 @@ jobs:
           # Одна папка на всю установку. В первом прогоне на сборочной Windows 32-разрядный
           # установщик поставил вторую копию в Program Files (x86) и зарегистрировал службу оттуда,
           # а ярлыки и запись удаления указывали в Program Files. Здесь это проверяется словами.
-          $registeredPath = (Get-CimInstance Win32_Service -Filter "Name='CustomTweakByDoxaiz'").PathName
-          $expectedPath = [char]34 + (Join-Path $installDir 'CustomTweakByDoxaiz.Service.exe') + [char]34
-          if ($registeredPath.Trim() -ine $expectedPath) {
+          $registeredPath = ((Get-CimInstance Win32_Service -Filter "Name='CustomTweakByDoxaiz'").PathName).Trim().Trim([char]34)
+          $expectedPath = Join-Path $installDir 'CustomTweakByDoxaiz.Service.exe'
+          if ($registeredPath -ine $expectedPath) {
             throw "Служба зарегистрирована не из папки установки: «$registeredPath», а ждали «$expectedPath»"
           }
           Write-Host '  [есть] служба смотрит ровно в папку установки'
