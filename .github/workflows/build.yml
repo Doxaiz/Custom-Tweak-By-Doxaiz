@@ -1145,7 +1145,9 @@ jobs:
           # Права на папку данных: служба работает от LocalSystem и хранит там базу, поэтому
           # запись обычным пользователям — это путь подменить снапшот.
           $dataDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz'
-          $writeRights = [System.Security.AccessControl.FileSystemRights]'Write,CreateFiles,AppendData,Modify,Delete,ChangePermissions,TakeOwnership'
+          # Отдельные биты записи, без составных Modify/FullControl: в них есть Synchronize,
+          # а он есть и у ReadAndExecute — с ним «только чтение» считалось бы записью.
+          $writeRights = [System.Security.AccessControl.FileSystemRights]'WriteData,AppendData,WriteAttributes,WriteExtendedAttributes,CreateFiles,CreateDirectories,Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'
           $usersWrite = @((Get-Acl $dataDir).Access | Where-Object {
             $_.AccessControlType -eq 'Allow' -and
             $_.IdentityReference.Value -match '(Пользователи|Users|Everyone|Все)' -and

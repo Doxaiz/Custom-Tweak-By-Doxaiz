@@ -252,7 +252,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "icacls вернул код $LASTEXITCODE" }
 
     # Своими глазами: если запись на запись широкой группе всё же осталась — это не тихий успех.
-    $writes = @('Write', 'Modify', 'FullControl', 'CreateFiles', 'AppendData', 'Delete', 'WriteData')
+    # Составные права (Modify, FullControl) сюда не входят: в них есть Synchronize, а он есть и
+    # у «только чтения» — с ним чтение принималось за запись.
+    $writes = 'WriteData, AppendData, WriteAttributes, WriteExtendedAttributes, CreateFiles, CreateDirectories, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
     $broad = @((Get-Acl -Path $dataDir).Access | Where-Object {
         $_.AccessControlType -eq 'Allow' -and
         $_.IdentityReference.Value -match '(BUILTIN\\Users|Everyone|Пользователи|Все)' -and
