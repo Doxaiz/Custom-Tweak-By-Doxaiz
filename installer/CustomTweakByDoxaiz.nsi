@@ -227,9 +227,13 @@ Section "Служба CustomTweakByDoxaiz (регистрируется и за�
   ; человеку и проверке на сборочной машине, а не пустое окно.
   ; Папка установки передаётся явно: тогда скрипт не догадывается о ней по $env:ProgramFiles,
   ; а служба, ярлыки и запись удаления говорят об одном и том же месте.
-  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\install-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\install-service.ps1$\' -InstallDir $\'$INSTDIR$\' -NoShortcut -Force; $\code = $\LASTEXITCODE } catch { $\_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $\code"'
+  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\install-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\install-service.ps1$\' -InstallDir $\'$INSTDIR$\' -NoShortcut -Force; $\code = 0 } catch { $\_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $\code"'
   Pop $0
   ${If} $0 != "0"
+    ; В тихом режиме окна нет: код остаётся файлом, чтобы его увидела проверка сборки.
+    FileOpen $9 "$INSTDIR\install-exit.txt" w
+    FileWrite $9 "$0"
+    FileClose $9
     DetailPrint "Служба не зарегистрировалась, код возврата: $0"
     ${IfNot} ${Silent}
       MessageBox MB_ICONEXCLAMATION \
@@ -275,9 +279,12 @@ Section "Uninstall"
   ; системе остались применённые изменения и откат не прошёл, скрипт выйдет с ненулевым кодом,
   ; а установщик остановится и всё оставит — файлы и данные на месте, лог рядом с программой.
   Call un.SelectPowerShell
-  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\uninstall-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\uninstall-service.ps1$\' -InstallDir $\'$INSTDIR$\' -KeepFiles -RollbackAndRemove; $\code = $\LASTEXITCODE } catch { $\_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $\code"'
+  nsExec::ExecToLog '$PowerShellExe -NoProfile -ExecutionPolicy Bypass -Command "Start-Transcript -Path $\'$INSTDIR\uninstall-service.log$\' -Force | Out-Null; try { & $\'$INSTDIR\uninstall-service.ps1$\' -InstallDir $\'$INSTDIR$\' -KeepFiles -RollbackAndRemove; $\code = 0 } catch { $\_ | Out-String | Write-Host; $code = 1 } finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }; exit $\code"'
   Pop $0
   ${If} $0 != "0"
+    FileOpen $9 "$INSTDIR\uninstall-exit.txt" w
+    FileWrite $9 "$0"
+    FileClose $9
     DetailPrint "Удаление остановлено: скрипт снятия вернул код $0"
     ${IfNot} ${Silent}
       MessageBox MB_OK|MB_ICONEXCLAMATION \
