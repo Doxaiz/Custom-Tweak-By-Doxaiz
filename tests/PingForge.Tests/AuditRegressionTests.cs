@@ -129,6 +129,6 @@ public sealed class AuditRegressionTests
         // полная справка — по команде capabilities.
         string program = Checked("checked-ServiceProgram.cs");
         Assert.DoesNotContain("Log($\"{EngineCommandCatalog.DescribeRu()}\")", program, StringComparison.Ordinal);
-        Assert.Contains("Полный перечень — команда capabilities", program, StringComparison.Ordinal);
+        Assert.Contains("Полный перечень команд — команда capabilities", program, StringComparison.Ordinal);
     }
 }

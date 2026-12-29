@@ -74,8 +74,8 @@ public sealed class JsonFileSettingsStore : IAppSettingsStore
             // настройки — запись, и сравнение «что записали / что прочли» идёт по ссылке на список.
             return settings with
             {
-                CustomGames = KnownEmpty(settings.CustomGames),
-                RoutingNodes = KnownEmpty(settings.RoutingNodes),
+                CustomGames = Saved(settings.CustomGames),
+                RoutingNodes = Saved(settings.RoutingNodes),
             };
         }
         catch (JsonException ex)
@@ -91,11 +91,15 @@ public sealed class JsonFileSettingsStore : IAppSettingsStore
     }
 
     /// <summary>
-    /// Пустой список в одном экземпляре. Настройки — запись, и списки в ней сравниваются по ссылке:
-    /// без общего пустого массива «сохранили» и «прочитали обратно» никогда не совпадают.
+    /// Пустой список в файле — это <c>[]</c>, а не <c>null</c>: служба читает этот же файл и на
+    /// <c>null</c> писала предупреждение на каждом старте. Наружу отдаётся прежнее <c>null</c>:
+    /// настройки — запись, и сравнение «что записали / что прочли» не должно меняться из-за записи.
     /// </summary>
-    private static IReadOnlyList<T> KnownEmpty<T>(IReadOnlyList<T>? list) =>
+    private static IReadOnlyList<T> Saved<T>(IReadOnlyList<T>? list) =>
         list is { Count: > 0 } ? list : Array.Empty<T>();
+
+    private static IReadOnlyList<T>? Loaded<T>(IReadOnlyList<T>? list) =>
+        list is { Count: > 0 } ? list : null;
 
     public void Save(AppSettings settings)
     {
@@ -107,8 +111,8 @@ public sealed class JsonFileSettingsStore : IAppSettingsStore
             // предупреждение на каждом старте. Пустой список — то же самое, но без шума.
             AppSettings normalized = settings with
             {
-                CustomGames = KnownEmpty(settings.CustomGames),
-                RoutingNodes = KnownEmpty(settings.RoutingNodes),
+                CustomGames = Loaded(settings.CustomGames),
+                RoutingNodes = Loaded(settings.RoutingNodes),
             };
 
             JsonObject ours = JsonSerializer.SerializeToNode(normalized, Options)!.AsObject();

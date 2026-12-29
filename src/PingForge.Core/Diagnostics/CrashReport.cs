@@ -186,7 +186,7 @@ public static class CrashReportWriter
     public const string TempSuffix = ".tmp";
 
     /// <summary>Список повторов: подпись, время последней записи, счётчик и путь к отчёту.</summary>
-    public const string LedgerFileName = "crash-ledger.txt";
+    public const string LedgerFileName = "repeats.tsv";
 
     /// <summary>Один и тот же сбой в этот срок не пишется вторым файлом — только счётчик.</summary>
     public static readonly TimeSpan DuplicateWindow = TimeSpan.FromSeconds(60);
