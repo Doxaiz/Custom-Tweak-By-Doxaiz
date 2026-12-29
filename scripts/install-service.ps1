@@ -27,11 +27,18 @@ param(
     [string]$ServiceName = 'CustomTweakByDoxaiz',
     [switch]$SkipService,
     [switch]$NoShortcut,
-    [switch]$Force
+    [switch]$Force,
+    # Путь к журналу: установщик зовёт скрипт отдельным процессом (так его код возврата
+    # доходит до NSIS), а объяснить человеку, что случилось, всё равно надо — в файл.
+    [string]$TranscriptPath
 )
 
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+if ($TranscriptPath) {
+    try { Start-Transcript -Path $TranscriptPath -Force | Out-Null } catch { }
+}
 
 function Say([string]$text) { Write-Host $text }
 function Ok([string]$text) { Write-Host "  [готово] $text" -ForegroundColor Green }
@@ -308,3 +315,6 @@ Say ''
 Say 'Важное: программа не трогает анти-читы, не влезает в игру, не отключает Защитник и не меняет'
 Say 'настройки роутера. Подробности — в разделе «О программе».'
 Say ''
+
+# Успех называется числом: этот код возврата и увидит установщик.
+exit 0

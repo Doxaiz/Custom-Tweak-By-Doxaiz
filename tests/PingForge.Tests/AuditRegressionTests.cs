@@ -63,7 +63,12 @@ public sealed class AuditRegressionTests
         // Установщик обязан звать 64-разрядный PowerShell и передавать папку явно.
         string nsis = Checked("checked-CustomTweakByDoxaiz.nsi");
         Assert.Contains("Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe", nsis, StringComparison.Ordinal);
-        Assert.Contains("-InstallDir $\\'$INSTDIR$\\'", nsis, StringComparison.Ordinal);
+        // Папка установки передаётся явно, а скрипт запускается отдельным процессом (-File):
+        // только так его код возврата доходит до установщика. Через -Command и & код терялся,
+        // и снятие «проходило» с чужим кодом.
+        Assert.Contains("-InstallDir \"$INSTDIR\"", nsis, StringComparison.Ordinal);
+        Assert.Contains("-File \"$INSTDIR\\install-service.ps1\"", nsis, StringComparison.Ordinal);
+        Assert.Contains("-TranscriptPath", nsis, StringComparison.Ordinal);
         Assert.DoesNotContain("nsExec::ExecToLog 'powershell.exe", nsis, StringComparison.Ordinal);
     }
 

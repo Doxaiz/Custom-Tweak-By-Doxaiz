@@ -36,10 +36,17 @@ param(
     [switch]$KeepChangesAndRemove,
     [switch]$ConfirmKeepChanges,
     [switch]$Force,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    # Журнал рядом с программой: в тихом режиме окна нет, а причина нужна.
+    [string]$TranscriptPath
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($TranscriptPath) {
+    try { Start-Transcript -Path $TranscriptPath -Force | Out-Null } catch { }
+}
+
 $MainPipe = 'CustomTweakByDoxaiz.Engine.v1'
 $ReadOnlyPipe = 'CustomTweakByDoxaiz.Engine.ReadOnly.v1'
 # Прежние имена: у тех, кто ещё не обновил службу, она называется так и слушает прежний канал.
@@ -354,13 +361,7 @@ if ($rollbackDone) {
 }
 
 if ($KeepFiles) {
-    Warn "Файлы программы оставлены на месте: $InstallDir"
-} else {
-    Ok 'Файлы программы удалены.'
-}
-
-if ($KeepFiles) {
-    Warn 'Программа удалена не полностью — файлы остались (ключ -KeepFiles).'
+    Warn "Программа удалена не полностью — файлы остались на месте (ключ -KeepFiles): $InstallDir"
 } else {
     Ok 'Программа удалена полностью: службы, файлов и ярлыков не осталось.'
 }
