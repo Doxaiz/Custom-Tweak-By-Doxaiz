@@ -753,12 +753,13 @@ public static class PingForgeInput
     if (-not (Test-Path $appExe)) {
         Note-Failure "программа не найдена для опыта с отчётом о падении: $appExe"
     } else {
-        $crashBefore = @(Get-ChildItem $crashDir -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        # Только отчёты: рядом лежит repeats.tsv — список повторов, он не отчёт и не «свежий файл».
+        $crashBefore = @(Get-ChildItem $crashDir -File -Filter 'crash-*.txt' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
         $appRun = Start-Process $appExe -ArgumentList '--crash-report' -Wait -PassThru
         Write-Host "-- программа --crash-report exit: $($appRun.ExitCode)"
         Start-Sleep -Seconds 1
 
-        $crashFiles = @(Get-ChildItem $crashDir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+        $crashFiles = @(Get-ChildItem $crashDir -File -Filter 'crash-*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
         $fresh = $crashFiles | Where-Object { $crashBefore -notcontains $_.Name } | Select-Object -First 1
         if (-not $fresh) {
             Note-Failure "после опыта в $crashDir не появилось нового отчёта"
