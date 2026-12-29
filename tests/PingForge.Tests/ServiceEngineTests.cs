@@ -110,7 +110,10 @@ public sealed class ServiceEngineTests : IDisposable
 
         EngineOperationResult result = await ops.PingAsync();
 
-        Assert.Contains("прав администратора нет", result.MessageRu);
+        // Права службы и права подключения названы по отдельности: без прав меняющие команды
+        // недоступны, и ответ говорит об этом словами, а не «права есть» с оговоркой в конце.
+        Assert.Contains("Права службы: только чтение", result.MessageRu);
+        Assert.DoesNotContain("Права службы: полные", result.MessageRu);
         Assert.Contains("\"isElevationAvailable\":false", result.DataJson);
     }
 
