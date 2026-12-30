@@ -108,6 +108,7 @@
                    Text="{Binding ReadOnlyNoteRu}" />
         <Button Content="Перезапустить с правами администратора" Margin="0,10,0,0"
                 HorizontalAlignment="Left" Padding="14,6"
+                Style="{StaticResource PrimaryButton}"
                 Command="{Binding RestartElevatedCommand}"
                 Visibility="{Binding CanRestartElevated, Converter={StaticResource BoolToVisibility}}" />
       </StackPanel>
