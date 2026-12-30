@@ -268,18 +268,21 @@ jobs:
       - name: Служба — компактная сборка
         run: dotnet publish src/PingForge.Service.Host/PingForge.Service.Host.csproj -c Release -r win-x64 --self-contained false -o dist/compact --nologo
 
+      # Сжатие одиночного файла: раньше оно было выключено, и один файл весил 169 МБ (служба — 74).
+      # Цена — распаковка во временную папку при первом запуске (доли секунды на SSD), выигрыш —
+      # вдвое меньшее скачивание у всех, кто берёт .exe напрямую.
       - name: Программа — автономная сборка (без установки .NET)
         run: >
           dotnet publish src/PingForge.App/PingForge.App.csproj -c Release -r win-x64
           --self-contained true -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
           -o dist/portable --nologo
 
       - name: Служба — автономная сборка
         run: >
           dotnet publish src/PingForge.Service.Host/PingForge.Service.Host.csproj -c Release -r win-x64
           --self-contained true -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
           -o dist/portable --nologo
 
       - name: Убрать отладочные файлы и добавить скрипты установки

@@ -31,6 +31,9 @@ public sealed class MainViewModel : ObservableObject
 {
     private readonly EngineClient _engine;
     private readonly IUserDialogs _dialogs;
+
+    /// <summary>Перезапуск с правами — только если окно его умеет: у тестов его нет.</summary>
+    private readonly IElevationRelauncher? _relauncher;
     private readonly bool _pollStatusWhileOptimizing;
     private int _pollGeneration;
     private string _statusRu = "Готово. «Оптимизировать соединение» — до этого программа ничего не меняет.";
@@ -68,9 +71,11 @@ public sealed class MainViewModel : ObservableObject
         bool pollStatusWhileOptimizing = false,
         NetworkCheckViewModel? networkCheck = null,
         ServerPathViewModel? serverPath = null,
-        AccessCheckViewModel? access = null)
+        AccessCheckViewModel? access = null,
+        IElevationRelauncher? relauncher = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
+        _relauncher = relauncher;
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _hasRights = runsAsAdministrator;
         _pollStatusWhileOptimizing = pollStatusWhileOptimizing;
@@ -82,6 +87,10 @@ public sealed class MainViewModel : ObservableObject
         RefreshStatusCommand = new AsyncRelayCommand(RefreshStatusAsync, () => true);
         RepairNetworkCommand = new AsyncRelayCommand(RepairNetworkAsync, () => true);
         DismissNoticeCommand = new RelayCommand(() => ShowNotice(null, null));
+
+        // Кнопка «Перезапустить с правами администратора»: плашка режима просмотра раньше только
+        // рассказывала, что делать руками. Теперь рядом с рассказом есть чем это сделать.
+        RestartElevatedCommand = new RelayCommand(RestartElevated, () => CanRestartElevated);
     }
 
     /// <summary>
@@ -203,7 +212,33 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Что именно недоступно в режиме просмотра — одной строкой.</summary>
     public string ReadOnlyNoteRu =>
         "Замеры, проверки и просмотр работают. Изменения — только от имени администратора: " +
-        "закройте программу и запустите её снова через «Запуск от имени администратора».";
+        "перезапустите программу кнопкой ниже.";
+
+    /// <summary>Есть ли чем перезапустить: только в режиме просмотра и только если окно это умеет.</summary>
+    public bool CanRestartElevated => IsReadOnlyMode && _relauncher is not null;
+
+    /// <summary>Перезапуск с правами администратора по кнопке.</summary>
+    public RelayCommand RestartElevatedCommand { get; }
+
+    private void RestartElevated()
+    {
+        if (_relauncher is null)
+        {
+            StatusRu = "Перезапустить отсюда нельзя: запустите программу через «Запуск от имени администратора».";
+            return;
+        }
+
+        if (_relauncher.Relaunch())
+        {
+            // Окно закроет сам перезапуск: вторая копия уже стартовала с правами.
+            StatusRu = "Перезапускаю с правами администратора…";
+            return;
+        }
+
+        StatusRu = "Перезапуск с правами администратора не удался: " +
+            (_relauncher.ProblemRu ?? "запрос прав отклонён.") +
+            " Можно закрыть программу и запустить её через «Запуск от имени администратора».";
+    }
 
     public AsyncRelayCommand OptimizeCommand { get; }
 
