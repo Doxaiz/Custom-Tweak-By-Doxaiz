@@ -195,7 +195,9 @@ public partial class App : Application
                 () => MainScreen?.LiveGameEndpoint),
             // «Блокировки и доступ»: живой замер до сайта. Ничего не меняет и не обходит —
             // один обычный запрос по кнопке, вывод по тому, что видно на пути.
-            access: new AccessCheckViewModel(new LiveAccessProbe()));
+            access: new AccessCheckViewModel(new LiveAccessProbe()),
+            // «Режим просмотра» говорит, что делать, — и даёт это сделать кнопкой.
+            relauncher: new ElevationRelauncher());
         // Одно окно ввода на программу: мышь и клавиатура применяются в сеансе тем же способом,
         // каким это делает панель управления (SystemParametersInfo с SPIF_SENDCHANGE).
         var inputSession = new WindowsInputSession();
