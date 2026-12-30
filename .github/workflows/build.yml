@@ -275,15 +275,31 @@ jobs:
         run: >
           dotnet publish src/PingForge.App/PingForge.App.csproj -c Release -r win-x64
           --self-contained true -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false
           -o dist/portable --nologo
 
       - name: Служба — автономная сборка
         run: >
           dotnet publish src/PingForge.Service.Host/PingForge.Service.Host.csproj -c Release -r win-x64
           --self-contained true -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false
           -o dist/portable --nologo
+
+      # Один .exe, который скачивают напрямую: со сжатием (169 МБ → ~74, служба 74 → ~38).
+      # Установщик и архив собираются из несжатой копии: NSIS и ZIP жмут сами, а сжатый файл внутри
+      # делает установщик только больше (72 МБ → 97 МБ — проверено прогоном).
+      - name: Одиночные .exe — со сжатием (для скачивания напрямую)
+        run: >
+          dotnet publish src/PingForge.App/PingForge.App.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -o dist/single --nologo
+      - name: Служба — одиночный .exe со сжатием
+        run: >
+          dotnet publish src/PingForge.Service.Host/PingForge.Service.Host.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -o dist/single --nologo
 
       - name: Убрать отладочные файлы и добавить скрипты установки
         run: |
@@ -1723,8 +1739,8 @@ jobs:
           $version = ([regex]'<Version>([^<]+)</Version>').Match((Get-Content Directory.Build.props -Raw)).Groups[1].Value
 
           # Отдельные .exe — для тех, кому не нужен ни архив, ни установщик.
-          Copy-Item dist\portable\CustomTweakByDoxaiz.exe "dist\CustomTweakByDoxaiz-$version.exe" -Force
-          Copy-Item dist\portable\CustomTweakByDoxaiz.Service.exe "dist\CustomTweakByDoxaiz.Service-$version.exe" -Force
+          Copy-Item dist\single\CustomTweakByDoxaiz.exe "dist\CustomTweakByDoxaiz-$version.exe" -Force
+          Copy-Item dist\single\CustomTweakByDoxaiz.Service.exe "dist\CustomTweakByDoxaiz.Service-$version.exe" -Force
 
           Get-ChildItem dist -File | Where-Object { $_.Extension -in '.exe', '.zip' } |
             Get-FileHash -Algorithm SHA256 |
