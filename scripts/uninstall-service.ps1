@@ -298,7 +298,10 @@ if ($KeepFiles) {
 
     $removedFolders = 0
     foreach ($folder in ($folders | Select-Object -Unique)) {
-        if (Test-Path (Join-Path $folder 'CustomTweakByDoxaiz.exe') -or (Test-Path (Join-Path $folder 'CustomTweakByDoxaiz.Service.exe'))) {
+        # Скобки вокруг каждого Test-Path обязательны: без них «-or» читается как его параметр,
+        # и снятие падало на «A parameter cannot be found that matches parameter name 'or'».
+        if ((Test-Path (Join-Path $folder 'CustomTweakByDoxaiz.exe')) -or
+            (Test-Path (Join-Path $folder 'CustomTweakByDoxaiz.Service.exe'))) {
             Remove-Item -Path $folder -Recurse -Force
             Ok "Папка удалена: $folder"
             $removedFolders++
