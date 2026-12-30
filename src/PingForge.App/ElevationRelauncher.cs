@@ -33,7 +33,9 @@ public sealed class ElevationRelauncher : IElevationRelauncher
             {
                 UseShellExecute = true,
                 Verb = "runas",
-                WorkingDirectory = Path.GetDirectoryName(exe) ?? Environment.CurrentDirectory,
+                // System.IO.Path полным именем: в WPF-проекте короткое «Path» перехватывает
+                // System.Windows.Shapes.Path, и компилятор справедливо не находит GetDirectoryName.
+                WorkingDirectory = System.IO.Path.GetDirectoryName(exe) ?? Environment.CurrentDirectory,
             };
 
             // Вторая копия стартовала — эта больше не нужна: два окна, спорящих за трей, человеку
