@@ -86,6 +86,10 @@
     <None Include="..\..\docs\catalog.json" Link="checked-catalog.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\docs\АРХИТЕКТУРА.md" Link="checked-architecture.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\scripts\install-service.ps1" Link="checked-install-service.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Аудит установки: установщик NSIS, чтение общих настроек службой и вывод службы при старте. -->
+    <None Include="..\..\installer\CustomTweakByDoxaiz.nsi" Link="checked-CustomTweakByDoxaiz.nsi" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\PingForge.Service.Host\ServiceSettings.cs" Link="checked-ServiceSettings.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\PingForge.Service.Host\ServiceProgram.cs" Link="checked-ServiceProgram.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\tools\render_ui_preview.py" Link="checked-render-ui-preview.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\tools\check_ui_preview.js" Link="checked-check-ui-preview.js" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.Orchestration\Realtime\RealtimeOptimizer.cs" Link="checked-RealtimeOptimizer.cs" CopyToOutputDirectory="PreserveNewest" />

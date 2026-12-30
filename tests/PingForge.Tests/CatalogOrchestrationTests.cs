@@ -97,23 +97,32 @@ public sealed class CatalogOrchestrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ComputedValueWithoutMeasurement_IsLeftEmptyAndSkipped_NotGuessed()
+    public async Task Вычисляемое_значение_без_замера_ничего_не_применяет_и_не_создаёт_снапшот()
     {
         TweakCatalog catalog = CreateCatalog(withAdvice: false);
         TweakCoordinator coordinator = CreateCoordinator(catalog);
 
         // netsh отвечает нормально (интерфейс найден), но замеров MTU нет — значит значение неизвестно.
-
+        // Раньше снапшот всё равно создавался: пункт с пустым planned_value, запись в журнале
+        // незавершённых операций со статусом FAILED — и человеку приходило «создан внутренний снапшот
+        // с точными исходными значениями», хотя менять было нечего.
         ITweak mtuTweak = catalog.GetByCode("MTU_SUBINTERFACE_OPTIMAL")!;
         TweakBatchReport report = await coordinator.ExecuteBatchAsync(
             "MTU без замеров", TweakProfilePreset.LowLatencyGaming, new[] { mtuTweak }, requestWindowsRestorePoint: false);
 
-        SnapshotItemEntry entry = Assert.Single(report.Snapshot.Entries);
-        Assert.Equal(string.Empty, entry.PlannedNewValue);
-        Assert.Contains("не измерялся", entry.PlannedValueReason ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-
+        Assert.Empty(report.Snapshot.Entries);
         Assert.Equal(0, report.AppliedCount);
-        Assert.Equal(TweakOutcome.SkippedUnsafeTarget, report.Results[0].Outcome);
+        Assert.Equal(1, report.SkippedCount);
+        Assert.Equal(0, report.FailedCount);
+        Assert.Contains("нечего", report.RestorePointMessageRu, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("не измерялся", report.Results[0].FailureReasonRu ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+        // Журнал незавершённых операций пуст: применять было нечего — значит и записей нет.
+        Assert.Empty(await _journal.GetPendingOperationsAsync());
+
+        // И снапшот с резервной копией базы на диск не попал.
+        Assert.Empty(await _snapshots.ListAsync());
+
         Assert.DoesNotContain(_command.Invocations, i => i.Contains("set subinterface", StringComparison.Ordinal));
     }
 

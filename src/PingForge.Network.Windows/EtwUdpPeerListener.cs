@@ -6,7 +6,7 @@ using PingForge.Network;
 namespace PingForge.Network.Windows;
 
 /// <summary>
-/// Наблюдение UDP-собеседников через ETW: сеанс <c>PingForge.UdpPeers</c>, провайдер
+/// Наблюдение UDP-собеседников через ETW: сеанс <c>CustomTweakByDoxaiz.UdpPeers</c>, провайдер
 /// <c>Microsoft-Windows-Kernel-Network</c>. Только чтение: программа не перехватывает трафик,
 /// не поднимает драйвер, не трогает память игры и не меняет ни одной настройки.
 ///
@@ -27,7 +27,7 @@ namespace PingForge.Network.Windows;
 public sealed class EtwUdpPeerListener : IRemotePeerTracker, IDisposable
 {
     /// <summary>Имя сеанса. Оно же видно в <c>logman query -ets</c> — по нему проверяют живой прогон.</summary>
-    public const string SessionName = "PingForge.UdpPeers";
+    public const string SessionName = "CustomTweakByDoxaiz.UdpPeers";
 
     /// <summary>Провайдер Microsoft-Windows-Kernel-Network.</summary>
     public static readonly Guid KernelNetworkProvider = new("7dd42a49-5329-4832-8dfd-43d979153a88");

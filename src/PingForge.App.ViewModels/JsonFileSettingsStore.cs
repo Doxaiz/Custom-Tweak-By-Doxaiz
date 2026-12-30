@@ -69,7 +69,13 @@ public sealed class JsonFileSettingsStore : IAppSettingsStore
                 return new AppSettings();
             }
 
-            return settings;
+            // Пустой список из файла — это прежний null: настройки сравнивают «что записали /
+            // что прочли» как запись, а списки в ней равны только по ссылке.
+            return settings with
+            {
+                CustomGames = Loaded(settings.CustomGames),
+                RoutingNodes = Loaded(settings.RoutingNodes),
+            };
         }
         catch (JsonException ex)
         {
@@ -83,13 +89,32 @@ public sealed class JsonFileSettingsStore : IAppSettingsStore
         }
     }
 
+    /// <summary>
+    /// Пустой список в файле — это <c>[]</c>, а не <c>null</c>: служба читает этот же файл и на
+    /// <c>null</c> писала предупреждение на каждом старте. Наружу отдаётся прежнее <c>null</c>:
+    /// настройки — запись, и сравнение «что записали / что прочли» не должно меняться из-за записи.
+    /// </summary>
+    private static IReadOnlyList<T> Saved<T>(IReadOnlyList<T>? list) =>
+        list is { Count: > 0 } ? list : Array.Empty<T>();
+
+    private static IReadOnlyList<T>? Loaded<T>(IReadOnlyList<T>? list) =>
+        list is { Count: > 0 } ? list : null;
+
     public void Save(AppSettings settings)
     {
         LastSaveProblemRu = null;
 
         try
         {
-            JsonObject ours = JsonSerializer.SerializeToNode(settings, Options)!.AsObject();
+            // null в списках превращается в []: служба читает этот файл и на null писала
+            // предупреждение на каждом старте. Пустой список — то же самое, но без шума.
+            AppSettings normalized = settings with
+            {
+                CustomGames = Saved(settings.CustomGames),
+                RoutingNodes = Saved(settings.RoutingNodes),
+            };
+
+            JsonObject ours = JsonSerializer.SerializeToNode(normalized, Options)!.AsObject();
 
             // Пишем поверх прочитанного, а не вместо него: в этом же файле живут поля, которых окно
             // не знает (служба пишет свои), и запись «целиком из своей копии» стирала их молча.

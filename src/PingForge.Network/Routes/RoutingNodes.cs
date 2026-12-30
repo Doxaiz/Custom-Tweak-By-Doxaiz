@@ -296,7 +296,9 @@ public static class RoutingNodesJson
             bool? multipath = FindRootBool(document.RootElement, MultipathKey);
             string? secondaryAddress = FindRootString(document.RootElement, SecondaryNodeKey);
 
-            if (nodesElement.ValueKind == JsonValueKind.Undefined)
+            // null в файле — это «узлов нет», а не «вместо списка лежит не список». Раньше служба
+            // писала предупреждение на каждый старт: файл сохраняло окно с null вместо [].
+            if (nodesElement.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
             {
                 return new RoutingSettings([], null, autoSelect ?? false, multipath ?? false, secondaryAddress);
             }

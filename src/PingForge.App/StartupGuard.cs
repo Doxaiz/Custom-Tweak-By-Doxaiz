@@ -91,7 +91,9 @@ public static class StartupLog
         Note($"Файл программы: {Environment.ProcessPath ?? "неизвестно"}");
         Note($"Режим: {(selfCheck ? "самопроверка (--self-check)" : quiet ? "без диалогов (--quiet)" : "обычный")}");
         Note($"Windows: {Environment.OSVersion.VersionString}, 64-разрядная: {Environment.Is64BitOperatingSystem}, процессов: {Environment.ProcessorCount}");
-        Note($"Права администратора: {(isAdministrator ? "есть" : "нет")} — это нормально: систему меняет служба, а не окно");
+        Note(isAdministrator
+            ? "Права администратора: есть — окно подключится основным каналом, изменения доступны."
+            : "Права администратора: нет — окно подключится каналом только для чтения: замеры и просмотр будут, изменения требуют перезапуска от имени администратора.");
         Note($"Журнал: {Path}{(ProblemRu is null ? string.Empty : $" (недоступен: {ProblemRu})")}");
     }
 
@@ -244,15 +246,26 @@ public static class CrashGuard
             return;
         }
 
+        // Тот же сбой в ту же минуту уже показан окном: восемнадцать одинаковых окон подряд
+        // человек не читает, он их закрывает. Повтор остаётся в журнале и в счётчике отчётов.
+        if (crash.Duplicate)
+        {
+            return;
+        }
+
         try
         {
             string logLine = StartupLog.Path.Length > 0
                 ? $"Подробности записаны в файл:{Environment.NewLine}{StartupLog.Path}"
                 : $"Журнал записать не удалось: {StartupLog.ProblemRu}";
 
+            // Повтор не плодит файлы: в окне сказано, что такой отчёт уже есть и сколько раз
+            // ошибка повторилась, — иначе человек видит «не записалось» и ищет несуществующую беду.
             string crashLine = crash.Written
                 ? $"Отчёт об ошибке: {crash.PathRu}"
-                : $"Отчёт об ошибке записать не удалось: {crash.ProblemRu}";
+                : crash.Duplicate
+                    ? $"Такой отчёт уже записан ({crash.RepeatCount}-й раз за минуту), новый файл не создавался:{Environment.NewLine}{crash.PathRu}"
+                    : $"Отчёт об ошибке записать не удалось: {crash.ProblemRu}";
 
             MessageBox.Show(
                 $"Программа столкнулась с ошибкой.{Environment.NewLine}{Environment.NewLine}" +
@@ -304,6 +317,10 @@ public static class CrashGuard
             if (result.Written)
             {
                 StartupLog.Note($"Отчёт об ошибке записан: {result.PathRu}");
+            }
+            else if (result.Duplicate)
+            {
+                StartupLog.Warn($"Отчёт не дублирую: такой же уже записан, повторов {result.RepeatCount}, файл: {result.PathRu}");
             }
             else
             {

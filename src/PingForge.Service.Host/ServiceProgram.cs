@@ -323,7 +323,9 @@ public static class ServiceProgram
         var server = new EnginePipeServer(dispatcher, Log);
 
         Log($"Каталог: {catalog.GetAllTweaks().Count} твиков. База: {database.DatabasePath}");
-        Log(EngineCommandCatalog.DescribeRu());
+        // Справка по всем командам — девяносто строк на каждый старт. В журнале ей не место:
+        // она печатается по запросу, а на старте достаточно сказать, где её взять.
+        Log("Полный перечень команд — команда capabilities.");
 
         // Контроль живой оптимизации идёт рядом с каналом и заканчивается вместе со службой.
         Task monitorTask = monitor.RunAsync(ct);

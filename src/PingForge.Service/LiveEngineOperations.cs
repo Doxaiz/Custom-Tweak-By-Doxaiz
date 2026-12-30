@@ -104,20 +104,25 @@ public sealed class LiveEngineOperations : IEngineOperations
     public async Task<EngineOperationResult> PingAsync(EnginePeerIdentity? peer = null, CancellationToken ct = default)
     {
         int tweakCount = _catalog.GetAllTweaks().Count;
+        // Две строки — про два разных права. Раньше они были склеены в одну: «права администратора
+        // есть — меняющие команды работают. Клиент: …, права администратора: нет». Служба работает
+        // от LocalSystem, у клиента прав нет, и человек читал это как противоречие на ровном месте.
         string rights = IsElevationAvailable
-            ? "права администратора есть — меняющие команды работают"
-            : "прав администратора нет — менять настройки Windows нельзя, доступны замеры и просмотр";
+            ? "Права службы: полные, меняющие команды доступны."
+            : "Права службы: только чтение — менять настройки Windows нельзя, доступны замеры и просмотр.";
 
         // C7: служба называет того, кто подключился, — по процессу КЛИЕНТА. Если личность не
         // прочитана, так и пишем «не определён»: подставлять сюда саму службу (LocalSystem,
         // S-1-5-18) было бы ровно тем враньём, которое C7 чинит.
         EnginePeerIdentity client = peer ?? EnginePeerIdentity.Unknown("канал личность не передал");
         string clientNote = client.ProblemRu is null
-            ? $"Клиент: {client.ClientName} (SID {client.ClientSid}), права администратора: {(client.ClientIsAdmin ? "есть" : "нет")}."
-            : $"Клиент не определён ({client.ProblemRu}) — считаю, что прав администратора у него нет.";
+            ? (client.ClientIsAdmin
+                ? $"Ваше подключение: основной канал, изменения доступны ({client.ClientName}, SID {client.ClientSid})."
+                : $"Ваше подключение: только чтение, для изменений запустите программу от имени администратора ({client.ClientName}, SID {client.ClientSid}).")
+            : $"Ваше подключение: личность не определена ({client.ProblemRu}) — считаю, что изменять настройки оно не может.";
 
         string message = $"Служба жива: {_productName} {_appVersion}, протокол {EngineProtocol.Version}, " +
-            $"твиков в каталоге: {tweakCount}. {rights}. {clientNote}" +
+            $"твиков в каталоге: {tweakCount}. {rights} {clientNote}" +
             (_databaseNote is null ? string.Empty : $" ВНИМАНИЕ: {_databaseNote}");
 
         string data = Encode(new PingData(

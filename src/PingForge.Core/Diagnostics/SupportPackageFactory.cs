@@ -18,8 +18,18 @@ public static class SupportPackageFactory
         "CustomTweakByDoxaiz",
         "app-start.log");
 
-    /// <summary>Каталог отчётов об ошибках.</summary>
-    public static string CrashDirectory => Path.Combine(DataDirectory, CrashReportWriter.FolderName);
+    /// <summary>
+    /// Каталог отчётов об ошибках. Лежит в данных пользователя, а не в общих данных службы:
+    /// отчёт пишет окно, и обычному пользователю для этого нужно право записи. Общая папка
+    /// службы закрыта на запись (там база и настройки), поэтому отчёты живут рядом с журналом окна.
+    /// </summary>
+    public static string CrashDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "CustomTweakByDoxaiz",
+        CrashReportWriter.FolderName);
+
+    /// <summary>Где отчёты лежали раньше: общие данные службы. Читаем и оттуда, чтобы старые не потерялись.</summary>
+    public static string LegacyCrashDirectory => Path.Combine(DataDirectory, CrashReportWriter.FolderName);
 
     /// <summary>Куда сохранять готовый пакет: документы пользователя, имя с датой и временем.</summary>
     public static string DefaultTargetPath(DateTime? moment = null)
@@ -218,13 +228,11 @@ public static class SupportPackageFactory
     {
         try
         {
-            if (!Directory.Exists(CrashDirectory))
-            {
-                return "Отчётов об ошибках нет: программа не падала.";
-            }
-
-            string? newest = Directory
-                .GetFiles(CrashDirectory, "crash-*.txt")
+            // Смотрим оба места: новое (данные пользователя) и прежнее (общие данные службы),
+            // иначе у человека со старой установкой «отчётов нет» при их наличии.
+            string? newest = new[] { CrashDirectory, LegacyCrashDirectory }
+                .Where(Directory.Exists)
+                .SelectMany(directory => Directory.GetFiles(directory, "crash-*.txt"))
                 .OrderByDescending(path => Path.GetFileName(path), StringComparer.Ordinal)
                 .FirstOrDefault();
 

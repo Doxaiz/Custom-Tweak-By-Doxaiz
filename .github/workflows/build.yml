@@ -1073,6 +1073,14 @@ jobs:
       - name: Установщик — проверка на Windows (тихая установка, служба, живой разговор, удаление)
         run: |
           $ErrorActionPreference = 'Stop'
+
+          # Причина провала обязана быть видна в аннотации прогона: в прошлый раз шаг упал
+          # с голым кодом возврата, и что именно не сошлось, пришлось выяснять заново.
+          trap {
+            Write-Host "::error::$($_.Exception.Message)"
+            Write-Host "  где: строка $($_.InvocationInfo.ScriptLineNumber) — $($_.InvocationInfo.Line.Trim())"
+            exit 1
+          }
           $version = ([regex]'<Version>([^<]+)</Version>').Match((Get-Content Directory.Build.props -Raw)).Groups[1].Value
           $setup = "dist\CustomTweakByDoxaiz-Setup-$version.exe"
           $installDir = Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz'
@@ -1120,6 +1128,37 @@ jobs:
           # человек увидит две программы и не поймёт, какая из них работает.
           if (Get-Service -Name PingForge -ErrorAction SilentlyContinue) { throw 'Служба прежнего имени осталась после установки' }
 
+          # Одна папка на всю установку. В первом прогоне на сборочной Windows 32-разрядный
+          # установщик поставил вторую копию в Program Files (x86) и зарегистрировал службу оттуда,
+          # а ярлыки и запись удаления указывали в Program Files. Здесь это проверяется словами.
+          $registeredPath = ((Get-CimInstance Win32_Service -Filter "Name='CustomTweakByDoxaiz'").PathName).Trim().Trim([char]34)
+          $expectedPath = Join-Path $installDir 'CustomTweakByDoxaiz.Service.exe'
+          if ($registeredPath -ine $expectedPath) {
+            throw "Служба зарегистрирована не из папки установки: «$registeredPath», а ждали «$expectedPath»"
+          }
+          Write-Host '  [есть] служба смотрит ровно в папку установки'
+
+          $duplicate = Join-Path ${env:ProgramFiles(x86)} 'Custom Tweak By Doxaiz'
+          if (Test-Path $duplicate) { throw "Вторая копия программы в Program Files (x86): $duplicate" }
+          Write-Host '  [нет] второй копии программы'
+
+          # Права на папку данных: служба работает от LocalSystem и хранит там базу, поэтому
+          # запись обычным пользователям — это путь подменить снапшот.
+          $dataDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz'
+          # Отдельные биты записи, без составных Modify/FullControl: в них есть Synchronize,
+          # а он есть и у ReadAndExecute — с ним «только чтение» считалось бы записью.
+          $writeRights = [System.Security.AccessControl.FileSystemRights]'WriteData,AppendData,WriteAttributes,WriteExtendedAttributes,CreateFiles,CreateDirectories,Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'
+          $usersWrite = @((Get-Acl $dataDir).Access | Where-Object {
+            $_.AccessControlType -eq 'Allow' -and
+            $_.IdentityReference.Value -match '(Пользователи|Users|Everyone|Все)' -and
+            (($_.FileSystemRights -band $writeRights) -ne 0)
+          })
+          if ($usersWrite.Count -gt 0) {
+            $dump = ((Get-Acl $dataDir).Access | ForEach-Object { "$($_.IdentityReference)=$($_.FileSystemRights)" }) -join '; '
+            throw "Пользователи могут писать в папку данных службы: $dataDir. Права: $dump"
+          }
+          Write-Host '  [есть] в папку данных службы обычные пользователи не пишут'
+
           Write-Host '── Живой разговор со службой (тем же каналом, что у окна программы)'
           $smoke = "${{ runner.temp }}/art/bin/PingForge.EngineSmoke/release/PingForge.EngineSmoke.exe"
           if (-not (Test-Path $smoke)) { throw "Не нашёл утилиту проверки: $smoke" }
@@ -1153,9 +1192,24 @@ jobs:
 
           Write-Host '── Тихое удаление'
           $remove = Start-Process (Join-Path $installDir 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
-          if ($remove.ExitCode -ne 0) { throw "Удаление вернуло код $($remove.ExitCode)" }
 
-          if (Test-Path $installDir) { throw "Папка установки осталась: $installDir" }
+          # Хвост журнала снятия: если скрипт отказался работать, причина — в нём, а не в коде возврата.
+          $uninstallLog = Join-Path $installDir 'uninstall-service.log'
+          $uninstallTail = if (Test-Path $uninstallLog) {
+            ((Get-Content $uninstallLog -Tail 12) | Where-Object { $_.Trim() }) -join ' | '
+          } else { 'журнала нет' }
+          Write-Host "── Журнал снятия (хвост): $uninstallTail"
+
+          $exitNote = if (Test-Path (Join-Path $installDir 'uninstall-exit.txt')) {
+            "код от скрипта: " + (Get-Content (Join-Path $installDir 'uninstall-exit.txt') -Raw).Trim()
+          } else { 'файла с кодом нет' }
+
+          if ($remove.ExitCode -ne 0) { throw "Удаление вернуло код $($remove.ExitCode); $exitNote. Журнал снятия: $uninstallTail" }
+
+          if (Test-Path $installDir) {
+            $left = (Get-ChildItem $installDir -Force | ForEach-Object { $_.Name }) -join ', '
+            throw "Папка установки осталась: $installDir (в ней: $left); $exitNote. Журнал снятия: $uninstallTail"
+          }
           if (Get-Service -Name CustomTweakByDoxaiz -ErrorAction SilentlyContinue) { throw 'Служба осталась после удаления' }
           if (Get-Service -Name PingForge -ErrorAction SilentlyContinue) { throw 'Служба прежнего имени осталась после удаления' }
           if (Test-Path $arp) { throw 'Запись в «Программах и компонентах» осталась' }
@@ -1386,6 +1440,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           $ann = 'file=scripts/uninstall-service.ps1,line=1'
+
+          # Причина провала — в аннотацию: иначе шаг падает с голым кодом возврата.
+          trap {
+            Write-Host "::error $ann::$($_.Exception.Message)"
+            exit 1
+          }
 
           function Query-Engine {
               param([string]$Pipe, [string]$Command, [hashtable]$CmdArgs)

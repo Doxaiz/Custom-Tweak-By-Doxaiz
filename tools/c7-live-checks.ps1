@@ -743,21 +743,23 @@ public static class PingForgeInput
         }
     }
 
-    # 10) Отчёт о падении. Обещание «отчёт лежит в ProgramData\CustomTweakByDoxaiz\crash» до сих пор проверялось
-    #     самопроверкой. Здесь оно проверяется на установленной программе: она запускается в
-    #     диагностическом режиме и пишет отчёт тем же кодом, что и настоящая ошибка, — отличается
-    #     только исключение, оно синтетическое.
-    $crashDir = Join-Path $env:ProgramData 'CustomTweakByDoxaiz\crash'
+    # 10) Отчёт о падении. Отчёты окна лежат в папке пользователя (%LOCALAPPDATA%), а не в общей папке
+    #     службы: писать в ProgramData обычному пользователю больше нельзя — установщик закрыл ту папку
+    #     (система и администраторы полные, пользователи только чтение). Проверяется на установленной
+    #     программе: она запускается в диагностическом режиме и пишет отчёт тем же кодом, что и
+    #     настоящая ошибка, — отличается только исключение.
+    $crashDir = Join-Path $env:LOCALAPPDATA 'CustomTweakByDoxaiz\crash'
     $appExe = Join-Path $installDir 'CustomTweakByDoxaiz.exe'
     if (-not (Test-Path $appExe)) {
         Note-Failure "программа не найдена для опыта с отчётом о падении: $appExe"
     } else {
-        $crashBefore = @(Get-ChildItem $crashDir -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        # Только отчёты: рядом лежит repeats.tsv — список повторов, он не отчёт и не «свежий файл».
+        $crashBefore = @(Get-ChildItem $crashDir -File -Filter 'crash-*.txt' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
         $appRun = Start-Process $appExe -ArgumentList '--crash-report' -Wait -PassThru
         Write-Host "-- программа --crash-report exit: $($appRun.ExitCode)"
         Start-Sleep -Seconds 1
 
-        $crashFiles = @(Get-ChildItem $crashDir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+        $crashFiles = @(Get-ChildItem $crashDir -File -Filter 'crash-*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
         $fresh = $crashFiles | Where-Object { $crashBefore -notcontains $_.Name } | Select-Object -First 1
         if (-not $fresh) {
             Note-Failure "после опыта в $crashDir не появилось нового отчёта"

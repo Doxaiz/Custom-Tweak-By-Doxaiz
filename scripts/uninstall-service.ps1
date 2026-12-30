@@ -26,7 +26,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$InstallDir = "$env:ProgramFiles\Custom Tweak By Doxaiz",
+    # ProgramW6432, а не ProgramFiles: из 32-разрядного окружения ProgramFiles — это (x86),
+    # и снятие искало бы программу не там, где она стоит.
+    [string]$InstallDir = $(if ($env:ProgramW6432) { Join-Path $env:ProgramW6432 'Custom Tweak By Doxaiz' } else { Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz' }),
     [string]$ServiceName = 'CustomTweakByDoxaiz',
     [switch]$RemoveData,
     [switch]$KeepFiles,
@@ -34,10 +36,17 @@ param(
     [switch]$KeepChangesAndRemove,
     [switch]$ConfirmKeepChanges,
     [switch]$Force,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    # Журнал рядом с программой: в тихом режиме окна нет, а причина нужна.
+    [string]$TranscriptPath
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($TranscriptPath) {
+    try { Start-Transcript -Path $TranscriptPath -Force | Out-Null } catch { }
+}
+
 $MainPipe = 'CustomTweakByDoxaiz.Engine.v1'
 $ReadOnlyPipe = 'CustomTweakByDoxaiz.Engine.ReadOnly.v1'
 # Прежние имена: у тех, кто ещё не обновил службу, она называется так и слушает прежний канал.
@@ -279,10 +288,27 @@ if ($KeepFiles) {
     Warn 'Ключ -KeepFiles: файлы программы остаются на месте.'
 } else {
     Say 'Удаляю файлы программы.'
-    if (Test-Path $InstallDir) {
-        Remove-Item -Path $InstallDir -Recurse -Force
-        Ok "Папка удалена: $InstallDir"
-    } else {
+
+    # Чистим и ошибочную вторую копию: если прежняя установка шла из 32-разрядного окружения,
+    # рядом в Program Files (x86) лежит вторая такая же папка — иначе она осталась бы навсегда.
+    $folders = @($InstallDir)
+    if ($env:ProgramW6432 -and ($env:ProgramFiles -ine $env:ProgramW6432)) {
+        $folders += (Join-Path $env:ProgramFiles 'Custom Tweak By Doxaiz')
+    }
+
+    $removedFolders = 0
+    foreach ($folder in ($folders | Select-Object -Unique)) {
+        # Скобки вокруг каждого Test-Path обязательны: без них «-or» читается как его параметр,
+        # и снятие падало на «A parameter cannot be found that matches parameter name 'or'».
+        if ((Test-Path (Join-Path $folder 'CustomTweakByDoxaiz.exe')) -or
+            (Test-Path (Join-Path $folder 'CustomTweakByDoxaiz.Service.exe'))) {
+            Remove-Item -Path $folder -Recurse -Force
+            Ok "Папка удалена: $folder"
+            $removedFolders++
+        }
+    }
+
+    if ($removedFolders -eq 0) {
         Warn "Папка не найдена: $InstallDir"
     }
 
@@ -299,7 +325,10 @@ Say ''
 if ($RemoveData) {
     Say 'Удаляю данные программы (журнал, снапшоты, настройки).'
     $hasDb = (Test-Path (Join-Path $dataDir 'pingforge.db')) -or (Test-Path (Join-Path $legacyDataDir 'pingforge.db'))
-    if ($hasDb -and -not $rollbackDone -and -not $Force) {
+    # Снапшоты нужны только тогда, когда есть что возвращать и откат не прошёл. Пустой журнал
+    # изменений — не повод отказывать: удалять нечего, терять нечего.
+    $needsSnapshots = $applied -gt 0 -or $tracesUnknown
+    if ($hasDb -and $needsSnapshots -and -not $rollbackDone -and -not $Force) {
         Fail ('Удалять данные нельзя: изменения не сняты, а вместе с данными исчезнут снапшоты, которыми ' +
             'их можно вернуть. Сделайте откат (-RollbackAndRemove) или удалите с -Force, понимая, что ' +
             'откатывать будет нечем.') 4
@@ -324,6 +353,30 @@ if ($RemoveData) {
 }
 
 Say ''
-Say 'Снятие завершено. Изменения возвращены туда, где были до программы; программа удалена полностью.'
+Say 'Снятие завершено. Что именно сделано:'
+
+# Итог перечисляет сделанное, а не повторяет обещание. Раньше здесь всегда стояло «изменения
+# возвращены, программа удалена полностью» — даже с -KeepFiles, со оставленными изменениями
+# и когда служба не работала и откатывать было нечем.
+if ($rollbackDone) {
+    Ok 'Настройки Windows возвращены туда, где были до программы.'
+} elseif ($choice -eq 'KeepChangesAndRemove') {
+    Warn 'Изменения Windows оставлены как есть — вы выбрали именно это.'
+} else {
+    Warn 'Откат не выполнялся (служба не работала или снимать было нечего): изменения Windows не возвращались.'
+}
+
+if ($KeepFiles) {
+    Warn "Программа удалена не полностью — файлы остались на месте (ключ -KeepFiles): $InstallDir"
+} else {
+    Ok 'Программа удалена полностью: службы, файлов и ярлыков не осталось.'
+}
+
+if (-not $RemoveData) {
+    Warn "Данные оставлены: $dataDir (журнал, снапшоты, настройки). Удалить их: запустите с -RemoveData."
+} else {
+    Ok 'Данные программы удалены.'
+}
+
 Say ''
 exit 0
