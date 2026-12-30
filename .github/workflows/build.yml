@@ -1209,6 +1209,59 @@ jobs:
           }
           Write-Host '  [есть] службы прежнего имени на машине нет'
 
+          # ── Что видно только на настоящей Windows ───────────────────────────────────────────────
+          # 1) Журнал запуска: одна запись — своя строка. Аудит видел склеенные строки, и человек,
+          #    присылая журнал, не мог понять, где кончается одна запись.
+          $logLines = @(Get-Content $appLog)
+          $glued = @($logLines | Where-Object { ([regex]::Matches($_, '\[\d{2}:\d{2}:\d{2}\.\d{3}')).Count -gt 1 })
+          if ($glued.Count -gt 0) { throw "В журнале запуска две записи в одной строке: $($glued[0])" }
+          $rawLog = Get-Content $appLog -Raw
+          if ($rawLog.Length -gt 0 -and -not $rawLog.EndsWith("`n")) { throw 'Журнал запуска не заканчивается переводом строки' }
+          Write-Host "  [есть] журнал запуска: $($logLines.Count) строк, каждая запись — своя строка"
+
+          # 2) Сколько прошло от запуска программы до первого ответа службы. Аудит насчитал 20–31 с;
+          #    предел здесь — 10 с, а фактическое число уходит в аннотацию прогона.
+          $answeredMs = $null
+          foreach ($line in $logLines) {
+            if ($line -match '\+\s*([0-9]+)\s*мс' -and $line -match 'СЛУЖБА') {
+              $answeredMs = [int]$Matches[1]
+              break
+            }
+          }
+          if ($null -eq $answeredMs) { throw 'В журнале запуска нет строки службы с временем — измерить нечего' }
+          Write-Host "::notice::Первый ответ службы из окна: $answeredMs мс от запуска процесса"
+          if ($answeredMs -gt 10000) { throw "Первое подключение к службе заняло $answeredMs мс — это дольше десяти секунд" }
+
+          # 3) Холодный старт службы: от Start-Service до первого ответа по каналу. Ровно этот путь
+          #    человек проходит после перезагрузки — и жаловался, что «подключается полминуты».
+          $serviceLog = Join-Path $dataDir 'service.log'
+          $serviceLinesBefore = if (Test-Path $serviceLog) { @(Get-Content $serviceLog).Count } else { 0 }
+          Stop-Service -Name CustomTweakByDoxaiz -Force
+          (Get-Service -Name CustomTweakByDoxaiz).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+          $cold = [Diagnostics.Stopwatch]::StartNew()
+          Start-Service -Name CustomTweakByDoxaiz
+          $answered = $false
+          while ($cold.ElapsedMilliseconds -lt 45000) {
+            & $smoke *> $null
+            if ($LASTEXITCODE -eq 0) { $answered = $true; break }
+            Start-Sleep -Milliseconds 250
+          }
+          $coldMs = $cold.ElapsedMilliseconds
+          if (-not $answered) { throw "Служба не ответила по каналу за $coldMs мс после запуска" }
+          Write-Host "::notice::Холодный старт службы: первый ответ через $coldMs мс после Start-Service"
+          if ($coldMs -gt 15000) { throw "Служба отвечает только через $coldMs мс после запуска — это дольше пятнадцати секунд" }
+
+          # 4) Журнал службы стартует коротко: справки по двум десяткам команд в нём больше нет,
+          #    а где её взять — сказано одной строкой.
+          $serviceLines = @(Get-Content $serviceLog)
+          $added = $serviceLines.Count - $serviceLinesBefore
+          if (-not ($serviceLines | Where-Object { $_ -match 'Полный перечень команд' })) {
+            throw 'В журнале службы нет строки «Полный перечень команд» — справку нечем найти'
+          }
+          if ($added -gt 60) { throw "Один старт службы дописал $added строк журнала — это справка, а не работа" }
+          if ((Get-Item $serviceLog).Length -gt 5MB) { throw 'Журнал службы больше предела ротации (5 МБ)' }
+          Write-Host "  [есть] старт службы дописал $added строк; журнал меньше 5 МБ"
+
           Write-Host '── Тихое удаление'
           $remove = Start-Process (Join-Path $installDir 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
 
