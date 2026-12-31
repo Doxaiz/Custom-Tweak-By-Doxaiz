@@ -616,7 +616,7 @@ public sealed class MainViewModel : ObservableObject
             // права. Отказ оставлен только на случай, когда перезапустить отсюда нечем.
             if (CanRestartElevated)
             {
-                StatusRu = "Прошу права администратора — программа перезапустится сама.";
+                // Строку состояния пишет сам перезапуск: у него для этого есть и повод, и причина.
                 RestartElevated();
                 return;
             }

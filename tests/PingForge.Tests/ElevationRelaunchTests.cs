@@ -105,7 +105,7 @@ public sealed class ElevationRelaunchTests
 
         Assert.Equal(1, relauncher.Calls);
         Assert.False(window.IsOptimizing);
-        Assert.Contains("Прошу права администратора", window.StatusRu, StringComparison.Ordinal);
+        Assert.Contains("Перезапускаю с правами администратора", window.StatusRu, StringComparison.Ordinal);
         Assert.Null(window.NoticeTitleRu);
     }
 
