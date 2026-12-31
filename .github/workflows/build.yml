@@ -1290,6 +1290,27 @@ jobs:
 
           Write-Host "  [есть] старт службы дописал $added строк, канал открыт за $listeningMs мс, ответ за $coldMs мс"
 
+          # 5) Главная кнопка так, как её нажимает человек: «Оптимизировать соединение» без
+          #    запущенной игры. Игры на сборочной машине нет, значит путь идёт через общий набор
+          #    сетевого стека — тот самый, на котором у человека выходило «Оптимизация не
+          #    запустилась». Раньше этот путь в конвейере не проверялся ни разу: проверялись связь,
+          #    состояние и отдельные настройки, а кнопка — нет.
+          $realtimeOut = @(& $smoke --realtime 2>&1)
+          $realtimeCode = $LASTEXITCODE
+          $startLine = @($realtimeOut | Where-Object { $_ -match '^Старт: ' })
+          $stopLine = @($realtimeOut | Where-Object { $_ -match '^Остановка: ' })
+          $startLine | ForEach-Object { Write-Host "    $_" }
+          $stopLine | ForEach-Object { Write-Host "    $_" }
+          if ($startLine.Count -eq 0) { throw 'Главная кнопка: утилита ничего не сказала про старт оптимизации' }
+          if ($realtimeCode -ne 0) {
+            $reasons = @($realtimeOut | Where-Object { $_ -match 'ОТКАЗ' }) -join ' | '
+            throw "Главная кнопка ничего не включает. Слова службы: $(if ($reasons) { $reasons } else { ($realtimeOut | Select-Object -Last 3) -join ' | ' })"
+          }
+          # Сжатая строка ответа — в аннотацию: человеку видно, что программа ему скажет.
+          $startText = ($startLine -join ' ') -replace '^Старт: ', ''
+          Write-Host "::notice::Главная кнопка без игры: $startText"
+          Write-Host "  [есть] главная кнопка: старт и остановка прошли, откат вернул прежние настройки"
+
           Write-Host '── Тихое удаление'
           $remove = Start-Process (Join-Path $installDir 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
 

@@ -280,14 +280,14 @@
     <Border Style="{StaticResource Card}" x:Name="WhyNoGainCard">
       <StackPanel>
         <TextBlock Text="Пинг не снизился — почему" FontWeight="SemiBold" />
+        <!-- Одна строка видна, подробности — в подсказке. Четыре абзаца под заголовком человек
+             не читает: он ищет, почему пинг не упал, и тонет в объяснениях. Текст никуда не делся. -->
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
-                   Text="Пинг в матче — это путь до сервера игры. Настройки Windows его не сокращают: убирают лишнее у вас, но путь короче не делают." />
-        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
-                   Text="Сервер выбирает матчмейкер — вручную регион матча не поменять. Программа измерит выданный сервер и выберет маршрут через ваши шлюзы." />
-        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
-                   Text="Если задержка высокая, причина обычно в канале: перегрузка, Wi-Fi, фоновые загрузки, двойной NAT. Это и проверяет «Проверить сеть»." />
-        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                   Text="Выигрыш меньше шума выигрышем не называем: «разница в пределах шума» значит, что на этой машине его нет." />
+                   Text="Путь до сервера настройки Windows не сокращают. Высокая задержка — обычно канал: Wi-Fi, загрузки, двойной NAT."
+                   ToolTip="Пинг в матче — это путь до сервера игры. Настройки Windows его не сокращают: убирают лишнее у вас, но путь короче не делают.
+Сервер выбирает матчмейкер — вручную регион матча не поменять. Программа измерит выданный сервер и выберет маршрут через ваши шлюзы.
+Если задержка высокая, причина обычно в канале: перегрузка, Wi-Fi, фоновые загрузки, двойной NAT. Это и проверяет «Проверить сеть».
+Выигрыш меньше шума выигрышем не называем: «разница в пределах шума» значит, что на этой машине его нет." />
       </StackPanel>
     </Border>
 
@@ -297,7 +297,8 @@
       <StackPanel DataContext="{Binding NetworkCheck}">
         <TextBlock Style="{StaticResource H2}" Text="Проверка сети" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                   Text="MTU, DNS, NAT, bufferbloat, Wi-Fi, загрузки, права, служба, мелкие отправки, пинг до сервера игры. Только читает — итог ниже." />
+                   Text="Только читает — итог ниже."
+                   ToolTip="MTU, DNS, NAT, bufferbloat, Wi-Fi, загрузки, права, служба, мелкие отправки, пинг до сервера игры." />
         <TextBlock x:Name="NetworkCheckStatusText" Style="{StaticResource Caption}" Margin="0,8,0,0" Text="{Binding StatusRu}" />
 
         <ItemsControl ItemsSource="{Binding Items}" Margin="0,4,0,0">
@@ -537,7 +538,8 @@
 
         <TextBlock Text="Твики под ваш случай" FontWeight="SemiBold" Margin="0,12,0,0" />
         <TextBlock Style="{StaticResource Caption}"
-                   Text="Из 47 твиков применяются только те, что подходят вашей сети. Остальное не трогается, а что именно изменилось — видно в разделе «Журнал»." />
+                   Text="Применяются только подходящие вашей сети. Что изменилось — в «Журнале»."
+                   ToolTip="Из 47 твиков применяются только те, что подходят вашей сети. Остальное не трогается, а что именно изменилось — видно в разделе «Журнал»." />
       </StackPanel>
     </Border>
 
