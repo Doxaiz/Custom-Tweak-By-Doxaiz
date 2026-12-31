@@ -627,14 +627,20 @@ public sealed class LiveEngineOperations : IEngineOperations
 
         _generalSnapshotId = report.Snapshot.SnapshotId;
 
+        // Коротко: в окне эта строка стоит под кнопкой, и человеку нужен итог, а не объяснение на
+        // семьсот знаков. Раньше ответ службы был такой длины, что его никто не читал, а «почему
+        // игры нет» тонуло в середине абзаца. Причина и перечень процессов остаются там, где их
+        // ищут: в журнале службы и в журнале сеансов (см. journalSnapshot ниже).
         string message = (report.AppliedCount > 0
-                ? $"Игры нет — включил общий набор для всей сети: изменено настроек {report.AppliedCount}. "
-                : "Игры нет — общий набор уже стоял, менять было нечего. ")
-            + "Это настройки сетевого стека Windows: они работают для любого трафика. "
-            + "Маршрут и приоритет пакетов не ставлю — они только на адрес сервера игры. "
-            + (report.RebootRequired ? "Часть настроек заработает после перезагрузки. " : string.Empty)
-            + "Кнопка «Остановить» вернёт как было."
-            + (string.IsNullOrWhiteSpace(noGameReasonRu) ? string.Empty : " " + noGameReasonRu.Trim());
+                ? $"Игра не найдена — включён общий набор для всей сети: изменено настроек {report.AppliedCount}."
+                : "Игра не найдена — общий набор уже стоял, менять было нечего.")
+            + (report.RebootRequired ? " Часть настроек — после перезагрузки." : string.Empty)
+            // Похожие на игру соединения были: это не отказ, но человеку нужно знать, что делать,
+            // если его игра не в списке. Перечень процессов — в журнале сеансов, здесь одна строка.
+            + (string.IsNullOrWhiteSpace(noGameReasonRu)
+                ? string.Empty
+                : " Похожие на игру процессы есть: добавьте игру в список — кнопка возьмёт её поток.")
+            + " Остановить — той же кнопкой.";
 
         _generalStatusRu = message;
 
@@ -652,8 +658,13 @@ public sealed class LiveEngineOperations : IEngineOperations
             ImprovementMs: null,
             QualityLabelRu: "без игры",
             AppliedActions: Array.Empty<OptimizationActionDescriptor>(),
+            // Подробности общего режима не теряются: причина «игры нет» с перечнем процессов,
+            // похожих на игру, дописывается в журнал сеансов целиком.
             Warnings: report.Results
                 .Select(result => result.FailureReasonRu)
+                .Where(reason => !string.IsNullOrWhiteSpace(reason))
+                .Select(reason => reason!)
+                .Append(noGameReasonRu)
                 .Where(reason => !string.IsNullOrWhiteSpace(reason))
                 .Select(reason => reason!)
                 .ToList(),

@@ -78,6 +78,50 @@ public sealed class ElevationRelaunchTests
     }
 
     [Fact]
+    public void В_режиме_просмотра_большая_кнопка_называется_тем_что_делает()
+    {
+        // Человек с установленной программой нажимал «Оптимизировать соединение» шестнадцать раз
+        // подряд: кнопка называлась работой, а отвечала отказом по правам. Теперь она называет
+        // то, что произойдёт: просьбу прав.
+        MainViewModel window = ReadOnlyWindow(new FakeRelauncher(succeeds: true));
+
+        Assert.Equal("Запустить от имени администратора", window.ButtonTextRu);
+
+        MainViewModel withRights = new(
+            new EngineClient(new NamedPipeEngineChannel(EngineProtocol.PipeName)),
+            new FakeDialogs(),
+            relauncher: new FakeRelauncher(succeeds: true));
+
+        Assert.Equal("Оптимизировать соединение", withRights.ButtonTextRu);
+    }
+
+    [Fact]
+    public async Task Нажатие_большой_кнопки_в_режиме_просмотра_просит_права()
+    {
+        var relauncher = new FakeRelauncher(succeeds: true);
+        MainViewModel window = ReadOnlyWindow(relauncher);
+
+        await window.OptimizeCommand.ExecuteAsync();
+
+        Assert.Equal(1, relauncher.Calls);
+        Assert.False(window.IsOptimizing);
+        Assert.Contains("Перезапускаю с правами администратора", window.StatusRu, StringComparison.Ordinal);
+        Assert.Null(window.NoticeTitleRu);
+    }
+
+    [Fact]
+    public async Task Без_возможности_перезапуска_кнопка_честно_отказывает()
+    {
+        MainViewModel window = ReadOnlyWindow(relauncher: null);
+
+        await window.OptimizeCommand.ExecuteAsync();
+
+        Assert.False(window.IsOptimizing);
+        Assert.Equal("Нужны права администратора", window.NoticeTitleRu);
+        Assert.Contains("режиме просмотра", window.StatusRu, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Плашка_режима_просмотра_содержит_кнопку_перезапуска()
     {
         // Разметку проверяем текстом: кнопка обязана быть привязана к команде из модели представления.
