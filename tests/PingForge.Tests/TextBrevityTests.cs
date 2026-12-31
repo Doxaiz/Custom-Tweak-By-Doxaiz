@@ -47,16 +47,28 @@ public sealed class TextBrevityTests
             + string.Join("\n", longOnes));
     }
 
-    [Fact]
-    public void На_экране_оптимизации_видимые_строки_короткие()
+    /// <summary>
+    /// Все страницы, которые видит человек. «Везде» в просьбе значило именно это: длинные абзацы
+    /// были не только на главном экране — в «О программе» их набиралось восемь, и страница
+    /// выглядела как справка, а не как ответ на вопрос «что это за программа».
+    /// </summary>
+    public static TheoryData<string> Страницы => new()
     {
-        Проверить("checked-OptimizeView.xaml");
-    }
+        "checked-MainWindow.xaml",
+        "checked-OptimizeView.xaml",
+        "checked-TweaksView.xaml",
+        "checked-GamesView.xaml",
+        "checked-JournalView.xaml",
+        "checked-SettingsView.xaml",
+        "checked-AboutView.xaml",
+        "checked-OnboardingView.xaml",
+    };
 
-    [Fact]
-    public void В_главном_окне_видимые_строки_короткие()
+    [Theory]
+    [MemberData(nameof(Страницы))]
+    public void Видимые_строки_короткие_на_каждой_странице(string fileName)
     {
-        Проверить("checked-MainWindow.xaml");
+        Проверить(fileName);
     }
 
     [Fact]
