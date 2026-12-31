@@ -55,6 +55,11 @@ internal static class SelfCheck
 
         var problems = new List<string>();
 
+        // Связь со службой спрашивается ПЕРВОЙ. Сетевые зонды ниже на машине без интернета висят
+        // десятками секунд, и пока они шли, журнал показывал ответ службы через 52 с после запуска —
+        // человек читал это как «программа подключается полминуты». Сама служба тут ни при чём.
+        CheckService(problems);
+
         int catalogCode = CheckCatalog(app, problems);
         if (catalogCode != Ok)
         {
@@ -97,7 +102,6 @@ internal static class SelfCheck
         CheckSignatureReadable(problems);
         CheckAccessProbe(problems);
         CheckGainHonesty(problems);
-        CheckService(problems);
 
         // Если окно построилось, но раскладка или привязки плохи — это тот же отказ, что и «окно не собралось»:
         // пользователь видит не работающую программу.
@@ -2803,7 +2807,10 @@ internal static class SelfCheck
     {
         try
         {
-            using var channel = new NamedPipeEngineChannel(null, TimeSpan.FromSeconds(3));
+            // Пятнадцать секунд, а не три: ожидание запуска службы теперь живёт ВНУТРИ этой строки
+            // журнала, а не перед ней в чужих зондах. Медленная загрузка машины честно покажет своё
+            // число вместо «служба не отвечает».
+            using var channel = new NamedPipeEngineChannel(null, TimeSpan.FromSeconds(15));
             var client = new EngineClient(channel);
             (bool ok, string message) = client.PingAsync().GetAwaiter().GetResult();
 
