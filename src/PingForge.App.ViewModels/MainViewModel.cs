@@ -84,6 +84,7 @@ public sealed class MainViewModel : ObservableObject
         Access = access ?? AccessCheckViewModel.Unavailable();
 
         OptimizeCommand = new AsyncRelayCommand(ToggleOptimizationAsync, () => true);
+        ChooseFlowCommand = new AsyncRelayCommand<string>(ChooseFlowAsync);
         RefreshStatusCommand = new AsyncRelayCommand(RefreshStatusAsync, () => true);
         RepairNetworkCommand = new AsyncRelayCommand(RepairNetworkAsync, () => true);
         DismissNoticeCommand = new RelayCommand(() => ShowNotice(null, null));
@@ -241,6 +242,12 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public AsyncRelayCommand OptimizeCommand { get; }
+
+    /// <summary>
+    /// «Взять этот поток»: человек указывает игру, которая уже открыта, и оптимизация начинается
+    /// для неё. Задача одна — назвать цель и нажать за него, а не заставлять искать кнопку заново.
+    /// </summary>
+    public AsyncRelayCommand<string> ChooseFlowCommand { get; }
 
     public AsyncRelayCommand RefreshStatusCommand { get; }
 
@@ -590,6 +597,23 @@ public sealed class MainViewModel : ObservableObject
     /// Нажатие большой кнопки. Запуск или остановка — решается по текущему состоянию,
     /// а не по тому, что «кнопка должна делать по замыслу».
     /// </summary>
+    private async Task ChooseFlowAsync(string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName))
+        {
+            return;
+        }
+
+        if (IsOptimizing)
+        {
+            await StopAsync().ConfigureAwait(true);
+        }
+
+        GameSelection.SelectedProcess = processName;
+        StatusRu = $"Беру поток «{processName}»: это уже открытая игра, её и оптимизирую.";
+        await StartAsync().ConfigureAwait(true);
+    }
+
     public async Task ToggleOptimizationAsync()
     {
         if (IsOptimizing)
@@ -631,9 +655,13 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
-            EngineResponse response = await _engine
-                .SendAsync(EngineCommandKind.RealtimeStart)
-                .ConfigureAwait(true);
+            // Поток, который человек выбрал в «Найденных играх», уезжает в службу вместе с командой.
+            // Без этого выбор в окне ни на что не влиял: служба брала первый по счёту поток, и
+            // «взять эту уже открытую игру» было обещанием без исполнения.
+            string? chosen = GameSelection.SelectedProcess;
+            EngineResponse response = string.IsNullOrWhiteSpace(chosen)
+                ? await _engine.SendAsync(EngineCommandKind.RealtimeStart).ConfigureAwait(true)
+                : await _engine.SendAsync(EngineCommandKind.RealtimeStart, ("game", chosen)).ConfigureAwait(true);
 
             ApplyStateFromJson(response.DataJson);
 

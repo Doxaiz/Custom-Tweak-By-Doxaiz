@@ -44,7 +44,11 @@ public interface IEngineOperations
     Task<EngineOperationResult> JournalTailAsync(int limit, CancellationToken ct = default);
 
     /// <summary>Запустить или остановить живую оптимизацию.</summary>
-    Task<EngineOperationResult> SetRealtimeAsync(bool start, CancellationToken ct = default);
+    /// <param name="preferredGame">
+    /// Имя процесса, поток которого человек выбрал сам: «взять вот эту уже открытую игру».
+    /// Пусто — служба выбирает сама, как раньше.
+    /// </param>
+    Task<EngineOperationResult> SetRealtimeAsync(bool start, string? preferredGame = null, CancellationToken ct = default);
 
     /// <summary>Сменить профиль потребления ресурсов.</summary>
     Task<EngineOperationResult> SetPerfProfileAsync(PerfProfile profile, CancellationToken ct = default);

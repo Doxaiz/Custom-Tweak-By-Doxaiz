@@ -939,7 +939,7 @@ public sealed class SessionHistoryTests
         public Task<EngineOperationResult> JournalTailAsync(int limit, CancellationToken ct = default) =>
             Task.FromResult(EngineOperationResult.Success("[]"));
 
-        public Task<EngineOperationResult> SetRealtimeAsync(bool start, CancellationToken ct = default) =>
+        public Task<EngineOperationResult> SetRealtimeAsync(bool start, string? preferredGame = null, CancellationToken ct = default) =>
             Task.FromResult(EngineOperationResult.Success(start ? "запущено" : "остановлено"));
 
         public Task<EngineOperationResult> SetPerfProfileAsync(PerfProfile profile, CancellationToken ct = default) =>

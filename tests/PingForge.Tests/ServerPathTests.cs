@@ -292,6 +292,64 @@ public sealed class ServerPathTests
     }
 
     [Fact]
+    public async Task Названный_адрес_позволяет_построить_путь_без_игры()
+    {
+        // Человек с кабелем через телефон спрашивал: «провайдер добавляет задержку — покажи, где».
+        // Без запущенной игры трасса раньше отказывала совсем, и ответить было нечем. Теперь адрес
+        // можно назвать самому: трасса идёт до него и ничего не меняет.
+        var runner = new FakeRunner
+        {
+            Behavior = _ => Task.FromResult(new ServerPathResult(
+                [
+                    Hop(1, "192.168.1.1", 2, 2, 2),
+                    Hop(2, TargetIp, 15, 16, 17),
+                ],
+                6,
+                6,
+                ServerPathStopReason.ReachedTarget)),
+        };
+
+        var model = new ServerPathViewModel(runner, () => null) { ManualHost = TargetIp };
+
+        await model.TraceAsync();
+
+        Assert.Equal(1, runner.Calls);
+        Assert.NotEmpty(model.Hops);
+        Assert.Contains("путь", model.GrowthNoteRu, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Живая_игра_важнее_названного_адреса()
+    {
+        var runner = new FakeRunner();
+        var model = new ServerPathViewModel(runner, () => TargetIp) { ManualHost = "198.51.100.7" };
+
+        await model.TraceAsync();
+
+        Assert.Equal(1, runner.Calls);
+        Assert.Equal(TargetIp, runner.LastDestination?.ToString());
+    }
+
+    [Fact]
+    public void Где_провайдер_добавляет_задержку_сказано_словами_и_с_советом()
+    {
+        // Ответ на вопрос «обойти провайдера»: настройками Windows путь провайдера не сокращается,
+        // помогает другой маршрут. Это текст, который человек получает после трассы.
+        IReadOnlyList<ServerPathProbeHop> hops =
+        [
+            Hop(1, "192.168.1.1", 2, 2, 2),
+            Hop(2, "10.0.0.1", 5, 5, 5),
+            Hop(3, TargetIp, 45, 45, 45),
+        ];
+
+        string text = ServerPathGrowth.DescribeRu(hops);
+
+        Assert.Contains("не в домашней сети", text, StringComparison.Ordinal);
+        Assert.Contains("провайдера", text, StringComparison.Ordinal);
+        Assert.Contains("альтернативный путь", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Имя_вместо_IPv4_не_трассируется()
     {
         var runner = new FakeRunner();
@@ -476,6 +534,9 @@ public sealed class ServerPathTests
     {
         public int Calls { get; private set; }
 
+        /// <summary>До какого адреса строили путь — чтобы проверить приоритет живой игры.</summary>
+        public IPAddress? LastDestination { get; private set; }
+
         public Func<CancellationToken, Task<ServerPathResult>> Behavior { get; set; } =
             _ => Task.FromResult(new ServerPathResult([], 0, 0, ServerPathStopReason.Cancelled));
 
@@ -485,6 +546,7 @@ public sealed class ServerPathTests
             CancellationToken ct = default)
         {
             Calls++;
+            LastDestination = destination;
             return Behavior(ct);
         }
     }

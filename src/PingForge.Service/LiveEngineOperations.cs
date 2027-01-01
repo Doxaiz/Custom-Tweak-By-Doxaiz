@@ -491,7 +491,7 @@ public sealed class LiveEngineOperations : IEngineOperations
         return await Task.FromResult(EngineOperationResult.Success(message, Encode(new JournalData(records.Count, rows)))).ConfigureAwait(false);
     }
 
-    public async Task<EngineOperationResult> SetRealtimeAsync(bool start, CancellationToken ct = default)
+    public async Task<EngineOperationResult> SetRealtimeAsync(bool start, string? preferredGame = null, CancellationToken ct = default)
     {
         if (_realtime is null)
         {
@@ -538,8 +538,10 @@ public sealed class LiveEngineOperations : IEngineOperations
         DateTime startedUtc = DateTime.UtcNow;
         string sessionId = Guid.NewGuid().ToString("N");
 
+        // Человек мог выбрать поток сам — «вот эта уже открытая игра». Тогда движок берёт именно её,
+        // а не первую по счёту: раньше выбор в окне был, а до службы не доезжал.
         RealtimeSnapshot snapshot = await _realtime
-            .StartAsync(options, isAdministrator: IsElevationAvailable, preferredGame: null, ct: ct)
+            .StartAsync(options, isAdministrator: IsElevationAvailable, preferredGame: preferredGame, ct: ct)
             .ConfigureAwait(false);
 
         // Игры нет — это не отказ: человек нажал кнопку, чтобы сеть стала лучше во всём, а не только

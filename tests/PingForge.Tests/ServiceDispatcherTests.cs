@@ -97,6 +97,26 @@ public class ServiceDispatcherTests
         Assert.False(ops.RealtimeRunning);
     }
 
+    [Fact]
+    public async Task Игра_выбранная_в_окне_доезжает_до_службы()
+    {
+        // «Взять этот поток» в списке найденных игр: имя процесса уходит аргументом game, и движок
+        // берёт именно эту игру. Раньше выбор жил только в окне — служба брала первый поток по счёту.
+        // Запрос собирается объектом, а не текстом JSON: в json-строке вложенные скобки проверка
+        // скобок читает как код, и сторож ломался бы на собственной записи.
+        var ops = new FakeEngineOperations();
+        var dispatcher = Dispatcher(ops);
+        var request = new EngineRequest(
+            "7",
+            EngineCommandKind.RealtimeStart,
+            new Dictionary<string, string> { ["game"] = "cs2.exe" });
+
+        EngineResponse picked = await dispatcher.HandleAsync(request, clientIsAdministrator: true);
+
+        Assert.True(picked.Ok);
+        Assert.Equal("cs2.exe", ops.ChosenGame);
+    }
+
     // ── пресеты ─────────────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -554,11 +574,15 @@ public class ServiceDispatcherTests
             return Task.FromResult(EngineOperationResult.Success($"Последние {limit} записей.", "[]"));
         }
 
-        public Task<EngineOperationResult> SetRealtimeAsync(bool start, CancellationToken ct = default)
+        public Task<EngineOperationResult> SetRealtimeAsync(bool start, string? preferredGame = null, CancellationToken ct = default)
         {
             RealtimeRunning = start;
+            ChosenGame = preferredGame;
             return Task.FromResult(EngineOperationResult.Success(start ? "Оптимизация запущена." : "Оптимизация остановлена."));
         }
+
+        /// <summary>Какую игру назвал клиент: пусто — служба выбирает сама.</summary>
+        public string? ChosenGame { get; private set; }
 
         public List<(string TweakCode, string? SnapshotId)> SingleRollbacks { get; } = [];
 
