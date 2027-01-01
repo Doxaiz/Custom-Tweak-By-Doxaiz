@@ -176,7 +176,7 @@ public sealed class EngineDispatcher
 
                 EngineCommandKind.RealtimeStart => await _operations.SetRealtimeAsync(true, args.Get("game")?.Trim(), ct).ConfigureAwait(false),
 
-                EngineCommandKind.RealtimeStop => await _operations.SetRealtimeAsync(false, ct).ConfigureAwait(false),
+                EngineCommandKind.RealtimeStop => await _operations.SetRealtimeAsync(false, ct: ct).ConfigureAwait(false),
 
                 EngineCommandKind.PerfProfile => await SetPerfProfileAsync(args, ct).ConfigureAwait(false),
 
