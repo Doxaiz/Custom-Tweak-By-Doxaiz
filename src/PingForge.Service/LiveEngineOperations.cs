@@ -593,6 +593,7 @@ public sealed class LiveEngineOperations : IEngineOperations
     /// Почему игры нет — словами движка. Причина остаётся в ответе: если в системе есть соединение,
     /// похожее на игру, человек обязан это увидеть, а не только «включил общий набор».
     /// </param>
+    /// <param name="ct">Отмена: нажатие «Остановить» в окне должно прервать набор, а не дождаться его.</param>
     private async Task<EngineOperationResult> StartGeneralNetworkAsync(
         string sessionId,
         DateTime startedUtc,
