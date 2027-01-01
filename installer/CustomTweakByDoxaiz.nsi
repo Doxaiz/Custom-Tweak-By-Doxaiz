@@ -25,7 +25,7 @@ SetCompressorDictSize 64
 
 ; Значки установщика — тот же логотип, что у программы. Путь считается от папки этого скрипта
 ; (installer\), поэтому в сборке ничего передавать не нужно.
-!define APP_ICON "${__FILEDIR__}assets\app.ico"
+!define APP_ICON "${__FILEDIR__}\assets\app.ico"
 !define MUI_ICON "${APP_ICON}"
 !define MUI_UNICON "${APP_ICON}"
 
