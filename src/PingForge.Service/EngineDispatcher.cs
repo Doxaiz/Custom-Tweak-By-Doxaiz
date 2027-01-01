@@ -174,9 +174,9 @@ public sealed class EngineDispatcher
                 EngineCommandKind.JournalTail => await _operations.JournalTailAsync(
                     args.GetInt("limit", DefaultJournalLimit, 1, MaxJournalLimit), ct).ConfigureAwait(false),
 
-                EngineCommandKind.RealtimeStart => await _operations.SetRealtimeAsync(true, ct).ConfigureAwait(false),
+                EngineCommandKind.RealtimeStart => await _operations.SetRealtimeAsync(true, args.Get("game")?.Trim(), ct).ConfigureAwait(false),
 
-                EngineCommandKind.RealtimeStop => await _operations.SetRealtimeAsync(false, ct).ConfigureAwait(false),
+                EngineCommandKind.RealtimeStop => await _operations.SetRealtimeAsync(false, ct: ct).ConfigureAwait(false),
 
                 EngineCommandKind.PerfProfile => await SetPerfProfileAsync(args, ct).ConfigureAwait(false),
 

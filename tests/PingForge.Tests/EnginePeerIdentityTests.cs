@@ -212,7 +212,7 @@ public sealed class EnginePeerIdentityTests
         public Task<EngineOperationResult> JournalTailAsync(int limit, CancellationToken ct = default) =>
             Task.FromResult(EngineOperationResult.Success("Журнал."));
 
-        public Task<EngineOperationResult> SetRealtimeAsync(bool start, CancellationToken ct = default) =>
+        public Task<EngineOperationResult> SetRealtimeAsync(bool start, string? preferredGame = null, CancellationToken ct = default) =>
             Task.FromResult(EngineOperationResult.Success("Готово."));
 
         public Task<EngineOperationResult> SetPerfProfileAsync(PingForge.Orchestration.Realtime.PerfProfile profile, CancellationToken ct = default) =>

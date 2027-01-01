@@ -219,7 +219,7 @@ public sealed class ReadOnlyChannelTests
         public Task<EngineOperationResult> JournalTailAsync(int limit, CancellationToken ct = default) =>
             Record("journal-tail", EngineOperationResult.Success("[]"));
 
-        public Task<EngineOperationResult> SetRealtimeAsync(bool start, CancellationToken ct = default) =>
+        public Task<EngineOperationResult> SetRealtimeAsync(bool start, string? preferredGame = null, CancellationToken ct = default) =>
             Record($"realtime-stop:{start}", EngineOperationResult.Success(start ? "запущено" : "остановлено"));
 
         public Task<EngineOperationResult> SetPerfProfileAsync(PerfProfile profile, CancellationToken ct = default) =>

@@ -222,6 +222,7 @@ public sealed class ServerPathViewModel : ObservableObject
     private string _explanationRu = ExplanationTextRu;
     private bool _isRunning;
     private bool _hasResult;
+    private string _manualHost = string.Empty;
     private int _sentPackets;
 
     public ServerPathViewModel(
@@ -295,6 +296,19 @@ public sealed class ServerPathViewModel : ObservableObject
         private set => Set(ref _summaryRu, value);
     }
 
+    /// <summary>
+    /// Адрес, который человек назвал сам: сервер игры или любой узел, до которого нужен путь.
+    ///
+    /// Зачем: без запущенной игры трасса раньше отказывала совсем, и вопрос «где провайдер добавляет
+    /// задержку» оставался без ответа — именно он и был у человека с кабелем через телефон. Трасса
+    /// по-прежнему строит путь до ОДНОГО адреса и ничего не меняет.
+    /// </summary>
+    public string ManualHost
+    {
+        get => _manualHost;
+        set => Set(ref _manualHost, value ?? string.Empty);
+    }
+
     /// <summary>Подсказка «где растёт задержка» и что с этим делать.</summary>
     public string GrowthNoteRu
     {
@@ -317,12 +331,18 @@ public sealed class ServerPathViewModel : ObservableObject
             return;
         }
 
+        // Порядок: живая игра важнее ручного адреса — её адрес настоящий. Ручной нужен, когда игры
+        // нет или она не в списке известных, а путь до её сервера человек знает сам.
         string? endpoint = _liveGameEndpoint();
         if (string.IsNullOrWhiteSpace(endpoint))
         {
-            ResetReport();
-            StatusRu = NoGameRu;
-            return;
+            endpoint = ManualHost.Trim();
+            if (string.IsNullOrWhiteSpace(endpoint))
+            {
+                ResetReport();
+                StatusRu = NoGameRu + " Если адрес сервера игры известен — впишите его в поле «Адрес» и нажмите снова.";
+                return;
+            }
         }
 
         if (!ServerPathTarget.TryParseEndpoint(endpoint, out IPAddress? target) || target is null)

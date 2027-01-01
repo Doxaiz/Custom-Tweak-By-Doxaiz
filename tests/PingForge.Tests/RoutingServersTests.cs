@@ -1785,7 +1785,7 @@ public sealed class RoutingServersTests
         public Task<EngineOperationResult> RollbackAsync(string? snapshotId, CancellationToken ct = default) => Done();
         public Task<EngineOperationResult> RepairNetworkAsync(CancellationToken ct = default) => Done();
         public Task<EngineOperationResult> JournalTailAsync(int limit, CancellationToken ct = default) => Done();
-        public Task<EngineOperationResult> SetRealtimeAsync(bool start, CancellationToken ct = default) => Done();
+        public Task<EngineOperationResult> SetRealtimeAsync(bool start, string? preferredGame = null, CancellationToken ct = default) => Done();
         public Task<EngineOperationResult> SetPerfProfileAsync(PerfProfile profile, CancellationToken ct = default) => Done();
         public Task<EngineOperationResult> ReadSystemStateAsync(CancellationToken ct = default) => Done();
 
@@ -1819,7 +1819,7 @@ public sealed class RoutingServersTests
         public Task<EngineOperationResult> RollbackAsync(string? snapshotId, CancellationToken ct = default) => Done("rollback");
         public Task<EngineOperationResult> RepairNetworkAsync(CancellationToken ct = default) => Done("repair-network");
         public Task<EngineOperationResult> JournalTailAsync(int limit, CancellationToken ct = default) => Done("journal-tail");
-        public Task<EngineOperationResult> SetRealtimeAsync(bool start, CancellationToken ct = default) => Done("realtime");
+        public Task<EngineOperationResult> SetRealtimeAsync(bool start, string? preferredGame = null, CancellationToken ct = default) => Done("realtime");
         public Task<EngineOperationResult> SetPerfProfileAsync(PerfProfile profile, CancellationToken ct = default) => Done("perf-profile");
         public Task<EngineOperationResult> ReadSystemStateAsync(CancellationToken ct = default) => Done("system-state");
 
