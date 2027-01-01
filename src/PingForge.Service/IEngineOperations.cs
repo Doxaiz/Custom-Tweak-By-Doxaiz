@@ -44,6 +44,7 @@ public interface IEngineOperations
     Task<EngineOperationResult> JournalTailAsync(int limit, CancellationToken ct = default);
 
     /// <summary>Запустить или остановить живую оптимизацию.</summary>
+    /// <param name="start">Запустить (true) или остановить (false) сеанс.</param>
     /// <param name="preferredGame">
     /// Имя процесса, поток которого человек выбрал сам: «взять вот эту уже открытую игру».
     /// Пусто — служба выбирает сама, как раньше.

@@ -23,9 +23,10 @@ Unicode true
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
-; Значки установщика — тот же логотип, что у программы. Путь считается от папки этого скрипта
-; (installer\), поэтому в сборке ничего передавать не нужно.
-!define APP_ICON "${__FILEDIR__}\assets\app.ico"
+; Значки установщика — тот же логотип, что у программы. Путь относительный: makensis сам
+; подставляет папку этого скрипта (installer\), поэтому ни ${__FILEDIR__}, ни абсолютный путь
+; из сборки не нужны — с ними получалось «installer\installer\assets\app.ico».
+!define APP_ICON "assets\app.ico"
 !define MUI_ICON "${APP_ICON}"
 !define MUI_UNICON "${APP_ICON}"
 
