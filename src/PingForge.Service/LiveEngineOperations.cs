@@ -589,10 +589,13 @@ public sealed class LiveEngineOperations : IEngineOperations
     /// для любого трафика — и говорим прямо, чего режим не делает: маршрута и приоритета пакетов,
     /// потому что они ставятся только на адрес сервера игры, а его нет.
     /// </summary>
+    /// <param name="sessionId">Сеанс, в который пишется журнал: по нему потом видно, что менялось.</param>
+    /// <param name="startedUtc">Когда человек нажал кнопку — время начала сеанса, а не время записи.</param>
     /// <param name="noGameReasonRu">
     /// Почему игры нет — словами движка. Причина остаётся в ответе: если в системе есть соединение,
     /// похожее на игру, человек обязан это увидеть, а не только «включил общий набор».
     /// </param>
+    /// <param name="ct">Отмена: нажатие «Остановить» в окне должно прервать набор, а не дождаться его.</param>
     private async Task<EngineOperationResult> StartGeneralNetworkAsync(
         string sessionId,
         DateTime startedUtc,

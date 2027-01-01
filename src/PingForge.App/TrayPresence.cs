@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.IO;
 using System.Windows;
 using System.Windows.Forms;
 using PingForge.Orchestration.Realtime;
@@ -29,16 +30,47 @@ public sealed class TrayPresence : IDisposable
 
         _icon = new NotifyIcon
         {
-            Icon = SystemIcons.Shield,
+            Icon = LoadAppIcon(),
             Visible = true,
             ContextMenuStrip = _menu,
-            Text = "Custom Tweak Dozaiz",
+            Text = "Custom Tweak By Doxaiz",
         };
 
         _icon.DoubleClick += (_, _) => ShowWindow();
 
         // Первое наполнение меню: до открытия оно должно быть готово, а не пусто.
         Rebuild();
+    }
+
+    /// <summary>
+    /// Значок трея — тот же логотип, что у файла программы: он вшит в exe как значок приложения.
+    /// Отдельную картинку не читаем и внешних файлов не требуем: у переносной сборки их рядом нет.
+    /// Если система не отдала значок, остаётся щит — значок хуже логотипа, но лучше пустого места.
+    /// </summary>
+    private static Icon LoadAppIcon()
+    {
+        string? executable = Environment.ProcessPath;
+        if (!string.IsNullOrEmpty(executable))
+        {
+            try
+            {
+                Icon? extracted = Icon.ExtractAssociatedIcon(executable);
+                if (extracted is not null)
+                {
+                    return extracted;
+                }
+            }
+            catch (ArgumentException)
+            {
+                // Ниже — системный значок.
+            }
+            catch (IOException)
+            {
+                // Ниже — системный значок.
+            }
+        }
+
+        return SystemIcons.Shield;
     }
 
     /// <summary>

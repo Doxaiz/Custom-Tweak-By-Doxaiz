@@ -5,6 +5,7 @@
         Width="470" Height="232"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         AllowsTransparency="True" Background="Transparent"
+        Icon="pack://application:,,,/Assets/app.ico"
         TextOptions.TextFormattingMode="Display"
         WindowStartupLocation="CenterScreen">
 
@@ -31,7 +32,8 @@
         <StackPanel Orientation="Horizontal">
           <Border Width="44" Height="44" CornerRadius="13" Background="#0A1626"
                   BorderBrush="#26405C" BorderThickness="1" Margin="0,0,14,0">
-            <Image Source="{StaticResource LogoImage}" Width="31" Height="31" Stretch="Uniform"
+            <Image Source="{StaticResource LogoImage}" Width="38" Height="38" Stretch="Uniform"
+                   RenderOptions.BitmapScalingMode="HighQuality"
                    VerticalAlignment="Center" HorizontalAlignment="Center" />
           </Border>
           <StackPanel VerticalAlignment="Center">

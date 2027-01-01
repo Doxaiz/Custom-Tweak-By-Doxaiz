@@ -29,6 +29,11 @@
          Как None, а не как Compile: исходник чужого проекта не должен компилироваться здесь. -->
     <None Include="..\..\src\PingForge.App\app.manifest" Link="checked-app.manifest" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.App\PingForge.App.csproj" Link="checked-PingForge.App.csproj" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Логотип: сторож сверяет значок, окно, трей и установщик. Значок установщика — отдельной
+         копией, чтобы тест видел расхождение двух файлов, если один из них однажды забудут обновить. -->
+    <None Include="..\..\src\PingForge.App\Assets\app.ico" Link="checked-app.ico" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\installer\assets\app.ico" Link="checked-installer-app.ico" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\PingForge.App\TrayPresence.cs" Link="checked-TrayPresence.cs" CopyToOutputDirectory="PreserveNewest" />
     <!-- Задача F: тест-«сторож» сверяет, что слой анализа подключён к проекту интерфейса. -->
     <None Include="..\..\src\PingForge.App.ViewModels\PingForge.App.ViewModels.csproj" Link="checked-PingForge.App.ViewModels.csproj" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\PingForge.App\Views\AboutView.xaml" Link="checked-AboutView.xaml" CopyToOutputDirectory="PreserveNewest" />

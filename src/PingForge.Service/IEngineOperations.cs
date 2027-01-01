@@ -44,10 +44,12 @@ public interface IEngineOperations
     Task<EngineOperationResult> JournalTailAsync(int limit, CancellationToken ct = default);
 
     /// <summary>Запустить или остановить живую оптимизацию.</summary>
+    /// <param name="start">Запустить (true) или остановить (false) сеанс.</param>
     /// <param name="preferredGame">
     /// Имя процесса, поток которого человек выбрал сам: «взять вот эту уже открытую игру».
     /// Пусто — служба выбирает сама, как раньше.
     /// </param>
+    /// <param name="ct">Отмена: «Остановить» в окне не должно ждать, пока движок досчитает.</param>
     Task<EngineOperationResult> SetRealtimeAsync(bool start, string? preferredGame = null, CancellationToken ct = default);
 
     /// <summary>Сменить профиль потребления ресурсов.</summary>

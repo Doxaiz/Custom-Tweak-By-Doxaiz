@@ -16,6 +16,9 @@
          запуске — это правило продукта) и PerMonitorV2 (чёткий текст при масштабе 125/150 %).
          Проверка содержимого — в тесте AppManifestAndSecurityGuardTests. -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Значок программы: тот самый логотип. Один .ico с девятью размерами — Windows сама выберет
+         нужный для проводника, панели задач и свойств файла; отдельного «мелкого» файла нет. -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,6 +26,15 @@
          и Application неоднозначны, и компилятор справедливо ругается. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Логотип лежит внутри сборки: ни сети, ни внешних файлов. В шапке и на заставке нужен PNG
+         (WPF масштабирует его гладко), для значка окна и трея — ICO с готовыми размерами. -->
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\logo-64.png" />
+    <Resource Include="Assets\logo-128.png" />
+    <Resource Include="Assets\logo-256.png" />
   </ItemGroup>
 
   <ItemGroup>

@@ -23,6 +23,13 @@ Unicode true
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
+; Значки установщика — тот же логотип, что у программы. Путь относительный: makensis сам
+; подставляет папку этого скрипта (installer\), поэтому ни ${__FILEDIR__}, ни абсолютный путь
+; из сборки не нужны — с ними получалось «installer\installer\assets\app.ico».
+!define APP_ICON "assets\app.ico"
+!define MUI_ICON "${APP_ICON}"
+!define MUI_UNICON "${APP_ICON}"
+
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
@@ -193,6 +200,8 @@ Section "Программа (обязательно)" SEC_APP
   WriteRegStr HKLM "${REG_UNINSTALL}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKLM "${REG_UNINSTALL}" "URLInfoAbout" "${WEBSITE}"
   WriteRegStr HKLM "${REG_UNINSTALL}" "InstallLocation" "$INSTDIR"
+  ; Значок в списке «Программы и компоненты» — из самого exe (он вшит в сборку), а не из установщика:
+  ; так он остаётся правильным и после того, как установщик удалён из временной папки.
   WriteRegStr HKLM "${REG_UNINSTALL}" "DisplayIcon" "$INSTDIR\${APP_EXE}"
   WriteRegStr HKLM "${REG_UNINSTALL}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
   WriteRegStr HKLM "${REG_UNINSTALL}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"

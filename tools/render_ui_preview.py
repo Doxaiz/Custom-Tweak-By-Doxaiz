@@ -9,6 +9,7 @@
     python3 tools/render_ui_preview.py /var/tmp/catalog.json docs/pingforge-ui-preview.html
 """
 
+import base64
 import html as html_lib
 import json
 import sys
@@ -41,8 +42,8 @@ a{color:var(--accent);text-decoration:none}
 .appbar{position:sticky;top:0;z-index:20;background:#0d1420;border-bottom:1px solid var(--line)}
 .appbar-inner{max-width:1220px;margin:0 auto;padding:14px 20px 0;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
-.logo .mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));
-  display:flex;align-items:center;justify-content:center}
+.logo .mark{width:30px;height:30px;border-radius:9px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.logo .mark img{width:30px;height:30px;display:block}
 .spacer{flex:1}
 .chip{font-size:12.5px;color:var(--muted);border:1px solid var(--line2);border-radius:999px;padding:4px 11px;display:inline-block}
 .chip.ok{color:var(--ok);border-color:#1d4d3c}
@@ -1641,11 +1642,7 @@ def build(data: dict, progress: dict) -> str:
 <header class="appbar" id="top">
   <div class="appbar-inner">
     <div class="logo">
-      <span class="mark">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#04121d" stroke-width="2.6" stroke-linecap="round">
-          <path d="M3 17l5-7 4 4 4-8 5 6"/>
-        </svg>
-      </span>
+      <span class="mark"><img src="LOGO_DATA_URI" width="30" height="30" alt=""></span>
       <span class="logo-text">
         <span class="logo-name">Custom Tweak By Doxaiz</span>
         <span class="appbar-sub">макет интерфейса · движок уже работает</span>
@@ -2800,6 +2797,21 @@ def render_section_nav(index: int) -> str:
             f'{back}<a class="secnav-mid" href="#top">\u2191 Оглавление</a>{forward}</div>')
 
 
+def insert_logo(html: str) -> str:
+    """Логотип в шапку макета — тот же файл, что у программы.
+
+    Картинка вшивается в страницу как data: PNG, чтобы макет оставался одним файлом и открывался
+    без сервера и без папки рядом. Берётся 64 px: в шапке значок 30 px, крупнее не нужно, а вес
+    страницы от этого не растёт заметно. Нет файла — страница остаётся без картинки, но сборка
+    не падает: макет нужен и для текстов.
+    """
+    path = Path(__file__).resolve().parents[1] / "src" / "PingForge.App" / "Assets" / "logo-64.png"
+    if not path.is_file():
+        return html.replace(' src="LOGO_DATA_URI"', "")
+    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    return html.replace("LOGO_DATA_URI", f"data:image/png;base64,{encoded}")
+
+
 def decorate(html: str, tweak_count: int) -> str:
     """Вставляет оглавление в начало и переходы в конец каждой части. Проверяет, что частей ровно девять."""
     assert '<main class="content">' in html, "не нашёл начало содержимого"
@@ -2988,6 +3000,7 @@ def main() -> int:
     html_out = insert_routes(html_out)
     html_out = insert_network_chart(html_out, data)
     html_out = decorate(html_out, data["tweakCount"])
+    html_out = insert_logo(html_out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html_out, encoding="utf-8")
     (out_path.parent / "catalog.json").write_text(
