@@ -34,7 +34,7 @@
         </Grid.RowDefinitions>
 
         <!-- Шапка: эмблема, имя программы с подписью, состояние и кнопка поддержки автора. -->
-        <Border Grid.Row="0" Background="{StaticResource HeaderGradient}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="18,13">
+        <Border Grid.Row="0" Background="{StaticResource HeaderGradient}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="18,12">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto" />
@@ -42,12 +42,11 @@
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Width="38" Height="38" CornerRadius="12" Background="{StaticResource Badge}"
-                    BorderBrush="{StaticResource LineStrong}" BorderThickness="1" Margin="0,0,13,0">
-              <Image Source="{StaticResource LogoImage}" Width="32" Height="32" Stretch="Uniform"
-                     RenderOptions.BitmapScalingMode="HighQuality"
-                     VerticalAlignment="Center" HorizontalAlignment="Center" />
-            </Border>
+            <!-- Логотип без второй рамки: у картинки своя плитка со скруглением и градиентной
+                 кромкой, а плашка вокруг давала «рамку в рамке» — два разных скругления рядом. -->
+            <Image Grid.Column="0" Source="{StaticResource LogoImage}" Width="36" Height="36"
+                   Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                   VerticalAlignment="Center" Margin="0,0,13,0" />
 
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="Custom Tweak By Doxaiz" FontWeight="Bold" FontSize="15.5" VerticalAlignment="Center" />
@@ -85,7 +84,7 @@
         <!-- Основа: слева разделы, справа содержимое выбранного. -->
         <Grid Grid.Row="1">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="236" />
+            <ColumnDefinition Width="232" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
 
@@ -95,8 +94,9 @@
                 <!-- Только путь к файлу настроек. Фраза «программа запускается молча» стояла здесь
                      и в подвале окна сразу — два одинаковых абзаца на одном экране. Осталась одна,
                      в подвале. -->
-                <Border Style="{StaticResource SunkenPanel}" Padding="11,9" Margin="0,0,0,6">
-                  <TextBlock Style="{StaticResource Caption}" FontSize="10.5" TextWrapping="Wrap"
+                <Border Style="{StaticResource SunkenPanel}" Padding="11,8" Margin="0,0,0,6"
+                        ToolTip="{Binding Settings.SettingsFilePath}">
+                  <TextBlock Style="{StaticResource Caption}" FontSize="10.5" TextTrimming="CharacterEllipsis"
                              Foreground="{StaticResource Dim}" Text="{Binding Settings.SettingsFilePath, StringFormat=Настройки: {0}}" />
                 </Border>
               </StackPanel>

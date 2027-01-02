@@ -293,7 +293,10 @@ public class ViewModelTests
         var main = new MainViewModel(new EngineClient(channel), new FakeDialogs());
         await main.OptimizeCommand.ExecuteAsync();
 
-        Assert.Equal("Задержка: не измерена", main.RttLineRu);
+        // Раньше строка называла отсутствие замера отрицанием («не измерена») — рядом с прочерком
+        // это читалось как поломка. Теперь она говорит, когда число появится, и по-прежнему не
+        // подставляет ни одного выдуманного числа.
+        Assert.Equal("Задержка появится после первого замера.", main.RttLineRu);
         Assert.DoesNotContain("0 мс", main.RttLineRu);
     }
 

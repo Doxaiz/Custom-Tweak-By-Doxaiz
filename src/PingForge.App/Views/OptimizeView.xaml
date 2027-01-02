@@ -150,6 +150,13 @@
           <!-- Главное число экрана — последний замер живого потока. Прочерк, а не ноль, пока
                замера нет: «0 мс» выдавало бы отсутствие данных за идеальную сеть. Подпись рядом
                называет, что это за число, а строка ниже договаривает остальное словами. -->
+          <!-- Подпись над числом: без неё крупная цифра читалась как «вообще задержка», а не
+               как задержка живого потока игры. Точка — тот же акцент, что у статуса в шапке. -->
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+            <Ellipse Width="7" Height="7" Fill="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,7,0" />
+            <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="живой поток игры"
+                       VerticalAlignment="Center" />
+          </StackPanel>
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto" />
@@ -174,7 +181,7 @@
               </TextBlock.Style>
             </TextBlock>
             <TextBlock Grid.Column="1" Style="{StaticResource Caption}" VerticalAlignment="Bottom"
-                       Margin="9,0,0,8" Text="мс · задержка сейчас" />
+                       Margin="9,0,0,11" Text="мс · задержка сейчас" />
           </Grid>
           <TextBlock Style="{StaticResource CaptionStrong}" Margin="0,2,0,0" TextWrapping="Wrap"
                      Text="{Binding RttLineRu}" />

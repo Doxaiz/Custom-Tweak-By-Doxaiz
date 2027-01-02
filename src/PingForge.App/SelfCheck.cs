@@ -46,9 +46,6 @@ internal static class SelfCheck
     private const int WindowFailed = 23;
     private const int TimedOut = 4;
 
-    /// <summary>Ответила ли служба. Нужно сборочной машине: строку про службу она ищет в журнале.</summary>
-    internal static bool ServiceAnswered { get; private set; }
-
     internal static int Run(App app)
     {
         StartupLog.Step("Самопроверка: дальше окно не показывается, система не меняется");
@@ -2833,7 +2830,6 @@ internal static class SelfCheck
                     problems.Add(client.VersionsNoteRu);
                 }
 
-                ServiceAnswered = true;
                 return;
             }
 

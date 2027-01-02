@@ -160,13 +160,26 @@
         <Setter Property="FontFamily" Value="{StaticResource NumberFont}" />
       </Style>
 
+      <!-- ── Скругления: один ряд чисел на всё окно ──────────────────────────────────────────────
+           3   — тонкие полоски: маркер раздела слева, полоса прогресса, разделитель.
+           6   — мелкие метки в плотных строках (теги твика).
+           8   — плашки-статусы, чипы фильтров и вкладок, поля ввода.
+           10  — кнопки, панели внутри карточки.
+           14  — карточки.
+           18  — рамка заставки.
+           999 — только у переключателя: там капсула по делу, это дорожка, а не рамка.
+
+           Раньше 999 стояло у чипов, у вкладок и у навигации. На широкой плашке капсула читается
+           как овал: рядом прямоугольные карточки, и рамка «плывёт». Одна шкала чисел убирает это
+           без споров о вкусе — и сторож DesignSystemTests не даёт капсулам вернуться. -->
+
       <!-- Плитка показателя: своя рамка внутри карточки, чтобы числа читались группой. -->
       <Style x:Key="StatTile" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource Sunken}" />
         <Setter Property="BorderBrush" Value="{StaticResource LineSoft}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="12" />
-        <Setter Property="Padding" Value="13,11" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="13,10" />
         <Setter Property="Margin" Value="0,0,10,0" />
       </Style>
 
@@ -176,33 +189,47 @@
         <Setter Property="Margin" Value="0,12,0,12" />
       </Style>
 
-      <!-- Плашка-статус: точка + текст, как в шапке. -->
+      <!-- Плашка-статус: точка + текст. Скругление 8, а не капсула: рядом прямоугольные карточки
+           и кнопки, и овал на их фоне выглядел чужой деталью из другого интерфейса. -->
       <Style x:Key="Pill" TargetType="Border">
         <Setter Property="Background" Value="#0F1930" />
         <Setter Property="BorderBrush" Value="#22314E" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="999" />
-        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="11,5" />
       </Style>
 
+      <!-- Карточка: одна рамка в один пиксель и мягкая тень. Тень была у каждой карточки и на
+           каждом экране: восемь размытых теней подряд дают мутные края и лишнюю работу видеокарте
+           на слабых машинах. Тень осталась только у главной карточки — там она и читается как
+           «это главное», остальные держит рамка. -->
       <Style x:Key="Card" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource CardGradient}" />
         <Setter Property="BorderBrush" Value="{StaticResource Line}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="14" />
-        <Setter Property="Padding" Value="17,15" />
+        <Setter Property="Padding" Value="16,14" />
         <Setter Property="Margin" Value="0,0,0,12" />
-        <Setter Property="Effect">
-          <Setter.Value>
-            <DropShadowEffect BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.28" Color="#000000" />
-          </Setter.Value>
-        </Setter>
       </Style>
 
-      <!-- Главная карточка экрана: тонкая акцентная кромка и чуть больше воздуха. -->
+      <!-- Главная карточка экрана: кромка-градиент (циан → линия → фиолетовый) и чуть больше
+           воздуха. Единственная карточка с тенью: тень здесь означает «главное», а не декор. -->
       <Style x:Key="HeroCard" TargetType="Border" BasedOn="{StaticResource Card}">
-        <Setter Property="BorderBrush" Value="#2A4A46" />
-        <Setter Property="Padding" Value="20,18" />
+        <Setter Property="BorderBrush">
+          <Setter.Value>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+              <GradientStop Color="#2E6F63" Offset="0" />
+              <GradientStop Color="#243651" Offset="0.5" />
+              <GradientStop Color="#3A3566" Offset="1" />
+            </LinearGradientBrush>
+          </Setter.Value>
+        </Setter>
+        <Setter Property="Effect">
+          <Setter.Value>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="4" Direction="270" Opacity="0.34" Color="#03060C" />
+          </Setter.Value>
+        </Setter>
+        <Setter Property="Padding" Value="20,17" />
         <Setter Property="Background">
           <Setter.Value>
             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -229,13 +256,14 @@
         <Setter Property="FontSize" Value="14.5" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Padding" Value="22,12" />
+        <Setter Property="MinHeight" Value="46" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="Button">
-              <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="12"
+              <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="10"
                       Padding="{TemplateBinding Padding}" BorderBrush="Transparent" BorderThickness="1.5">
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
@@ -305,7 +333,8 @@
         <Setter Property="Foreground" Value="{StaticResource Muted}" />
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Padding" Value="14,10" />
+        <Setter Property="Padding" Value="13,0" />
+        <Setter Property="MinHeight" Value="36" />
         <Setter Property="Margin" Value="0,0,0,4" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
@@ -315,7 +344,7 @@
                 <Border x:Name="Chrome" Background="Transparent" CornerRadius="10" Padding="{TemplateBinding Padding}">
                   <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
                 </Border>
-                <Border x:Name="Marker" Width="3" CornerRadius="2" HorizontalAlignment="Left" Margin="0,9,0,9"
+                <Border x:Name="Marker" Width="3" CornerRadius="2" HorizontalAlignment="Left" Margin="0,8,0,8"
                         Background="Transparent" />
               </Grid>
               <ControlTemplate.Triggers>
@@ -347,7 +376,7 @@
           <Setter.Value>
             <ControlTemplate TargetType="RadioButton">
               <Border x:Name="Chrome" Background="#131D30" BorderBrush="#23314C" BorderThickness="1"
-                      CornerRadius="999" Padding="13,7">
+                      CornerRadius="8" Padding="12,6">
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
               <ControlTemplate.Triggers>
@@ -381,7 +410,7 @@
           <Setter.Value>
             <ControlTemplate TargetType="CheckBox">
               <Border x:Name="Chrome" Background="{StaticResource ChipBg}" BorderBrush="{StaticResource Line}"
-                      BorderThickness="1" CornerRadius="999" Padding="13,7">
+                      BorderThickness="1" CornerRadius="8" Padding="12,6">
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
               <ControlTemplate.Triggers>
@@ -402,7 +431,9 @@
         </Setter>
       </Style>
 
-      <!-- Переключатель твика: то самое «красивое» вкл/выкл из требований. -->
+      <!-- Переключатель твика: то самое «красивое» вкл/выкл из требований.
+           Капсула здесь единственная на всю программу и по делу: это дорожка, по которой едет
+           кружок. У рамок и плашек капсул нет — они читаются как овалы рядом с карточками. -->
       <Style x:Key="ToggleSwitch" TargetType="CheckBox">
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
@@ -696,7 +727,7 @@
           <Setter.Value>
             <ControlTemplate TargetType="RadioButton">
               <Border x:Name="Chrome" Background="#131D30" BorderBrush="#23314C" BorderThickness="1"
-                      CornerRadius="999" Padding="14,7">
+                      CornerRadius="8" Padding="13,6">
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
               <ControlTemplate.Triggers>
@@ -731,7 +762,7 @@
           <Setter.Value>
             <ControlTemplate TargetType="TabItem">
               <Border x:Name="Chrome" Background="#131D30" BorderBrush="#23314C" BorderThickness="1"
-                      CornerRadius="999" Padding="14,7">
+                      CornerRadius="8" Padding="13,6">
                 <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
               <ControlTemplate.Triggers>
