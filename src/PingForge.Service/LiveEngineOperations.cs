@@ -561,7 +561,9 @@ public sealed class LiveEngineOperations : IEngineOperations
                 "Оптимизация запущена без прав: идут только замеры, менять сеть служба не станет.",
             _ => $"{snapshot.StatusRu} Игра: {snapshot.GameTitleRu ?? "не найдена"}" +
                  (string.IsNullOrWhiteSpace(snapshot.GameEvidenceRu) ? string.Empty : $" (подтверждена: {snapshot.GameEvidenceRu})") +
-                 $", задержка: {FormatMs(snapshot.CurrentRttMs)}."
+                 // Пока замера нет, пишем это словами, а не «задержка: не измерено»: обрывок
+                 // «не измерено» рядом с прочерком в окне читался как поломка программы.
+                 (snapshot.CurrentRttMs is { } rtt ? $", задержка: {rtt:0.#} мс." : ", задержка пока не измерена.")
         };
 
         string startData = Encode(new RealtimeData(
@@ -639,6 +641,9 @@ public sealed class LiveEngineOperations : IEngineOperations
         string message = (report.AppliedCount > 0
                 ? $"Игра не найдена — включён общий набор для всей сети: изменено настроек {report.AppliedCount}."
                 : "Игра не найдена — общий набор уже стоял, менять было нечего.")
+            // «Нажал, а из семнадцати настроек применилось пятнадцать» — это факт, который человек
+            // обязан увидеть. Раньше он оставался в журнале службы: в окне было только «изменено N».
+            + NotAppliedRu(report)
             + (report.RebootRequired ? " Часть настроек — после перезагрузки." : string.Empty)
             // Похожие на игру соединения были: это не отказ, но человеку нужно знать, что делать,
             // если его игра не в списке. Перечень процессов — в журнале сеансов, здесь одна строка.
@@ -926,6 +931,37 @@ public sealed class LiveEngineOperations : IEngineOperations
 
         return new EngineOperationResult(everythingOk, message, data);
     }
+
+    /// <summary>
+    /// « Не применилось: 2 — rsc: команда отклонена; пакет: драйвер не сообщает свойство.»
+    ///
+    /// Считается только то, что не применилось и не было уже таким: «уже стояло» — не отказ, и
+    /// записывать его в «не применилось» значило бы пугать человека тем, что и так в порядке.
+    /// Причины — первые две и коротко: остальные лежат в журнале, а длинную склейку в окне не читают.
+    /// </summary>
+    private static string NotAppliedRu(TweakBatchReport report)
+    {
+        List<TweakOperationResult> notApplied = report.Results
+            .Where(result => result.Outcome != TweakOutcome.SkippedNoOp && !result.CountsAsApplied)
+            .ToList();
+
+        if (notApplied.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        string reasons = string.Join(
+            "; ",
+            notApplied.Take(2).Select(result =>
+                $"{result.TweakCode}: {BriefRu(result.FailureReasonRu ?? DescribeOutcomeRu(result.Outcome, result.FailureReasonRu), 70)}"));
+
+        return $" Не применилось: {notApplied.Count} — {reasons}." +
+            (notApplied.Count > 2 ? " Остальное — в журнале." : string.Empty);
+    }
+
+    /// <summary>Причина целиком бывает длиной в абзац; в окне она нужна одной строкой.</summary>
+    private static string BriefRu(string text, int limit) =>
+        text.Length <= limit ? text : text[..limit].TrimEnd() + "…";
 
     private static string DescribeOutcomeRu(TweakOutcome outcome, string? reasonRu) => outcome switch
     {

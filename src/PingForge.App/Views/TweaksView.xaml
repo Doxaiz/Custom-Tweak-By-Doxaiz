@@ -218,13 +218,13 @@
                 <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" Text="{Binding ShortRu}" />
 
                 <WrapPanel Margin="0,8,0,0">
-                  <Border Background="{StaticResource ChipBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="999" Padding="8,2" Margin="0,0,6,4">
+                  <Border Background="{StaticResource ChipBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="0,0,6,4">
                     <TextBlock Text="{Binding VerdictRu}" FontSize="11.5" />
                   </Border>
-                  <Border Background="{StaticResource ChipBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="999" Padding="8,2" Margin="0,0,6,4">
+                  <Border Background="{StaticResource ChipBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="0,0,6,4">
                     <TextBlock Text="{Binding PresetsLineRu}" FontSize="11.5" Foreground="{StaticResource Muted}" />
                   </Border>
-                  <Border Background="{StaticResource ChipBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="999" Padding="8,2" Margin="0,0,6,4">
+                  <Border Background="{StaticResource ChipBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="0,0,6,4">
                     <TextBlock Text="{Binding FocusRu}" FontSize="11.5" Foreground="{StaticResource Muted}" />
                   </Border>
                 </WrapPanel>
@@ -314,7 +314,7 @@
                       <ColumnDefinition Width="Auto" />
                       <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Background="{StaticResource ChipBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="999" Padding="8,2" Margin="0,0,8,0">
+                    <Border Grid.Column="0" Background="{StaticResource ChipBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="0,0,8,0">
                       <TextBlock Text="{Binding PriorityRu}" FontSize="11.5" />
                     </Border>
                     <TextBlock Grid.Column="1" Text="{Binding TitleRu}" FontWeight="SemiBold" />

@@ -20,7 +20,7 @@
       </LinearGradientBrush>
     </Border.Background>
 
-    <Border CornerRadius="17" Padding="24,22">
+    <Border CornerRadius="16" Padding="24,22">
       <Border.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
           <GradientStop Color="#0D1727" Offset="0" />
@@ -30,12 +30,11 @@
 
       <StackPanel>
         <StackPanel Orientation="Horizontal">
-          <Border Width="44" Height="44" CornerRadius="13" Background="#0A1626"
-                  BorderBrush="#26405C" BorderThickness="1" Margin="0,0,14,0">
-            <Image Source="{StaticResource LogoImage}" Width="38" Height="38" Stretch="Uniform"
-                   RenderOptions.BitmapScalingMode="HighQuality"
-                   VerticalAlignment="Center" HorizontalAlignment="Center" />
-          </Border>
+          <!-- Логотип без плашки: у картинки своя плитка со скруглением, вторая рамка вокруг
+               давала «рамку в рамке» с другим радиусом. -->
+          <Image Source="{StaticResource LogoImage}" Width="42" Height="42" Stretch="Uniform"
+                 RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,14,0"
+                 VerticalAlignment="Center" />
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="Custom Tweak By Doxaiz" Foreground="{StaticResource Text}" FontWeight="Bold" FontSize="17" />
             <TextBlock Text="оптимизация соединения для игр" Foreground="{StaticResource Muted}" FontSize="11.5" Margin="0,2,0,0" />

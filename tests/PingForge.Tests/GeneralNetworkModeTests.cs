@@ -75,10 +75,40 @@ public class GeneralNetworkModeTests
         Assert.Contains("ошибка каталога", started.MessageRu, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Что_не_применилось_названо_с_причиной()
+    {
+        // На машине с другим драйвером часть набора не применяется: netsh отклоняет команду,
+        // свойство сетевой карты не поддерживается. Раньше окно говорило только «изменено N»,
+        // и человек не знал, что два пункта из семнадцати не встали. Число и причины обязаны
+        // быть в ответе, а не только в журнале службы.
+        LiveEngineOperations operations = Build(new RecordingCoordinator(failSecond: true));
+
+        EngineOperationResult started = await operations.SetRealtimeAsync(true);
+
+        Assert.True(started.Ok);
+        Assert.Contains("изменено настроек 1", started.MessageRu, StringComparison.Ordinal);
+        Assert.Contains("Не применилось: 1", started.MessageRu, StringComparison.Ordinal);
+        Assert.Contains("T1: драйвер не сообщает свойство", started.MessageRu, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Уже_стоявшая_настройка_не_считается_неприменившейся()
+    {
+        // «Уже был таким» — не отказ: пугать человека числом «не применилось» там, где всё и так
+        // в порядке, значит обесценить это слово. В счёт идут только отказы и неподдержанное.
+        LiveEngineOperations operations = Build(new RecordingCoordinator(noOpSecond: true));
+
+        EngineOperationResult started = await operations.SetRealtimeAsync(true);
+
+        Assert.True(started.Ok);
+        Assert.DoesNotContain("Не применилось", started.MessageRu, StringComparison.Ordinal);
+    }
+
     // ── сборка службы с двойниками ──────────────────────────────────────────────────────────────
 
     private static LiveEngineOperations Build(
-        RecordingCoordinator coordinator,
+        ITweakCoordinator coordinator,
         SnapshotStore? snapshots = null,
         int tweakCount = 2)
     {
@@ -104,6 +134,17 @@ public class GeneralNetworkModeTests
 
     private sealed class RecordingCoordinator : ITweakCoordinator
     {
+        private readonly bool _failSecond;
+        private readonly bool _noOpSecond;
+
+        /// <param name="failSecond">Вторая настройка не применилась: так отвечает драйвер, которому свойство незнакомо.</param>
+        /// <param name="noOpSecond">Вторая настройка уже стояла такой: это не отказ и в «не применилось» не идёт.</param>
+        public RecordingCoordinator(bool failSecond = false, bool noOpSecond = false)
+        {
+            _failSecond = failSecond;
+            _noOpSecond = noOpSecond;
+        }
+
         public List<CoordinatorCall> Calls { get; } = [];
 
         public Task<TweakBatchReport> ExecuteBatchAsync(
@@ -116,17 +157,29 @@ public class GeneralNetworkModeTests
             Calls.Add(new CoordinatorCall(batchTitle, preset, selectedTweaks.Select(t => t.Id).ToList(), requestWindowsRestorePoint));
 
             List<TweakOperationResult> results = selectedTweaks
-                .Select(tweak => new TweakOperationResult(
-                    tweak.Id,
-                    tweak.Descriptor.TitleRu,
-                    tweak.Descriptor.ResourceLocator,
-                    TweakOutcome.VerifiedEffective,
-                    "0",
-                    "1",
-                    "1",
-                    null,
-                    false,
-                    DateTime.UtcNow))
+                .Select((tweak, index) =>
+                {
+                    TweakOutcome outcome = (index, _failSecond, _noOpSecond) switch
+                    {
+                        (1, true, _) => TweakOutcome.Failed,
+                        (1, _, true) => TweakOutcome.SkippedNoOp,
+                        _ => TweakOutcome.VerifiedEffective,
+                    };
+
+                    string? reasonRu = outcome == TweakOutcome.Failed ? "драйвер не сообщает свойство" : null;
+
+                    return new TweakOperationResult(
+                        tweak.Id,
+                        tweak.Descriptor.TitleRu,
+                        tweak.Descriptor.ResourceLocator,
+                        outcome,
+                        "0",
+                        "1",
+                        "1",
+                        reasonRu,
+                        false,
+                        DateTime.UtcNow);
+                })
                 .ToList();
 
             var snapshot = new SystemSnapshot(
@@ -145,10 +198,10 @@ public class GeneralNetworkModeTests
                 RestorePointResultKind.NotRequested,
                 "Точка восстановления не запрашивалась.",
                 results,
-                results.Count,
-                NoOpCount: 0,
-                SkippedCount: 0,
-                FailedCount: 0,
+                AppliedCount: results.Count(result => result.CountsAsApplied),
+                NoOpCount: results.Count(result => result.Outcome == TweakOutcome.SkippedNoOp),
+                SkippedCount: results.Count(result => result.IsNoChange && result.Outcome != TweakOutcome.SkippedNoOp),
+                FailedCount: results.Count(result => result.Outcome == TweakOutcome.Failed),
                 RebootRequired: false));
         }
 
