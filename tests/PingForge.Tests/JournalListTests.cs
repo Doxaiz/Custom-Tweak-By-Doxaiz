@@ -84,18 +84,19 @@ public sealed class JournalListTests
         // Скругление было «капсулой» (999). Вкладки и фильтры перевели на общую ступень 8: на широкой
         // плашке капсула читалась как овал рядом с прямоугольными карточками. Смысл сторожа от этого
         // не изменился — пилюля и вкладка по-прежнему одной формы, и это проверяется сравнением.
-        static string StyleOf(string theme, string key)
+        static string StyleOf(string theme, string marker)
         {
-            int start = theme.IndexOf($"x:Key=\"{key}\"", StringComparison.Ordinal);
-            Assert.True(start > 0, $"стиль {key} не найден — сторож ослеп");
+            int start = theme.IndexOf(marker, StringComparison.Ordinal);
+            Assert.True(start > 0, $"стиль {marker} не найден — сторож ослеп");
             int end = theme.IndexOf("</Style>", start, StringComparison.Ordinal);
             return theme[start..end];
         }
 
-        string style = StyleOf(Theme, "TabPill");
+        string style = StyleOf(Theme, "x:Key=\"TabPill\"");
 
         Assert.Contains("CornerRadius=\"8\"", style, StringComparison.Ordinal);
-        Assert.Contains("CornerRadius=\"8\"", StyleOf(Theme, "TabItem"), StringComparison.Ordinal);
+        // У вкладки стиль без ключа: ищем по типу.
+        Assert.Contains("CornerRadius=\"8\"", StyleOf(Theme, "<Style TargetType=\"TabItem\">"), StringComparison.Ordinal);
         Assert.Contains("Property=\"IsChecked\" Value=\"True\"", style, StringComparison.Ordinal);
     }
 

@@ -51,6 +51,23 @@ public sealed class DesignSystemTests
     private static string Keyed(string theme, string key) => Style(theme, $"x:Key=\"{key}\"");
     private static string Typed(string theme, string type) => Style(theme, $"<Style TargetType=\"{type}\">");
 
+    /// <summary>
+    /// Скругление внутри стиля: у плашки это <c>&lt;Setter Property="CornerRadius" Value="8" /&gt;</c>,
+    /// у чипа — атрибут рамки в шаблоне. Обе формы означают одно и то же, и обе считаются.
+    /// </summary>
+    private static int RadiusOf(string block)
+    {
+        Match inline = Regex.Match(block, "CornerRadius=\"([0-9]+)\"");
+        if (inline.Success)
+        {
+            return int.Parse(inline.Groups[1].Value);
+        }
+
+        Match setter = Regex.Match(block, "<Setter Property=\"CornerRadius\" Value=\"([0-9]+)\"");
+        Assert.True(setter.Success, "в стиле нет скругления — сторожу нечего проверять");
+        return int.Parse(setter.Groups[1].Value);
+    }
+
     [Fact]
     public void Капсула_осталась_только_у_переключателя()
     {
@@ -127,10 +144,10 @@ public sealed class DesignSystemTests
 
         foreach (string key in new[] { "Pill", "Chip", "ChipToggle", "TabPill" })
         {
-            Assert.Contains("CornerRadius=\"8\"", Keyed(theme, key), StringComparison.Ordinal);
+            Assert.Equal(8, RadiusOf(Keyed(theme, key)));
         }
 
         // У вкладки стиль без ключа — она ищется по типу. Форма у неё та же, что у пилюли журнала.
-        Assert.Contains("CornerRadius=\"8\"", Typed(theme, "TabItem"), StringComparison.Ordinal);
+        Assert.Equal(8, RadiusOf(Typed(theme, "TabItem")));
     }
 }

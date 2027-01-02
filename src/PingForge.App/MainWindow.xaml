@@ -96,7 +96,10 @@
                      в подвале. -->
                 <Border Style="{StaticResource SunkenPanel}" Padding="11,8" Margin="0,0,0,6"
                         ToolTip="{Binding Settings.SettingsFilePath}">
+                  <!-- TextWrapping="NoWrap" обязателен: стиль Caption переносит строки, и без него
+                       путь всё равно разложился бы на три строки, а многоточие не появилось бы. -->
                   <TextBlock Style="{StaticResource Caption}" FontSize="10.5" TextTrimming="CharacterEllipsis"
+                             TextWrapping="NoWrap"
                              Foreground="{StaticResource Dim}" Text="{Binding Settings.SettingsFilePath, StringFormat=Настройки: {0}}" />
                 </Border>
               </StackPanel>
